@@ -12,7 +12,7 @@ export PICO_SDK_PATH=<printed path>/pico-sdk
 export PICO_EXTRAS_PATH=<printed path>/pico-extras
 mkdir build
 cd build
-cmake ..          # options: -DSYS_CLOCK_KHZ=200000 -DSD_MULTI_BLOCK_READ=ON -DES9039_EXPERIMENTAL=ON
+cmake ..          # options: -DSYS_CLOCK_KHZ=200000 -DSD_MULTI_BLOCK_READ=ON
 make -j
 ```
 
