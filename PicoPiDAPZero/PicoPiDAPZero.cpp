@@ -159,6 +159,20 @@ void set_si5351(uint32_t sample_rate)
 #endif
 }
 
+// std::stoi() throws on a damaged settings file, which stopped the player
+// at boot. Returns `def` for anything that is not a number in [lo, hi].
+static int safe_int(const string &text, int def, int lo, int hi)
+{
+    const char *p = text.c_str();
+    char *endp = nullptr;
+    long v = strtol(p, &endp, 10);
+    if (endp == p || v < lo || v > hi)
+    {
+        return def;
+    }
+    return (int)v;
+}
+
 bool init_sd()
 {
     FRESULT fr;
@@ -168,7 +182,7 @@ bool init_sd()
         fr = f_open(&fil, (pmp_path + "/" + pmp_file).c_str(), FA_READ | FA_OPEN_EXISTING);
         if (fr == FR_OK)
         {
-            char line[300];
+            char line[300] = {0};
             f_gets(line, sizeof(line), &fil);
             string m_path = line;
             f_close(&fil);
@@ -184,12 +198,19 @@ bool init_sd()
                 {
                     file_exist = true;
                     music_path = m_path;
-                    music_select = stoi(m_sel);
+                    music_select = safe_int(m_sel, 0, 0, 65535);
                     get_directory_list = new getDirectoryList;
 
                     get_directory_list->path = music_path;
                     get_directory_list->update();
                     musics = get_directory_list->name_list;
+
+                    // the saved position may point to a file that is gone
+                    if ((music_select >= musics.size()) || get_directory_list->is_dir[music_select])
+                    {
+                        file_exist = false;
+                        music_select = 0;
+                    }
                 }
             }
         }
@@ -197,12 +218,12 @@ bool init_sd()
         fr = f_open(&fil, (pmp_path + "/" + pmp_vol).c_str(), FA_READ | FA_OPEN_EXISTING);
         if (fr == FR_OK)
         {
-            char line[100];
+            char line[100] = {0};
             f_gets(line, sizeof(line), &fil);
             string vol = line;
             if (vol.size() > 0)
             {
-                volume = stoi(vol);
+                volume = safe_int(vol, 40, 0, 100);
             }
             f_close(&fil);
         }
@@ -212,12 +233,12 @@ bool init_sd()
             fr = f_open(&fil, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_READ | FA_OPEN_EXISTING);
             if (fr == FR_OK)
             {
-                char line[100];
+                char line[100] = {0};
                 f_gets(line, sizeof(line), &fil);
                 string d_f = line;
                 if (d_f.size() > 0)
                 {
-                    digital_filter = stoi(d_f);
+                    digital_filter = safe_int(d_f, -1, 0, (int)dac1->get_digital_filter_num() - 1);
                 }
                 f_close(&fil);
             }
@@ -226,12 +247,12 @@ bool init_sd()
         fr = f_open(&fil, (pmp_path + "/" + pmp_playing_mode).c_str(), FA_READ | FA_OPEN_EXISTING);
         if (fr == FR_OK)
         {
-            char line[100];
+            char line[100] = {0};
             f_gets(line, sizeof(line), &fil);
             string p_m = line;
             if (p_m.size() > 0)
             {
-                playing_mode = stoi(p_m);
+                playing_mode = safe_int(p_m, playing_mode_normal, 0, playing_mode_num - 1);
             }
             f_close(&fil);
         }
@@ -530,12 +551,12 @@ void read_digital_filter()
         fr = f_open(&fil, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_READ | FA_OPEN_EXISTING);
         if (fr == FR_OK)
         {
-            char line[100];
+            char line[100] = {0};
             f_gets(line, sizeof(line), &fil);
             string d_f = line;
             if (d_f.size() > 0)
             {
-                digital_filter = stoi(d_f);
+                digital_filter = safe_int(d_f, -1, 0, (int)dac1->get_digital_filter_num() - 1);
             }
             f_close(&fil);
         }

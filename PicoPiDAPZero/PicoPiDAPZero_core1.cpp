@@ -309,42 +309,72 @@ void get_v_bat_2()
     v_bat_string = v_bat_stream.str();
 }
 
-bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap) // call back from Tjpg_Decoder
+// Callback from TJpg_Decoder: one decoded block (MCU) in native RGB565.
+// The block is pushed to the display in one SPI burst. When the picture is
+// larger than the art area it is shrunk with a nearest neighbour lookup per
+// block (the old code issued one SPI transaction per pixel, with a double
+// division for each of them).
+static uint16_t jpeg_block_buf[32 * 32];
+
+bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 {
     int x_offset = (tft.width() - album_art_width) / 2;
-    if (w_jpeg <= album_art_width && h_jpeg <= album_art_height) // fast
-    {
-        TFT_eSprite tft_jpeg = TFT_eSprite(&tft);
-        tft_jpeg.createSprite(w, h);
+    bool swap = tft.getSwapBytes();
+    tft.setSwapBytes(true);
 
-        for (int j = 0; j < h; j++)
-        {
-            for (int i = 0; i < w; i++)
-            {
-                tft_jpeg.drawPixel(i, j, bitmap[i + w * j]); // draw on sprite
-            }
-        }
-        tft_jpeg.pushSprite(x_offset + x, y + status_bar_height); // draw display from sprite
+    if (w_jpeg <= album_art_width && h_jpeg <= album_art_height)
+    {
+        tft.pushImage(x_offset + x, y + status_bar_height, w, h, bitmap);
     }
-    else // slow
+    else
     {
-        for (int j = 0; j < h; j++)
+        // scale factor in 16.16 fixed point (>= 1.0 here)
+        uint32_t f = (uint32_t)(jpeg_scale_factor * 65536.0);
+        if (f < 65536)
         {
-            for (int i = 0; i < w; i++)
+            f = 65536;
+        }
+        // destination pixels whose source falls inside this block
+        int dx0 = (int)((((uint32_t)x << 16) + f - 1) / f);
+        int dx1 = (int)((((uint32_t)(x + w) << 16) + f - 1) / f); // exclusive
+        int dy0 = (int)((((uint32_t)y << 16) + f - 1) / f);
+        int dy1 = (int)((((uint32_t)(y + h) << 16) + f - 1) / f);
+        if (dx1 > album_art_width)
+        {
+            dx1 = album_art_width;
+        }
+        if (dy1 > album_art_height)
+        {
+            dy1 = album_art_height;
+        }
+        int dw = dx1 - dx0;
+        int dh = dy1 - dy0;
+        if (dw > 0 && dh > 0 && dw * dh <= (int)(sizeof(jpeg_block_buf) / sizeof(jpeg_block_buf[0])))
+        {
+            uint16_t *dst = jpeg_block_buf;
+            for (int dy = dy0; dy < dy1; dy++)
             {
-                x_tft = (int)((double)(x + i) / (jpeg_scale_factor));
-                y_tft = (int)((double)(y + j) / (jpeg_scale_factor));
-
-                if ((tft_written_check[0] < x_tft) || (tft_written_check[1] < y_tft) || tft_start) // need more check
+                int sy = (int)(((uint32_t)dy * f) >> 16) - y;
+                if (sy >= h)
                 {
-                    tft_start = false;
-                    tft.drawPixel(x_offset + x_tft, y_tft + status_bar_height, bitmap[i + w * j]); // draw display
-                    tft_written_check[0] = x_tft;
-                    tft_written_check[1] = y_tft;
+                    sy = h - 1;
+                }
+                const uint16_t *row = bitmap + sy * w;
+                for (int dx = dx0; dx < dx1; dx++)
+                {
+                    int sx = (int)(((uint32_t)dx * f) >> 16) - x;
+                    if (sx >= w)
+                    {
+                        sx = w - 1;
+                    }
+                    *dst++ = row[sx];
                 }
             }
+            tft.pushImage(x_offset + dx0, dy0 + status_bar_height, dw, dh, jpeg_block_buf);
         }
     }
+
+    tft.setSwapBytes(swap);
 
     if (play_time_update)
     {
@@ -429,43 +459,57 @@ void album_art(string file_name, bool embedded, int art_offset = 0, int art_size
 
 uint32_t get_cover_offset(string file_name, uint32_t offset) // get jpeg offset for embedded album art
 {
+    // look for the JPEG SOI + marker in the first bytes of the picture block
     FIL jpeg_fil;
-    f_open(&jpeg_fil, file_name.c_str(), FA_READ);
-    f_lseek(&jpeg_fil, offset);
-    uint8_t read4[4] = {0, 0, 0, 0};
-    uint16_t i = 0;
-    while (true)
+    if (f_open(&jpeg_fil, file_name.c_str(), FA_READ) != FR_OK)
     {
-        UINT br;
-        uint8_t buff;
-        f_read(&jpeg_fil, &buff, 1, &br);
-        read4[0] = buff;
-        if (read4[3] == 0xFF && read4[2] == 0xD8 && read4[1] == 0xFF && read4[0] == 0xE0) // jpeg start
+        return 0;
+    }
+    f_lseek(&jpeg_fil, offset);
+    static uint8_t buf[1200 + 4];
+    UINT br = 0;
+    f_read(&jpeg_fil, buf, sizeof(buf), &br);
+    f_close(&jpeg_fil);
+    for (UINT i = 0; i + 3 < br; i++)
+    {
+        if (buf[i] == 0xFF && buf[i + 1] == 0xD8 && buf[i + 2] == 0xFF &&
+            (buf[i + 3] == 0xE0 || buf[i + 3] == 0xE1 || buf[i + 3] == 0xDB))
         {
-            int tell;
-            tell = f_tell(&jpeg_fil);
-            f_close(&jpeg_fil);
-            return (tell - 4);
+            return offset + i;
         }
-        else
-        {
-            for (int y = 0; y < 3; y++)
-            {
-                read4[3 - y] = read4[2 - y];
-            }
-        }
-        i++;
-        if (i > 300 * 4) // 300 * 4 : random value, need adjusted
-        {
-            f_close(&jpeg_fil);
-            return 0;
-        }
+    }
+    return 0;
+}
+
+// OR 8 pixels (MSB = leftmost) into a 1 bpp sprite row at column `col`
+static inline void put_bits8(uint8_t *buf, int stride, int width, int y, int col, uint8_t bits)
+{
+    if (bits == 0 || col >= width || col < 0)
+    {
+        return;
+    }
+    int keep = width - col;
+    if (keep < 8)
+    {
+        bits &= (uint8_t)(0xFF << (8 - keep));
+    }
+    uint8_t *row = buf + y * stride;
+    int byte = col >> 3;
+    int sh = col & 7;
+    row[byte] |= (uint8_t)(bits >> sh);
+    if (sh && (byte + 1) < stride)
+    {
+        row[byte + 1] |= (uint8_t)(bits << (8 - sh));
     }
 }
 
+// Draws a 16 px high shinonome glyph. Same pixel placement as the original
+// drawPixel() version (glyph columns x+1 .. x+8 / x+16), but written straight
+// into the 1 bpp sprite buffer.
 void draw_font(TFT_eSprite *spr_font, unsigned char *bmp, bool half_width, int x)
 {
-    if (half_width)
+    uint8_t *buf = (spr_font->getColorDepth() == 1) ? (uint8_t *)spr_font->getPointer() : nullptr;
+    if (!buf)
     {
         for (int y_pixel = 0; y_pixel < 16; y_pixel++)
         {
@@ -475,24 +519,28 @@ void draw_font(TFT_eSprite *spr_font, unsigned char *bmp, bool half_width, int x
                 {
                     spr_font->drawPixel((8 - x_pixel) + x, y_pixel, TFT_WHITE);
                 }
-            }
-        }
-    }
-    else
-    {
-        for (int y_pixel = 0; y_pixel < 16; y_pixel++)
-        {
-            for (int x_pixel = 0; x_pixel < 16; x_pixel++)
-            {
-                if ((bmp[2 * y_pixel] & (1 << x_pixel)) > 0)
-                {
-                    spr_font->drawPixel((8 - x_pixel) + x, y_pixel, TFT_WHITE);
-                }
-                if ((bmp[2 * y_pixel + 1] & (1 << x_pixel)) > 0)
+                if (!half_width && ((bmp[2 * y_pixel + 1] & (1 << x_pixel)) > 0))
                 {
                     spr_font->drawPixel((16 - x_pixel) + x, y_pixel, TFT_WHITE);
                 }
             }
+        }
+        return;
+    }
+
+    int width = spr_font->width();
+    int stride = (width + 7) >> 3;
+    int rows = spr_font->height();
+    if (rows > 16)
+    {
+        rows = 16;
+    }
+    for (int y_pixel = 0; y_pixel < rows; y_pixel++)
+    {
+        put_bits8(buf, stride, width, y_pixel, x + 1, bmp[2 * y_pixel]);
+        if (!half_width)
+        {
+            put_bits8(buf, stride, width, y_pixel, x + 9, bmp[2 * y_pixel + 1]);
         }
     }
 }
@@ -822,6 +870,20 @@ void status_bar_right_update()
 
 void invert_sprite(TFT_eSprite *sprite)
 {
+    if (sprite->getColorDepth() == 1)
+    {
+        // 1 bpp: one bit per pixel, rows padded to a multiple of 8 pixels
+        uint8_t *p = (uint8_t *)sprite->getPointer();
+        if (p)
+        {
+            uint32_t bytes = (uint32_t)((sprite->width() + 7) >> 3) * sprite->height();
+            for (uint32_t i = 0; i < bytes; i++)
+            {
+                p[i] = ~p[i];
+            }
+            return;
+        }
+    }
     for (int a = 0; a < sprite->width(); a++)
     {
         for (int b = 0; b < sprite->height(); b++)

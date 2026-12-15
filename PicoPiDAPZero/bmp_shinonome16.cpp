@@ -55,10 +55,59 @@ bool bmp_shinonome16::get_width(int num)
     }
 }
 
+static uint32_t decode_utf8_lenient(const char *it, const char *end)
+{
+    if (it >= end)
+    {
+        return ' ';
+    }
+    const unsigned char *p = (const unsigned char *)it;
+    size_t n = (size_t)(end - it);
+    unsigned char c = p[0];
+    if (c < 0x80)
+    {
+        return c;
+    }
+    int len;
+    uint32_t cp;
+    if ((c & 0xE0) == 0xC0)
+    {
+        len = 2;
+        cp = c & 0x1F;
+    }
+    else if ((c & 0xF0) == 0xE0)
+    {
+        len = 3;
+        cp = c & 0x0F;
+    }
+    else if ((c & 0xF8) == 0xF0)
+    {
+        len = 4;
+        cp = c & 0x07;
+    }
+    else
+    {
+        return '?';
+    }
+    if ((size_t)len > n)
+    {
+        return '?';
+    }
+    for (int i = 1; i < len; i++)
+    {
+        if ((p[i] & 0xC0) != 0x80)
+        {
+            return '?';
+        }
+        cp = (cp << 6) | (p[i] & 0x3F);
+    }
+    return cp;
+}
+
 uint16_t bmp_shinonome16::get_index(int num)
 {
     int left = 0;                                                /* start key of index */
-    int right = sizeof(__font_index__) / sizeof(unsigned short); /* end key of index */
+    int right = sizeof(__font_index__) / sizeof(unsigned short) - 1; /* end key of index */
     int mid;                                                     /* middle key of index */
     int value = num;                                             /* search value */
 
@@ -87,7 +136,9 @@ void bmp_shinonome16::bmp_shinonome16_get(string chara)
     const char *it = utf8_char;
     const char *end = utf8_char + strlen(utf8_char);
 
-    uint32_t code = utf8::next(it, end);
+    // utf8::next() throws on malformed input (e.g. Latin-1 / Shift_JIS tags)
+    // and an uncaught exception stops the player. Decode leniently instead.
+    uint32_t code = decode_utf8_lenient(it, end);
 
     character.fill(0);
 
