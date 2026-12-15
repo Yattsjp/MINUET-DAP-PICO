@@ -273,7 +273,18 @@ void start_current_track()
     const string path = music_path + "/" + name;
     // MP3: start after the ID3 tag (WAV: the decoder starts at its data)
     audio_start_seek = (type == mp3_file) ? pico_tag1->audio_start : 0;
-    if (decoder && source->open(path.c_str()))
+    bool opened = decoder && source->open(path.c_str());
+    if (decoder && !opened)
+    {
+        // the card may be in a bad state after an error: mount it again (the
+        // card is initialised afresh on the next access) and try once more
+        int err = source->last_error();
+        f_unmount("");
+        f_mount(&FatFs, "", 0);
+        opened = source->open(path.c_str());
+        play_log_add("#%d 開けない(%d)→再マウント%s", (int)music_select, err, opened ? "OK" : "NG");
+    }
+    if (decoder && opened)
     {
         if (type == flac_file)
         {
@@ -295,7 +306,7 @@ void start_current_track()
     else
     {
         printf("cannot open %s\n", path.c_str());
-        play_log_add("#%d 開けない %luK", (int)music_select, (unsigned long)(heap_free() / 1024));
+        play_log_add("#%d 開けない(%d) %luK", (int)music_select, source->last_error(), (unsigned long)(heap_free() / 1024));
     }
 
     play_start = to_ms_since_boot(get_absolute_time());

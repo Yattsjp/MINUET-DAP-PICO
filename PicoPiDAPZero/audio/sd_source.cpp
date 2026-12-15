@@ -28,7 +28,12 @@ static inline void lock_give(void *l, uint32_t save)
 bool SdSource::open(const char *path)
 {
     close();
-    opened = (f_open(&f, path, FA_OPEN_EXISTING | FA_READ) == FR_OK);
+    FRESULT r = f_open(&f, path, FA_OPEN_EXISTING | FA_READ);
+    opened = (r == FR_OK);
+    if (!opened)
+    {
+        error = (int)r;
+    }
     file_size = opened ? (uint32_t)f_size(&f) : 0;
     pos = 0;
     blk_len[0] = blk_len[1] = 0;
@@ -66,13 +71,16 @@ bool SdSource::fill(int b, uint32_t at)
 {
     uint32_t start = at & ~511u;
     blk_len[b] = 0;
-    if ((uint32_t)f_tell(&f) != start && f_lseek(&f, (FSIZE_t)start) != FR_OK)
+    FRESULT r = FR_OK;
+    if ((uint32_t)f_tell(&f) != start && (r = f_lseek(&f, (FSIZE_t)start)) != FR_OK)
     {
+        error = (int)r;
         return false;
     }
     UINT br = 0;
-    if (f_read(&f, cache[b], cache_bytes, &br) != FR_OK)
+    if ((r = f_read(&f, cache[b], cache_bytes, &br)) != FR_OK)
     {
+        error = (int)r;
         return false;
     }
     blk_pos[b] = start;

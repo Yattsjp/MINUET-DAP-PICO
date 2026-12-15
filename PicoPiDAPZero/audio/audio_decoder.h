@@ -46,6 +46,7 @@ public:
     bool seek(uint32_t pos);
     uint32_t tell() const;
     uint32_t size() const;
+    int last_error() const { return error; } // FRESULT of the last failed open / read
 
     // other core: read the requested block ahead, if any (returns at once
     // otherwise); true if a request is waiting
@@ -69,6 +70,7 @@ private:
 
     FIL f;
     bool opened = false;
+    int error = 0;
     uint32_t file_size = 0;
     uint32_t pos = 0;                 // logical position
     int cur = 0;                      // block being consumed
