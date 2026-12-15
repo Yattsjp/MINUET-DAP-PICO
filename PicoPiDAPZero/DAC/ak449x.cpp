@@ -56,19 +56,38 @@ void ak449x::setup()
     write_i2c(dac_i2c_port, dac_address, 0, register_value[0]);
 }
 
+// Control 2 (01h) bit 0: SMUTE (soft mute, the output ramps down)
 void ak449x::mute()
 {
-    // not implemented yet
+    register_value[1] |= 0b00000001;
+    write_i2c(dac_i2c_port, dac_address, 1, register_value[1]);
 }
 
 void ak449x::unmute()
 {
-    // not implemented yet
+    register_value[1] &= 0b11111110;
+    write_i2c(dac_i2c_port, dac_address, 1, register_value[1]);
 }
 
+// Modified 2026 (bunashimezy): before the clocks change the output is soft
+// muted and the chip held in reset (Control 1 bit 0: RSTN = 0), so the
+// clock change makes no click; after_clock_change() starts it again.
 void ak449x::set_bit_freq(uint8_t bit, uint32_t freq)
 {
+    (void)bit;
+    (void)freq; // the sampling rate is detected (ACKS = 1)
+    mute();
+    sleep_ms(25); // soft mute ramp (1024 / fs at 44.1 kHz)
+    register_value[0] &= 0b11111110;
+    write_i2c(dac_i2c_port, dac_address, 0, register_value[0]);
+}
 
+void ak449x::after_clock_change()
+{
+    register_value[0] |= 0b00000001;
+    write_i2c(dac_i2c_port, dac_address, 0, register_value[0]);
+    sleep_ms(10);
+    unmute();
 }
 
 bool ak449x::set_volume(uint8_t vol)

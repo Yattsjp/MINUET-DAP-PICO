@@ -11,10 +11,10 @@ index b1b2a09..6a5a0fb 100644
  
  add_library(sd_pico STATIC fatfs_sdio.c)
 diff --git a/fatfs_sdio.c b/fatfs_sdio.c
-index a2463fb..73fa98a 100644
+index a2463fb..587a267 100644
 --- a/fatfs_sdio.c
 +++ b/fatfs_sdio.c
-@@ -23,31 +23,70 @@
+@@ -23,31 +23,86 @@
   *
   */
  
@@ -57,23 +57,43 @@ index a2463fb..73fa98a 100644
 +#define SD_MULTI_BLOCK_READ 0
 +#endif
 +static bool multi_block_ok = SD_MULTI_BLOCK_READ;
++
++// set from the System screen setting (applied at start-up)
++void sd_set_multi_block(bool on)
+ {
+-    if (pdrv != 0)
++    multi_block_ok = on;
++}
++
++// after a change of the system clock: the card clock again at <= 25 MHz
++static uint sd_fast_divider(void);
++void sd_reclock(void)
++{
++    if (!(Stat & STA_NOINIT))
+     {
+-        return STA_NOINIT; /* Supports only single drive */
++        sd_set_clock_divider(sd_fast_divider());
+     }
+-    else
++}
 +static uint32_t tmp_sector[512 / 4];
 +
 +// f_sd = clk_sys / (2 * div)
 +static uint sd_fast_divider(void)
- {
--    if (pdrv != 0)
++{
 +    uint32_t sys = clock_get_hz(clk_sys);
 +    uint div = (sys + 2 * SD_MAX_CLOCK_HZ - 1) / (2 * SD_MAX_CLOCK_HZ);
 +    if (div < 2)
      {
--        return STA_NOINIT; /* Supports only single drive */
+-        return Stat;
 +        div = 2;
      }
--    else
 +    return div;
-+}
-+
+ }
+ 
+-DSTATUS disk_initialize(
+-    BYTE pdrv /* Physical drive nmuber (0) */
+-)
 +static uint sd_write_divider(void)
 +{
 +    // writes were run 10x slower than reads in the original driver
@@ -83,21 +103,17 @@ index a2463fb..73fa98a 100644
 +DSTATUS disk_status(BYTE pdrv)
 +{
 +    if (pdrv != 0)
-     {
--        return Stat;
++    {
 +        return STA_NOINIT;
-     }
++    }
 +    return Stat;
- }
- 
--DSTATUS disk_initialize(
--    BYTE pdrv /* Physical drive nmuber (0) */
--)
++}
++
 +DSTATUS disk_initialize(BYTE pdrv)
  {
      if (pdrv != 0)
      {
-@@ -60,8 +99,8 @@ DSTATUS disk_initialize(
+@@ -60,8 +115,8 @@ DSTATUS disk_initialize(
      if (sd_init_1pin() == 0)
  #endif
      {
@@ -108,7 +124,7 @@ index a2463fb..73fa98a 100644
      }
      else
      {
-@@ -70,90 +109,137 @@ DSTATUS disk_initialize(
+@@ -70,90 +125,161 @@ DSTATUS disk_initialize(
      return Stat;
  }
  
@@ -118,6 +134,25 @@ index a2463fb..73fa98a 100644
 -    LBA_t sector, /* Start sector number (LBA) */
 -    UINT count    /* Sector count (1..128) */
 -)
++// read errors that needed the card to be initialised again (diagnosis)
++volatile uint32_t sd_recoveries = 0;
++
++// the card does not answer properly any more: start it again
++static bool sd_reinit(void)
++{
++    sd_recoveries++;
++#ifdef sdio_4pin
++    if (sd_init_4pins() != 0)
++#else
++    if (sd_init_1pin() != 0)
++#endif
++    {
++        return false;
++    }
++    sd_set_clock_divider(sd_fast_divider());
++    return true;
++}
++
 +static int read_blocks(uint32_t *buf, uint32_t sector, uint count)
 +{
 +    return sd_readblocks_sync(buf, sector, count);
@@ -184,8 +219,13 @@ index a2463fb..73fa98a 100644
 +        }
 +        if (rc != SD_OK)
 +        {
-+            // one retry
++            // one retry, then once more after initialising the card again
++            // (it can be left in a state where it answers no command)
 +            rc = read_blocks(tmp_sector, sector + done, 1);
++            if (rc != SD_OK && sd_reinit())
++            {
++                rc = read_blocks(tmp_sector, sector + done, 1);
++            }
 +            if (rc != SD_OK)
 +            {
 +                printf("sd: read error %d\n", rc);
@@ -232,17 +272,17 @@ index a2463fb..73fa98a 100644
      {
 -        return STA_NOINIT;
 +        return RES_PARERR;
-+    }
+     }
 +    if (Stat != 0)
 +    {
 +        return RES_NOTRDY;
-     }
++    }
++
++    sd_set_clock_divider(sd_write_divider());
  
 -    sd_set_clock_divider(30);
 -    
 -    if (Stat == 0)
-+    sd_set_clock_divider(sd_write_divider());
-+
 +    DRESULT res = RES_OK;
 +    for (UINT i = 0; i < count; i++)
      {
@@ -294,7 +334,7 @@ index a2463fb..73fa98a 100644
      switch (cmd)
      {
      case CTRL_SYNC:
-@@ -167,7 +253,7 @@ DRESULT disk_ioctl(
+@@ -167,7 +293,7 @@ DRESULT disk_ioctl(
      case GET_BLOCK_SIZE:
          return RES_ERROR;
      }

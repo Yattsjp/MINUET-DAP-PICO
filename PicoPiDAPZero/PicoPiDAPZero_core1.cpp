@@ -348,6 +348,7 @@ static ui::TimeInfo time_info();
 
 // the file being played: core1 reads its next block ahead (core0 decodes)
 extern SdSource *source;
+extern "C" volatile uint32_t sd_recoveries;
 static inline void read_ahead()
 {
     SdSource *s = source;
@@ -1614,6 +1615,8 @@ static void system_build()
         }
         snprintf(u, sizeof(u), "%luKB", (unsigned long)(heap_free() / 1024));
         info("空きメモリ", u);
+        snprintf(u, sizeof(u), "%lu回", (unsigned long)sd_recoveries);
+        info("SD復帰", u);
     }
     info("License", "MIT");
     info("Authors", "nzc21489 / bunashimezy");

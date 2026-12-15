@@ -159,10 +159,141 @@ index 02fddb1..9f834d0 100644
  }
 \ No newline at end of file
 diff --git a/pico_tag_mp3.cpp b/pico_tag_mp3.cpp
-index 7c79b75..427fd96 100644
+index 7c79b75..b362089 100644
 --- a/pico_tag_mp3.cpp
 +++ b/pico_tag_mp3.cpp
-@@ -175,6 +175,10 @@ void mp3_tag::get_tag(string &mp3_path)
+@@ -141,13 +141,129 @@ uint32_t get_data_size_syncsafe(file &audio_file, uint8_t size)
+     return data_size;
+ }
+ 
++// Modified 2026 (bunashimezy): ID3v2 text encodings (ISO-8859-1, UTF-16 with
++// BOM, UTF-16BE, UTF-8) decoded to UTF-8, and the APIC picture (JPEG / PNG)
++// reported as the cover art.
++static void put_utf8(string &out, uint32_t c)
++{
++    if (c < 0x80)
++    {
++        out.push_back((char)c);
++    }
++    else if (c < 0x800)
++    {
++        out.push_back((char)(0xC0 | (c >> 6)));
++        out.push_back((char)(0x80 | (c & 0x3F)));
++    }
++    else if (c < 0x10000)
++    {
++        out.push_back((char)(0xE0 | (c >> 12)));
++        out.push_back((char)(0x80 | ((c >> 6) & 0x3F)));
++        out.push_back((char)(0x80 | (c & 0x3F)));
++    }
++    else
++    {
++        out.push_back((char)(0xF0 | (c >> 18)));
++        out.push_back((char)(0x80 | ((c >> 12) & 0x3F)));
++        out.push_back((char)(0x80 | ((c >> 6) & 0x3F)));
++        out.push_back((char)(0x80 | (c & 0x3F)));
++    }
++}
++
++static bool valid_utf8(const uint8_t *b, uint32_t n)
++{
++    for (uint32_t i = 0; i < n;)
++    {
++        uint8_t c = b[i];
++        int len = (c < 0x80) ? 1 : ((c >> 5) == 6) ? 2 : ((c >> 4) == 14) ? 3 : ((c >> 3) == 30) ? 4 : 0;
++        if (len == 0 || i + len > n)
++        {
++            return false;
++        }
++        for (int k = 1; k < len; k++)
++        {
++            if ((b[i + k] & 0xC0) != 0x80)
++            {
++                return false;
++            }
++        }
++        i += len;
++    }
++    return true;
++}
++
++// text frame body: encoding byte, then the text (stops at the first NUL)
++static string id3_text(const uint8_t *b, uint32_t n)
++{
++    string out;
++    if (n == 0)
++    {
++        return out;
++    }
++    uint8_t enc = b[0];
++    b++;
++    n--;
++    if (enc == 1 || enc == 2)
++    {
++        bool le = false; // UTF-16BE unless a BOM says otherwise
++        uint32_t i = 0;
++        if (enc == 1 && n >= 2)
++        {
++            if (b[0] == 0xFF && b[1] == 0xFE)
++            {
++                le = true;
++                i = 2;
++            }
++            else if (b[0] == 0xFE && b[1] == 0xFF)
++            {
++                i = 2;
++            }
++        }
++        for (; i + 1 < n; i += 2)
++        {
++            uint32_t c = le ? (b[i] | (b[i + 1] << 8)) : ((b[i] << 8) | b[i + 1]);
++            if (c == 0)
++            {
++                break;
++            }
++            if (c >= 0xD800 && c < 0xDC00 && i + 3 < n) // surrogate pair
++            {
++                uint32_t c2 = le ? (b[i + 2] | (b[i + 3] << 8)) : ((b[i + 2] << 8) | b[i + 3]);
++                c = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
++                i += 2;
++            }
++            put_utf8(out, c);
++        }
++        return out;
++    }
++    uint32_t len = 0;
++    while (len < n && b[len] != 0)
++    {
++        len++;
++    }
++    if (enc == 3 || valid_utf8(b, len))
++    {
++        return string((const char *)b, len); // UTF-8 (also often written as "ISO-8859-1")
++    }
++    for (uint32_t i = 0; i < len; i++)
++    {
++        put_utf8(out, b[i]); // ISO-8859-1
++    }
++    return out;
++}
++
+ void mp3_tag::get_tag(string &mp3_path)
+ {
+     file mp3_file;
+     path = mp3_path;
+     mp3_file.open_file(mp3_path);
+ 
+-    mp3_file.seek_file(3, mp3_file.current);
++    if (get_data_string(mp3_file, 3) != "ID3")
++    {
++        audio_start = 0; // no ID3v2 tag: the file name is shown
++        mp3_file.close_file();
++        return;
++    }
+ 
+     uint8_t id3_version_1 = get_data_size_big_endian(mp3_file, 1);
+     uint8_t id3_version_2 = get_data_size_big_endian(mp3_file, 1);
+@@ -175,6 +291,10 @@ void mp3_tag::get_tag(string &mp3_path)
          }
  
          string frame_id = get_data_string(mp3_file, 4);
@@ -173,6 +304,65 @@ index 7c79b75..427fd96 100644
          uint32_t frame_size;
          if (syncsafe)
          {
+@@ -185,29 +305,44 @@ void mp3_tag::get_tag(string &mp3_path)
+             frame_size = get_data_size_big_endian(mp3_file, 4);
+         }
+ 
+-        mp3_file.seek_file(3, mp3_file.current);
++        mp3_file.seek_file(2, mp3_file.current); // frame flags
+ 
+         count += 10 + frame_size;
+ 
+-        if (frame_id == "TIT2") // title
+-        {
+-            title = get_data_string(mp3_file, frame_size - 1);
+-        }
+-        else if (frame_id == "TPE1") //artist
+-        {
+-            artist = get_data_string(mp3_file, frame_size - 1);
+-        }
+-        else if (frame_id == "TALB") //album
++        bool text = (frame_id == "TIT2") || (frame_id == "TPE1") || (frame_id == "TALB") || (frame_id == "TRCK");
++        if (text && frame_size > 0 && frame_size <= 1024)
+         {
+-            album = get_data_string(mp3_file, frame_size - 1);
++            static uint8_t body[1024];
++            uint32_t got = mp3_file.read_bytes(body, frame_size);
++            string v = id3_text(body, got);
++            if (frame_id == "TIT2")
++            {
++                title = v;
++            }
++            else if (frame_id == "TPE1")
++            {
++                artist = v;
++            }
++            else if (frame_id == "TALB")
++            {
++                album = v;
++            }
++            else
++            {
++                track_num = v;
++            }
+         }
+-        else if (frame_id == "TRCK") // track number
++        else if (frame_id == "APIC" && cover_art_size == 0)
+         {
+-            track_num = get_data_string(mp3_file, frame_size - 1);
++            // the picture follows a short header; the player looks for the
++            // JPEG / PNG start in its first bytes
++            cover_art_offset = (uint32_t)mp3_file.tell_file();
++            cover_art_size = frame_size;
++            mp3_file.seek_file(frame_size, mp3_file.current);
+         }
+         else
+         {
+-            mp3_file.seek_file(frame_size - 1, mp3_file.current);
++            mp3_file.seek_file(frame_size, mp3_file.current);
+         }
+     }
+ 
 diff --git a/pico_tag_opus.cpp b/pico_tag_opus.cpp
 index 7fe02d9..7d57bd8 100644
 --- a/pico_tag_opus.cpp

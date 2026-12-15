@@ -78,6 +78,7 @@ public:
     void mute();
     void unmute();
     void set_bit_freq(uint8_t bit, uint32_t freq);
+    void after_clock_change() override;
     bool set_volume(uint8_t vol);
     uint8_t get_digital_filter_num();
     string get_digital_filter_strs(uint8_t filter_num);

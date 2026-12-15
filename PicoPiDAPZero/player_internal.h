@@ -41,6 +41,7 @@ void settings_track_changed();   // a new track started (saved later)
 // ---- sd_pico (fatfs_sdio.c) ----
 extern "C" void sd_set_multi_block(bool on);
 extern "C" void sd_reclock(void);
+extern "C" volatile uint32_t sd_recoveries;
 
 // ---- clock_gen.cpp ----
 // set_si5351() (declared in PicoPiDAPZero.h)
