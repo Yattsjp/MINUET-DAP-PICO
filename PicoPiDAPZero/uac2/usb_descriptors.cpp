@@ -162,7 +162,7 @@ uint8_t const* tud_descriptor_device_qualifier_cb(void)
 char const* string_desc_arr [] =
 {
   (const char[]) { 0x09, 0x04 },  // 0: is supported language is English (0x0409)
-  "Bunaudio",                     // 1: Manufacturer
+  "MINUET DAP PICO",              // 1: Manufacturer
   "MINUET DAP PICO",              // 2: Product
   "000001",                       // 3: Serials, should use chip ID
   "MINUET DAP PICO USB DAC",      // 4: Audio Interface

@@ -234,6 +234,19 @@ void audio_out_clear(void)
     // everything that is not already owned by the DMA is dropped
     started = false;
     uint32_t in_flight = assigned_periods - released_periods;
+    // The DMA still plays the periods it owns, then silence. The last of them
+    // (normally waiting behind the one playing) is faded to zero, so the
+    // music does not stop with a step (a click on skip / stop / seek).
+    if (in_flight > 0)
+    {
+        int32_t *p = (int32_t *)&ring[((assigned_periods - 1) % N) * P * 2];
+        for (uint32_t i = 0; i < P; i++)
+        {
+            int32_t w = (int32_t)(P - 1 - i); // P-1 .. 0
+            p[i * 2] = (int32_t)(((int64_t)p[i * 2] * w) / (int32_t)P);
+            p[i * 2 + 1] = (int32_t)(((int64_t)p[i * 2 + 1] * w) / (int32_t)P);
+        }
+    }
     // restart the ring right after the periods the DMA still owns
     uint32_t base = assigned_periods;
     wr_periods = base;

@@ -73,6 +73,11 @@ static void restart_bus(uint32_t rate)
             tight_loop_contents();
         }
     }
+    // the DAC is muted before its clocks change (a click otherwise when the
+    // next track has another rate, e.g. a change of album); the main loop
+    // sets the volume again once the new stream starts
+    change_volume(0);
+    volume_pre = 0;
     audio_out_stop();
     dac1->set_bit_freq(32, rate); // the bus always carries 32-bit slots
     set_si5351(rate);
@@ -206,11 +211,9 @@ void start_current_track()
     // Same rate: the bus keeps running and the new track follows the queued
     // end of the previous one without a gap. The bit depth needs nothing.
     const uint32_t rate = pico_tag1->sampling_rate;
-    bool restarted = false;
     if ((rate != sampling_rate_pre) || !audio_out_running())
     {
         restart_bus(rate);
-        restarted = true;
     }
     bit_pre = pico_tag1->bits_per_sample;
     sampling_rate_pre = rate;
@@ -244,13 +247,7 @@ void start_current_track()
     play_start = to_ms_since_boot(get_absolute_time());
     music_playing = true;
 
-    if (restarted)
-    {
-        // start muted after a clock change (no click); the main loop sets
-        // the volume again right away
-        change_volume(0);
-        volume_pre = 0;
-    }
+
 }
 
 void stop_playback()
