@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace ui
 {
@@ -260,31 +261,62 @@ namespace ui
         layout(now, tm);
     }
 
+    static int next_style(uint16_t mask, int after)
+    {
+        for (int i = after + 1; i < spectrum_styles; i++)
+        {
+            if (mask & (1u << i))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    void Player::set_spectrum_styles(uint16_t mask)
+    {
+        spec_mask = mask;
+        if (!(spec_mask & (1u << spec_style)))
+        {
+            int n = next_style(spec_mask, -1);
+            spec_style = n < 0 ? 0 : n;
+        }
+    }
+
     void Player::next_view(uint32_t now, const TimeInfo &tm)
     {
-        if (vmode == view_spectrum && spec_style + 1 < spectrum_styles)
-        {
-            // the spectrum view steps through its styles first
-            spec_style++;
-            layout(now, tm);
-            toast_message(icon_wave, std::string("スペクトラム ") + std::to_string(spec_style + 1) + "/" +
-                                         std::to_string(spectrum_styles) + " " + spectrum_style_name(spec_style),
-                          col::text, now);
-            return;
-        }
         if (vmode == view_spectrum)
         {
-            spec_style = 0;
+            // the spectrum view steps through the chosen styles first
+            int n = next_style(spec_mask, spec_style);
+            if (n >= 0)
+            {
+                spec_style = n;
+                layout(now, tm);
+                toast_message(icon_wave, spectrum_style_name(spec_style), col::text, now);
+                return;
+            }
         }
         vmode = (ViewMode)((vmode + 1) % view_modes);
+        if (vmode == view_spectrum)
+        {
+            int n = next_style(spec_mask, -1);
+            if (n < 0)
+            {
+                vmode = view_standard; // no style chosen: no spectrum view
+            }
+            else
+            {
+                spec_style = n;
+            }
+        }
         toast_on = false;
         large = false;
         auto_switch_done = false;
         layout(now, tm);
         if (vmode == view_spectrum)
         {
-            toast_message(icon_wave, std::string("スペクトラム 1/") + std::to_string(spectrum_styles) + " " + spectrum_style_name(0),
-                          col::text, now);
+            toast_message(icon_wave, spectrum_style_name(spec_style), col::text, now);
         }
         else if (vmode != view_art)
         {
@@ -349,7 +381,7 @@ namespace ui
     void Player::draw_text_row(int r, int offset)
     {
         static const Icon ic[text_rows] = {icon_note, icon_person, icon_disc, icon_wave, icon_folder, icon_file};
-        static const uint16_t cc[text_rows] = {col::text, col::accent, col::text2, col::amber, col::text2, col::text3};
+        const uint16_t cc[text_rows] = {col::text, col::accent, col::text2, col::amber, col::text2, col::text3};
         int y = text_row_y0 + r * text_row_pitch;
         Canvas c = begin(0, y, screen_w, 24, col::bg);
         icon(c, ic[r], 8, y + 4, 16, r == 0 ? col::accent : col::text3);
@@ -407,7 +439,8 @@ namespace ui
 
     const char *spectrum_style_name(int style)
     {
-        static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル"};
+        static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル",
+                                                 "ウォーターフォール", "ドットマトリクス", "レベルメーター", "オシロスコープ", "レインボー"};
         return n[(style >= 0 && style < spectrum_styles) ? style : 0];
     }
 
@@ -622,17 +655,313 @@ namespace ui
         });
     }
 
+    // ---- data for the waveform / level meter styles ----------------------------
+    static int16_t wave_buf[512];
+    static int wave_n = 0;
+    static int lr_v[4] = {0, 0, 0, 0}; // rms l, rms r, peak l, peak r (0..1024)
+
+    void set_wave(const int16_t *samples, int n)
+    {
+        wave_n = n > 512 ? 512 : n;
+        for (int i = 0; i < wave_n; i++)
+        {
+            wave_buf[i] = samples[i];
+        }
+    }
+
+    void set_lr(int rms_l, int rms_r, int peak_l, int peak_r)
+    {
+        lr_v[0] = rms_l;
+        lr_v[1] = rms_r;
+        lr_v[2] = peak_l;
+        lr_v[3] = peak_r;
+    }
+
+    // hue 0..1535 -> colour
+    static uint16_t hue_color(int h)
+    {
+        h %= 1536;
+        int x = h % 256;
+        switch (h / 256)
+        {
+        case 0:
+            return rgb(255, x, 0);
+        case 1:
+            return rgb(255 - x, 255, 0);
+        case 2:
+            return rgb(0, 255, x);
+        case 3:
+            return rgb(0, 255 - x, 255);
+        case 4:
+            return rgb(x, 0, 255);
+        default:
+            return rgb(255, 0, 255 - x);
+        }
+    }
+
+    // 5: waterfall
+    static const int wf_row_h = 3;
+    static const int wf_rows = (spec_y1 - spec_y0) / wf_row_h;
+    static uint8_t wf[wf_rows][32];
+
+    static uint16_t heat(int v)
+    {
+        // background -> accent -> secondary -> white
+        if (v < 96)
+        {
+            return blend(col::bg, col::accent, (v * 256) / 96 * 3 / 4);
+        }
+        if (v < 192)
+        {
+            return blend(blend(col::bg, col::accent, 192), col::amber, ((v - 96) * 256) / 96);
+        }
+        return blend(col::amber, rgb(255, 255, 255), ((v - 192) * 256) / 64);
+    }
+
+    static void draw_waterfall(const uint8_t *levels, int bands)
+    {
+        memmove(&wf[1][0], &wf[0][0], sizeof(wf) - sizeof(wf[0]));
+        for (int b = 0; b < bands && b < 32; b++)
+        {
+            wf[0][b] = levels[b];
+        }
+        int pitch = 216 / bands;
+        int x0 = (screen_w - pitch * bands) / 2;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int r = 0; r < wf_rows; r++)
+            {
+                int y = spec_y0 + r * wf_row_h;
+                if (y + wf_row_h <= c.cy0 || y >= c.cy1)
+                {
+                    continue;
+                }
+                for (int b = 0; b < bands; b++)
+                {
+                    fill_rect(c, x0 + b * pitch, y, pitch, wf_row_h, heat(wf[r][b]));
+                }
+            }
+        });
+    }
+
+    // 6: dot matrix
+    static void draw_dots(const uint8_t *levels, const uint8_t *peaks, int bands)
+    {
+        static uint8_t mask[8][8];
+        static bool init = false;
+        if (!init)
+        {
+            init = true;
+            for (int y = 0; y < 8; y++)
+            {
+                for (int x = 0; x < 8; x++)
+                {
+                    int n = 0;
+                    for (int sy = 0; sy < 4; sy++)
+                    {
+                        for (int sx = 0; sx < 4; sx++)
+                        {
+                            int px = x * 8 + 1 + sx * 2 - 32, py = y * 8 + 1 + sy * 2 - 32;
+                            n += (px * px + py * py) <= 28 * 28;
+                        }
+                    }
+                    mask[y][x] = (uint8_t)(n * 16 > 255 ? 255 : n * 16);
+                }
+            }
+        }
+        const int rows = 16, pitch = 9;
+        int x0 = (screen_w - pitch * bands) / 2;
+        int ybase = spec_y1 - 6;
+        uint16_t off = blend(col::bg, col::line, 140);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int b = 0; b < bands; b++)
+            {
+                int lit = (levels[b] * rows + 127) / 255;
+                int pk = (peaks[b] * rows + 127) / 255;
+                for (int j = 0; j < rows; j++)
+                {
+                    int y = ybase - (j + 1) * pitch;
+                    if (y + 8 <= c.cy0 || y >= c.cy1)
+                    {
+                        continue;
+                    }
+                    uint16_t cl = j < lit ? height_color((j * 256) / rows) : (j == pk - 1 ? col::text : off);
+                    int x = x0 + b * pitch;
+                    for (int dy = 0; dy < 8; dy++)
+                    {
+                        for (int dx = 0; dx < 8; dx++)
+                        {
+                            if (mask[dy][dx])
+                            {
+                                blend_px(c, x + dx, y + dy, cl, mask[dy][dx] + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // 7: L / R level meters (dBFS)
+    static void draw_level_meters()
+    {
+        const int x0 = 30, w = 198;
+        const int segs = 40, sw = w / segs;
+        const int ys[2] = {50, 128};
+        const int bh = 28;
+        uint16_t off = blend(col::bg, col::line, 140);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int ch = 0; ch < 2; ch++)
+            {
+                int y = ys[ch];
+                draw_str(c, 8, y + 6, ch == 0 ? "L" : "R", 16, col::text2);
+                int rms = (lr_v[ch] * segs) / 1024;
+                int pk = (lr_v[2 + ch] * segs) / 1024;
+                for (int s = 0; s < segs; s++)
+                {
+                    // -48 .. 0 dB: red above -3 dB, secondary above -12 dB
+                    int db = -48 + (s * 48) / segs;
+                    uint16_t lit = db >= -3 ? col::red : (db >= -12 ? col::amber : col::accent);
+                    uint16_t cl = s < rms ? lit : off;
+                    if (s == pk - 1 && pk > rms)
+                    {
+                        cl = col::text;
+                    }
+                    fill_rect(c, x0 + s * sw, y, sw - 1, bh, cl);
+                }
+            }
+            // scale
+            static const int marks[] = {-48, -36, -24, -18, -12, -6, -3, 0};
+            for (int m : marks)
+            {
+                int x = x0 + ((m + 48) * w) / 48;
+                fill_rect(c, x - 1, 84, 1, 5, col::text3);
+                fill_rect(c, x - 1, 117, 1, 5, col::text3);
+                draw_str_center(c, x, 93, std::to_string(m < 0 ? -m : m), 12, m >= -3 ? col::red : col::text3);
+            }
+            draw_str(c, 8, 93, "dB", 12, col::text3);
+        });
+    }
+
+    // 8: oscilloscope
+    static void draw_scope()
+    {
+        const int x0 = 10, w = 220;
+        const int yc = (spec_y0 + spec_y1) / 2, half = (spec_y1 - spec_y0) / 2 - 6;
+        static int16_t ys[240];
+        // trigger on a rising zero crossing so the picture stands still
+        int start = 0;
+        for (int i = 1; i < wave_n / 2; i++)
+        {
+            if (wave_buf[i - 1] < 0 && wave_buf[i] >= 0)
+            {
+                start = i;
+                break;
+            }
+        }
+        int span = wave_n - start;
+        if (span > w)
+        {
+            span = w;
+        }
+        int peak = 1;
+        for (int i = 0; i < wave_n; i++)
+        {
+            int a = wave_buf[i] < 0 ? -wave_buf[i] : wave_buf[i];
+            peak = a > peak ? a : peak;
+        }
+        // mild automatic gain: quiet passages up to x4
+        int gain256 = (int)(((int64_t)32767 * 256 * 9 / 10) / peak);
+        gain256 = gain256 > 1024 ? 1024 : (gain256 < 256 ? 256 : gain256);
+        for (int x = 0; x < w; x++)
+        {
+            int i = start + (x * span) / w;
+            int v = (wave_n > 0 && i < wave_n) ? wave_buf[i] : 0;
+            ys[x] = (int16_t)(yc - (int)(((int64_t)v * gain256 / 256) * half / 32768));
+        }
+        uint16_t grid = blend(col::bg, col::line, 120);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int g = 0; g <= 8; g++)
+            {
+                fill_rect(c, x0 + (g * w) / 8, spec_y0 + 4, 1, spec_y1 - spec_y0 - 8, grid);
+            }
+            for (int g = 0; g <= 4; g++)
+            {
+                hline(c, x0, spec_y0 + 4 + (g * (spec_y1 - spec_y0 - 8)) / 4, w, grid);
+            }
+            for (int x = 0; x < w - 1; x++)
+            {
+                int a = ys[x], b = ys[x + 1];
+                int lo = a < b ? a : b, hi = a < b ? b : a;
+                // glow, then the trace
+                fill_rect(c, x0 + x, lo - 2, 1, hi - lo + 5, blend(col::bg, col::accent, 70));
+                fill_rect(c, x0 + x, lo - 1, 1, hi - lo + 3, blend(col::bg, col::accent, 150));
+                fill_rect(c, x0 + x, lo, 1, hi - lo + 1, blend(col::accent, rgb(255, 255, 255), 90));
+            }
+        });
+    }
+
+    // 9: rainbow bars
+    static void draw_rainbow(const uint8_t *levels, const uint8_t *peaks, int bands)
+    {
+        int pitch = 216 / bands, bw = pitch - 3;
+        int x0 = (screen_w - pitch * bands) / 2 + 1;
+        const int max_h = spec_base - spec_y0 - 4;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int b = 0; b < bands; b++)
+            {
+                uint16_t cl = hue_color((b * 1300) / bands);
+                int x = x0 + b * pitch;
+                int h = (levels[b] * max_h) / 255;
+                if (h > 0)
+                {
+                    fill_rrect(c, x, spec_base - h, bw, h, 2, cl);
+                    // reflection
+                    int rh = h / 4 > 18 ? 18 : h / 4;
+                    for (int i = 0; i < rh; i++)
+                    {
+                        fill_rect(c, x, spec_base + 2 + i, bw, 1, blend(col::bg, cl, 90 - i * 5));
+                    }
+                }
+                int ph = (peaks[b] * max_h) / 255;
+                if (ph > h + 3)
+                {
+                    fill_circle8(c, (x * 8) + bw * 4, (spec_base - ph - 2) * 8, 22, cl);
+                }
+            }
+        });
+    }
+
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
         int bw = pitch - 2;
         int x0 = (screen_w - pitch * bands) / 2 + 1;
-        const uint16_t off = rgb(20, 25, 32);
+        const uint16_t off = blend(col::bg, col::line, 110);
         const int max_h = spec_base - spec_y0 - 2;
 
         if (style == 1) // analogue VU meters
         {
             draw_meters();
+        }
+        else if (style == 5)
+        {
+            draw_waterfall(levels, bands);
+        }
+        else if (style == 6)
+        {
+            draw_dots(levels, peaks, bands);
+        }
+        else if (style == 7)
+        {
+            draw_level_meters();
+        }
+        else if (style == 8)
+        {
+            draw_scope();
+        }
+        else if (style == 9)
+        {
+            draw_rainbow(levels, peaks, bands);
         }
         else if (style == 2) // mirrored around the centre line
         {
@@ -689,7 +1018,7 @@ namespace ui
                 // grid
                 for (int g = 1; g < 4; g++)
                 {
-                    hline(c, 10, spec_base - (max_h * g) / 4, 220, rgb(18, 22, 28));
+                    hline(c, 10, spec_base - (max_h * g) / 4, 220, blend(col::bg, col::line, 90));
                 }
                 for (int x = 10; x < 230; x++)
                 {
@@ -843,7 +1172,15 @@ namespace ui
         int cx2, cy2; // centre in half pixels
         int R2, L2;   // radius / label radius in half pixels
         int s, c;     // rotation, Q14
+        int bg[3], lab[3], lab2[3]; // background, label, darker label half
     };
+
+    static void rgb_of(uint16_t c, int *o)
+    {
+        o[0] = ((c >> 11) & 31) * 255 / 31;
+        o[1] = ((c >> 5) & 63) * 255 / 63;
+        o[2] = (c & 31) * 255 / 31;
+    }
 
     // colour of one sample (half pixel coordinates relative to the centre)
     static void disc_sample(const Disc &d, int x, int y, int &r, int &g, int &b)
@@ -851,9 +1188,9 @@ namespace ui
         int d2 = x * x + y * y;
         if (d2 > d.R2 * d.R2)
         {
-            r = 9; // col::bg
-            g = 11;
-            b = 15;
+            r = d.bg[0];
+            g = d.bg[1];
+            b = d.bg[2];
             return;
         }
         if (d2 > d.L2 * d.L2)
@@ -887,21 +1224,21 @@ namespace ui
         int hole = d.L2 / 7 + 2;
         if (d2 < hole * hole)
         {
-            r = 9;
-            g = 11;
-            b = 15;
+            r = d.bg[0];
+            g = d.bg[1];
+            b = d.bg[2];
             return;
         }
         // teal label, darker half, a ring and two "text" lines that show the
         // rotation
-        r = 54;
-        g = 216;
-        b = 196;
+        r = d.lab[0];
+        g = d.lab[1];
+        b = d.lab[2];
         if (v > 0)
         {
-            r = 28;
-            g = 150;
-            b = 138;
+            r = d.lab2[0];
+            g = d.lab2[1];
+            b = d.lab2[2];
         }
         int l2 = d.L2 * d.L2;
         if (d2 > (l2 * 3) / 4 && d2 < (l2 * 17) / 20)
@@ -929,6 +1266,9 @@ namespace ui
         d.cy2 = rc.y * 2 + rc.h;
         d.R2 = rc.w - 2;
         d.L2 = (d.R2 * 36) / 100;
+        rgb_of(col::bg, d.bg);
+        rgb_of(col::accent, d.lab);
+        rgb_of(blend(col::accent, rgb(0, 0, 0), 80), d.lab2);
         int a = (angle >> 2) & 255;
         d.s = sin_q14[a];
         d.c = sin_q14[(a + 64) & 255];
@@ -999,7 +1339,7 @@ namespace ui
 
     uint16_t Player::item_color(int i) const
     {
-        static const uint16_t cc[4] = {col::text, col::accent, col::text2, col::amber};
+        const uint16_t cc[4] = {col::text, col::accent, col::text2, col::amber};
         return cc[i & 3];
     }
 
@@ -1497,12 +1837,12 @@ namespace ui
             fill_rrect(c, 4, y + 1, 228, explorer_row_h - 2, 6, rowbg);
             fill_rrect(c, 4, y + 4, 3, explorer_row_h - 8, 1, col::accent);
         }
-        static const uint16_t kc[4] = {col::amber, col::accent, col::blue, col::text3};
+        const uint16_t kc[4] = {col::amber, col::accent, col::blue, col::text3};
         static const Icon ki[4] = {icon_folder, icon_note, icon_image, icon_file};
         icon(c, ki[kind], 12, y + 3, 15, kc[kind]);
         Text t;
         t.set(name);
-        boxed_text(c, 34, 34 + explorer_text_box, y + 1, t, font_main, selected ? col::text : rgb(200, 206, 214), scroll_px, rowbg);
+        boxed_text(c, 34, 34 + explorer_text_box, y + 1, t, font_main, selected ? col::text : blend(col::text2, col::text, 150), scroll_px, rowbg);
         explorer_scrollbar(c, top, total);
         end(c);
     }
@@ -1722,6 +2062,94 @@ namespace ui
                     icon(c, icon_right, 214, y + 13, 14, col::accent);
                 }
             }
+        });
+    }
+
+    void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint)
+    {
+        const int y0 = status_h + 2, rh = 24;
+        compose(status_h, screen_h, col::bg, [&](Canvas &c) {
+            for (int r = 0; r < list_rows; r++)
+            {
+                int i = top + r;
+                if (i < 0 || i >= (int)items.size())
+                {
+                    break;
+                }
+                const ListItem &it = items[i];
+                int y = y0 + r * rh;
+                bool s = (i == sel);
+                uint16_t rowbg = col::bg;
+                if (s)
+                {
+                    rowbg = col::panel2;
+                    fill_rrect(c, 4, y + 1, 228, rh - 2, 6, rowbg);
+                    fill_rrect(c, 4, y + 5, 3, rh - 10, 1, col::accent);
+                }
+                if (it.kind == list_header)
+                {
+                    draw_str(c, 10, y + 5, it.label, 16, col::accent);
+                    hline(c, 10 + str_width(it.label, 16) + 6, y + 13, 220 - str_width(it.label, 16) - 6, col::line);
+                    continue;
+                }
+                if (it.kind == list_check)
+                {
+                    uint16_t box = it.checked ? col::accent : col::text3;
+                    frame_rrect(c, 14, y + 4, 16, 16, 4, 2, box, it.checked ? col::accent : rowbg);
+                    if (it.checked)
+                    {
+                        // tick mark
+                        shade(c, 14, y + 4, 16, 16, col::bg, [](int X, int Y) {
+                            auto segd = [](int u, int v, int ax, int ay, int bx, int by) {
+                                int dx = bx - ax, dy = by - ay, px = u - ax, py = v - ay;
+                                int dot = px * dx + py * dy, len2 = dx * dx + dy * dy;
+                                if (dot < 0 || dot > len2)
+                                {
+                                    return false;
+                                }
+                                int64_t cr = (int64_t)px * dy - (int64_t)py * dx;
+                                return cr * cr <= (int64_t)12 * 12 * len2;
+                            };
+                            return segd(X, Y, 28, 66, 56, 94) || segd(X, Y, 56, 94, 104, 40);
+                        });
+                    }
+                    draw_str(c, 38, y + 3, it.label, font_main, s ? col::text : col::text2);
+                    continue;
+                }
+                if (it.kind == list_value)
+                {
+                    draw_str(c, 14, y + 3, it.label, font_main, s ? col::text : col::text2);
+                    int vw = str_width(it.value, 16);
+                    int xr = s ? 200 : 226;
+                    draw_str(c, xr - vw, y + 5, it.value, 16, col::text);
+                    if (it.swatch)
+                    {
+                        fill_circle8(c, (xr - vw - 12) * 8, (y + 12) * 8, 44, it.swatch);
+                    }
+                    if (s)
+                    {
+                        icon(c, icon_left, 204, y + 6, 12, col::accent);
+                        icon(c, icon_right, 218, y + 6, 12, col::accent);
+                    }
+                    continue;
+                }
+                // info
+                draw_str(c, 14, y + 5, it.label, 16, col::text3);
+                Text v;
+                v.set(it.value);
+                int vw = text_width(v, 16);
+                draw_text(c, 226 - vw, y + 5, v, 16, col::text);
+            }
+            // scroll bar
+            if ((int)items.size() > list_rows)
+            {
+                int h = list_rows * rh;
+                int th = h * list_rows / (int)items.size();
+                int ty = y0 + (h - th) * top / ((int)items.size() - list_rows);
+                fill_rect(c, 236, y0, 2, h, col::panel);
+                fill_rrect(c, 235, ty, 4, th, 2, col::text3);
+            }
+            draw_str_center(c, 120, 222, hint, 16, col::text3);
         });
     }
 

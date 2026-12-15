@@ -712,20 +712,25 @@ static void spectrum_service()
     uint32_t rate = sampling_rate_pre;
     uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
     float g = audio_out_get_gain();
-    uint32_t ms_l = 0, ms_r = 0;
+    uint32_t ms_l = 0, ms_r = 0, pk_l = 0, pk_r = 0;
     bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
-                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r) == (uint32_t)spectrum::fft_n);
+                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r) == (uint32_t)spectrum::fft_n);
     if (have)
     {
         spectrum::configure((int)(rate / step));
         int gain_db = (g < 1.0f) ? (int)(-20.0f * log10f(g) + 0.5f) : 0;
         spectrum::analyze(buf, gain_db);
         spectrum::vu_update(ms_l, ms_r, gain_db);
+        spectrum::lr_update(ms_l, ms_r, pk_l, pk_r, gain_db);
+        ui::set_wave(buf, spectrum::fft_n);
         idle_drawn = false;
     }
     else
     {
         spectrum::vu_decay();
+        spectrum::lr_decay();
+        static const int16_t flat[2] = {0, 0};
+        ui::set_wave(flat, 2);
         if (spectrum::idle())
         {
             if (idle_drawn)
@@ -737,6 +742,7 @@ static void spectrum_service()
         spectrum::decay();
     }
     ui::set_vu(spectrum::vu_pos(0), spectrum::vu_pos(1), spectrum::vu_peak(0), spectrum::vu_peak(1));
+    ui::set_lr(spectrum::lr_rms(0), spectrum::lr_rms(1), spectrum::lr_peak(0), spectrum::lr_peak(1));
     g_player.spectrum_frame(spectrum::levels(), spectrum::peaks(), spectrum::bands);
 }
 
@@ -1152,33 +1158,138 @@ static void dac_menu_change(int dir, int step)
 // ---------------------------------------------------------------------------
 // System / USB-DAC screens
 // ---------------------------------------------------------------------------
-static void system_screen()
+// ---------------------------------------------------------------------------
+// System screen: colour theme, spectrum styles, information
+// ---------------------------------------------------------------------------
+static uint16_t spectrum_mask = ui::spectrum_default_mask;
+static bool ui_settings_dirty = false;
+static vector<ui::ListItem> sys_items;
+static int sys_sel = 1, sys_top = 0;
+static const int sys_theme_row = 1, sys_spec_first = 3;
+
+static void system_build()
 {
-    vector<ui::KeyValue> rows;
-    rows.push_back({"DAC", trim(dac_data_string[2])});
+    sys_items.clear();
+    ui::ListItem it;
+    it.kind = ui::list_header;
+    it.label = "表示";
+    sys_items.push_back(it);
+
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "カラー";
+    it.value = ui::theme_name(ui::current_theme());
+    it.swatch = ui::theme_accent(ui::current_theme());
+    sys_items.push_back(it);
+
+    it = ui::ListItem();
+    it.kind = ui::list_header;
+    it.label = "スペクトラム（キー9で表示）";
+    sys_items.push_back(it);
+    for (int i = 0; i < ui::spectrum_styles; i++)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_check;
+        it.label = ui::spectrum_style_name(i);
+        it.checked = (spectrum_mask >> i) & 1;
+        sys_items.push_back(it);
+    }
+
+    it = ui::ListItem();
+    it.kind = ui::list_header;
+    it.label = "情報";
+    sys_items.push_back(it);
+    auto info = [&](const string &k, const string &v) {
+        ui::ListItem i2;
+        i2.kind = ui::list_info;
+        i2.label = k;
+        i2.value = v;
+        sys_items.push_back(i2);
+    };
+    info("Model", trim(dac_data_string[1]));
+    info("Version", trim(dac_data_string[4]));
+    info("DAC", trim(dac_data_string[2]));
     if (trim(dac_data_string[3]) != "")
     {
-        rows.push_back({"Mode", trim(dac_data_string[3])});
+        info("Mode", trim(dac_data_string[3]));
     }
     for (int i = 8; i <= 11; i++)
     {
-        string s = trim(dac_data_string[i]);
-        if (s == "")
+        string t = trim(dac_data_string[i]);
+        if (t == "")
         {
             continue;
         }
-        size_t c = s.find(':');
+        size_t c = t.find(':');
         if (c == string::npos)
         {
-            rows.push_back({"", s});
+            info("", t);
         }
         else
         {
-            rows.push_back({trim(s.substr(0, c)), trim(s.substr(c + 1))});
+            info(trim(t.substr(0, c)), trim(t.substr(c + 1)));
         }
     }
     get_v_bat();
-    ui::system_draw(trim(dac_data_string[1]), trim(dac_data_string[4]), rows, v_bat_string);
+    info("Battery", v_bat_string);
+}
+
+static void system_draw_list()
+{
+    // keep the selection visible (with its section header)
+    if (sys_sel < sys_top + 1)
+    {
+        sys_top = sys_sel - 1;
+        if (sys_top < 0)
+        {
+            sys_top = 0;
+        }
+    }
+    if (sys_sel >= sys_top + ui::list_rows)
+    {
+        sys_top = sys_sel - ui::list_rows + 1;
+    }
+    ui::list_draw(sys_items, sys_sel, sys_top, "キー3長押しで書き換えモード");
+}
+
+static void system_screen()
+{
+    system_build();
+    system_draw_list();
+}
+
+static void system_move(int dir)
+{
+    int n = (int)sys_items.size();
+    int i = sys_sel;
+    do
+    {
+        i += dir;
+    } while (i >= 0 && i < n && sys_items[i].kind == ui::list_header);
+    if (i >= 0 && i < n)
+    {
+        sys_sel = i;
+        system_draw_list();
+    }
+}
+
+static void system_change(int dir)
+{
+    if (sys_sel == sys_theme_row)
+    {
+        int t = (ui::current_theme() + dir + ui::theme_count) % ui::theme_count;
+        ui::set_theme(t);
+        ui_settings_dirty = true;
+        status_draw();
+        system_screen();
+    }
+    else if (sys_sel >= sys_spec_first && sys_sel < sys_spec_first + ui::spectrum_styles)
+    {
+        spectrum_mask ^= (uint16_t)(1u << (sys_sel - sys_spec_first));
+        g_player.set_spectrum_styles(spectrum_mask);
+        ui_settings_dirty = true;
+        system_screen();
+    }
 }
 
 static void usb_screen()
@@ -1226,8 +1337,10 @@ void home_select()
     }
     else if (player_mode == player_system) // system
     {
-        system_first_time = true;
-        reboot_count = 0x7fffffff;
+        key_num = 100;
+        key_count = 100;
+        sys_sel = 1;
+        sys_top = 0;
         system_screen();
         system_bat_time = now_ms();
     }
@@ -1785,44 +1898,46 @@ static void explorer_player_keys()
 
 static void system_keys()
 {
-    uint8_t key = 100;
-    if (key_interrupt)
+    read_keys();
+
+    if ((key_num == 2) || (key_num == 8))
     {
-        key = get_key();
-        key_interrupt = false;
+        if (key_step())
+        {
+            system_move(key_num == 2 ? -1 : 1);
+        }
+    }
+    else if (((key_num == 4) || (key_num == 6) || (key_num == 5)) && (key_count == 0))
+    {
+        system_change(key_num == 4 ? -1 : 1);
+    }
+    else if ((key_num == 3) && ((now_ms() - time_hold) > 1000)) // flash mode
+    {
+        ui::message_draw(ui::icon_usb, "書き換えモード", "PCにUF2ファイルをコピー", ui::col::accent);
+        sleep_ms(1000);
+        reset_usb_boot(0, 0);
+    }
+    else if (((key_num == 7) || (key_num == 9) || (key_num == 1) || (key_num == 10)) && (key_count == 0))
+    {
+        if (ui_settings_dirty && sd_status)
+        {
+            ui_settings_dirty = false;
+            ui_settings_save(ui::current_theme(), spectrum_mask);
+        }
+        go_home();
     }
 
-    if ((key == 3) || (key == 2))
+    if (key_num < 11)
     {
-        reboot_count = now_ms();
+        key_count++;
     }
-    else if (key == 11)
-    {
-        if (system_first_time)
-        {
-            system_first_time = false;
-        }
-        else
-        {
-            go_home();
-        }
-    }
-    else
-    {
-        if ((int)((int)now_ms() - (int)reboot_count) > 1000) // flash mode
-        {
-            ui::message_draw(ui::icon_usb, "書き換えモード", "PCにUF2ファイルをコピー", ui::col::accent);
-            sleep_ms(1000);
-            reset_usb_boot(0, 0);
-        }
 
-        if ((now_ms() - system_bat_time) > 1000) // update voltage
-        {
-            system_bat_time = now_ms();
-            get_v_bat();
-            status_draw();
-            ui::system_battery(v_bat_string);
-        }
+    if ((now_ms() - system_bat_time) > 2000) // battery
+    {
+        system_bat_time = now_ms();
+        status_draw();
+        system_build();
+        system_draw_list();
     }
 }
 
@@ -1982,6 +2097,16 @@ void core1()
     tft.init();
     tft.setRotation(1);
     tft.setSwapBytes(true); // the UI and the JPEG decoder use native RGB565
+    {
+        int theme = 0, mask = ui::spectrum_default_mask;
+        if (sd_status)
+        {
+            ui_settings_load(&theme, &mask); // core0 waits for core1 here: the card is free
+        }
+        ui::set_theme(theme);
+        spectrum_mask = (uint16_t)mask;
+        g_player.set_spectrum_styles(spectrum_mask);
+    }
     tft.fillScreen(ui::col::bg);
     ui::set_push(tft_push);
 

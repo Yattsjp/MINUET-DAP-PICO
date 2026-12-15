@@ -25,24 +25,19 @@ namespace ui
         return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
     }
 
-    // colour scheme
+    // colour scheme of the current theme (set_theme)
     namespace col
     {
-        constexpr uint16_t bg = rgb(9, 11, 15);
-        constexpr uint16_t panel = rgb(22, 27, 34);
-        constexpr uint16_t panel2 = rgb(31, 38, 48);
-        constexpr uint16_t line = rgb(40, 48, 60);
-        constexpr uint16_t text = rgb(238, 241, 245);
-        constexpr uint16_t text2 = rgb(156, 166, 180);
-        constexpr uint16_t text3 = rgb(98, 108, 122);
-        constexpr uint16_t accent = rgb(54, 216, 196);
-        constexpr uint16_t accent_dim = rgb(16, 66, 62);
-        constexpr uint16_t accent_dark = rgb(6, 32, 30);
-        constexpr uint16_t amber = rgb(250, 176, 52);
-        constexpr uint16_t red = rgb(242, 86, 86);
-        constexpr uint16_t blue = rgb(96, 156, 255);
-        constexpr uint16_t violet = rgb(176, 132, 255);
+        extern uint16_t bg, panel, panel2, line;
+        extern uint16_t text, text2, text3;
+        extern uint16_t accent, accent_dim, accent_dark;
+        extern uint16_t amber, red, blue, violet;
     }
+    constexpr int theme_count = 10;
+    void set_theme(int index);
+    int current_theme();
+    const char *theme_name(int index);
+    uint16_t theme_accent(int index); // for a colour swatch
 
     constexpr int font_main = 19; // main text size (shinonome 16 px x 1.2)
     constexpr int screen_w = 240;

@@ -16,6 +16,7 @@ namespace spectrum
     static uint8_t peak_hold[bands];
     static bool tables = false;
     static bool vu_now_zero();
+    static bool lr_all_zero();
     static int configured_rate = 0;
 
     // display range
@@ -318,6 +319,69 @@ namespace spectrum
 
     static bool vu_now_zero()
     {
-        return vu_now[0] == 0.0f && vu_now[1] == 0.0f && !vu_lamp[0] && !vu_lamp[1];
+        return vu_now[0] == 0.0f && vu_now[1] == 0.0f && !vu_lamp[0] && !vu_lamp[1] && lr_all_zero();
+    }
+
+    // ---- digital level meter -------------------------------------------------
+    static float lr_rms_v[2] = {0, 0};
+    static float lr_pk_v[2] = {0, 0};
+    static uint8_t lr_hold[2] = {0, 0};
+    static const float lr_floor = -48.0f;
+
+    static float to_pos(float db)
+    {
+        float p = (db - lr_floor) / (-lr_floor);
+        return p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+    }
+
+    void lr_update(uint32_t ms_l, uint32_t ms_r, uint32_t pk_l, uint32_t pk_r, int gain_db)
+    {
+        uint32_t ms[2] = {ms_l, ms_r};
+        uint32_t pk[2] = {pk_l, pk_r};
+        for (int ch = 0; ch < 2; ch++)
+        {
+            float rdb = ms[ch] ? 10.0f * log10f((float)ms[ch] / (32767.0f * 32767.0f)) + 3.01f + gain_db : -100.0f;
+            float pdb = pk[ch] ? 20.0f * log10f((float)pk[ch] / 32767.0f) + gain_db : -100.0f;
+            float rp = to_pos(rdb), pp = to_pos(pdb);
+            // RMS: fast up, slow down; peak: instant up, hold, then fall
+            lr_rms_v[ch] += (rp - lr_rms_v[ch]) * (rp > lr_rms_v[ch] ? 0.6f : 0.15f);
+            if (pp >= lr_pk_v[ch])
+            {
+                lr_pk_v[ch] = pp;
+                lr_hold[ch] = 20;
+            }
+            else if (lr_hold[ch])
+            {
+                lr_hold[ch]--;
+            }
+            else
+            {
+                lr_pk_v[ch] -= 0.02f;
+                if (lr_pk_v[ch] < lr_rms_v[ch])
+                {
+                    lr_pk_v[ch] = lr_rms_v[ch];
+                }
+            }
+        }
+    }
+
+    void lr_decay()
+    {
+        lr_update(0, 0, 0, 0, 0);
+    }
+
+    int lr_rms(int ch)
+    {
+        return (int)(lr_rms_v[ch & 1] * 1024.0f);
+    }
+
+    int lr_peak(int ch)
+    {
+        return (int)(lr_pk_v[ch & 1] * 1024.0f);
+    }
+
+    static bool lr_all_zero()
+    {
+        return lr_rms_v[0] < 0.002f && lr_rms_v[1] < 0.002f && lr_pk_v[0] < 0.002f && lr_pk_v[1] < 0.002f;
     }
 }

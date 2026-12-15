@@ -35,6 +35,9 @@ namespace ui
     };
     const char *view_name(ViewMode m);
 
+    constexpr int spectrum_styles = 10;
+    constexpr uint16_t spectrum_default_mask = 0x1F; // the first five
+
     // ---- status bar -----------------------------------------------------
     enum PlayState
     {
@@ -100,6 +103,7 @@ namespace ui
         // was switched on again)
         void redraw(uint32_t now, const TimeInfo &tm);
         void next_view(uint32_t now, const TimeInfo &tm); // cycle the ViewMode
+        void set_spectrum_styles(uint16_t mask);            // styles shown in the spectrum view
         ViewMode view() const { return vmode; }
         bool spectrum_on() const { return vmode == view_spectrum; }
         // one frame of the spectrum view (levels / peaks 0..255 per band)
@@ -125,6 +129,7 @@ namespace ui
         Text t_title, t_album, t_artist, t_format, t_track, t_file;
         ViewMode vmode = view_standard;
         int spec_style = 0;
+        uint16_t spec_mask = spectrum_default_mask;
         // vinyl record shown when there is no artwork
         bool disc_on = false;
         int disc_angle = 0;
@@ -187,10 +192,11 @@ namespace ui
     };
 
     void draw_art_placeholder(const Rect &r);
-    constexpr int spectrum_styles = 5; // LED / VU meters / mirror / line / circle
     const char *spectrum_style_name(int style);
     // needle positions (0..1024, see spectrum::vu_pos) for the meter style
     void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);
+    void set_wave(const int16_t *samples, int n);                // oscilloscope
+    void set_lr(int rms_l, int rms_r, int peak_l, int peak_r);   // level meter, 0..1024
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style);
 
     // ---- explorer -----------------------------------------------------------
@@ -234,5 +240,23 @@ namespace ui
         std::string name, value;
     };
     void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel);
+    // settings list (System screen)
+    enum ListKind
+    {
+        list_header,
+        list_value, // 4 / 6 change it
+        list_check, // 4 / 5 / 6 toggle it
+        list_info,
+    };
+    struct ListItem
+    {
+        std::string label, value;
+        ListKind kind = list_info;
+        uint16_t swatch = 0; // list_value: colour dot when not 0
+        bool checked = false;
+    };
+    constexpr int list_rows = 8;
+    void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint);
+
     void message_draw(Icon ic, const std::string &title, const std::string &sub, uint16_t color);
 }

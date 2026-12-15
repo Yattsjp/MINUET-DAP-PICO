@@ -430,6 +430,37 @@ void player_state_save_now()
     }
 }
 
+// colour theme and spectrum styles (.ppdap/theme.txt, spectrum.txt)
+static int read_number_file(const string &name, int def, int lo, int hi)
+{
+    FIL f;
+    int v = def;
+    if (f_open(&f, (pmp_path + "/" + name).c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        char line[32] = {0};
+        f_gets(line, sizeof(line), &f);
+        f_close(&f);
+        if (line[0])
+        {
+            v = safe_int(line, def, lo, hi);
+        }
+    }
+    return v;
+}
+
+void ui_settings_load(int *theme, int *spectrum_mask)
+{
+    *theme = read_number_file("theme.txt", *theme, 0, 99);
+    *spectrum_mask = read_number_file("spectrum.txt", *spectrum_mask, 0, 0xFFFF);
+}
+
+void ui_settings_save(int theme, int spectrum_mask)
+{
+    f_mkdir(pmp_path.c_str());
+    write_number_file("theme.txt", theme);
+    write_number_file("spectrum.txt", spectrum_mask);
+}
+
 void player_state_service()
 {
     static uint8_t last_volume = 255;

@@ -7,6 +7,96 @@ bool shinonome16_wide(int index);
 
 namespace ui
 {
+    uint16_t blend(uint16_t dst, uint16_t src, int a);
+    namespace col
+    {
+        uint16_t bg, panel, panel2, line;
+        uint16_t text, text2, text3;
+        uint16_t accent, accent_dim, accent_dark;
+        uint16_t amber, red, blue, violet;
+    }
+
+    struct Theme
+    {
+        const char *name;
+        uint8_t bg[3], panel[3], panel2[3], line[3];
+        uint8_t text[3], text2[3], text3[3];
+        uint8_t accent[3], accent2[3]; // accent2: second colour (amber in the default)
+        uint8_t blue[3], violet[3];
+    };
+
+#define C(r, g, b) {r, g, b}
+    static const Theme themes[theme_count] = {
+        {"エメラルド", C(9, 11, 15), C(22, 27, 34), C(31, 38, 48), C(40, 48, 60), C(238, 241, 245), C(156, 166, 180), C(98, 108, 122),
+         C(54, 216, 196), C(250, 176, 52), C(96, 156, 255), C(176, 132, 255)},
+        {"オーシャン", C(8, 11, 20), C(18, 26, 42), C(27, 38, 60), C(38, 52, 78), C(236, 242, 250), C(150, 166, 190), C(92, 108, 134),
+         C(72, 164, 255), C(120, 230, 255), C(96, 156, 255), C(150, 120, 255)},
+        {"サンセット", C(14, 9, 10), C(32, 20, 22), C(46, 28, 30), C(62, 38, 40), C(250, 240, 236), C(190, 160, 150), C(128, 100, 94),
+         C(255, 128, 64), C(255, 206, 84), C(255, 120, 140), C(220, 110, 200)},
+        {"サクラ", C(14, 10, 13), C(32, 22, 30), C(46, 30, 42), C(62, 42, 56), C(250, 240, 246), C(196, 164, 184), C(132, 104, 122),
+         C(255, 128, 180), C(255, 200, 220), C(170, 150, 255), C(210, 130, 255)},
+        {"ラベンダー", C(11, 10, 17), C(24, 22, 38), C(34, 31, 54), C(48, 44, 72), C(242, 240, 250), C(168, 162, 196), C(110, 104, 140),
+         C(170, 140, 255), C(255, 170, 230), C(120, 170, 255), C(210, 150, 255)},
+        {"ライム", C(9, 13, 9), C(20, 30, 20), C(28, 42, 28), C(40, 58, 40), C(238, 248, 236), C(160, 184, 156), C(100, 124, 96),
+         C(150, 230, 70), C(250, 220, 80), C(90, 200, 220), C(170, 220, 120)},
+        {"ゴールド", C(10, 9, 6), C(26, 23, 16), C(38, 34, 22), C(54, 48, 30), C(248, 242, 226), C(188, 174, 140), C(126, 114, 88),
+         C(240, 192, 80), C(255, 236, 170), C(230, 150, 70), C(200, 160, 110)},
+        {"ルビー", C(13, 8, 9), C(30, 18, 20), C(44, 26, 28), C(62, 36, 40), C(250, 238, 238), C(196, 156, 158), C(132, 98, 100),
+         C(240, 70, 90), C(255, 170, 90), C(255, 120, 140), C(200, 90, 170)},
+        {"モノクロ", C(8, 8, 8), C(24, 24, 24), C(36, 36, 36), C(52, 52, 52), C(240, 240, 240), C(160, 160, 160), C(104, 104, 104),
+         C(230, 230, 230), C(170, 170, 170), C(200, 200, 200), C(140, 140, 140)},
+        {"ペーパー", C(240, 238, 232), C(226, 222, 212), C(212, 206, 194), C(196, 190, 178), C(30, 32, 36), C(84, 88, 96), C(130, 132, 136),
+         C(0, 140, 128), C(214, 120, 20), C(40, 100, 210), C(120, 80, 200)},
+    };
+#undef C
+
+    static int theme_index = -1;
+
+    static uint16_t c565(const uint8_t *c)
+    {
+        return rgb(c[0], c[1], c[2]);
+    }
+
+    void set_theme(int index)
+    {
+        if (index < 0 || index >= theme_count)
+        {
+            index = 0;
+        }
+        theme_index = index;
+        const Theme &t = themes[index];
+        col::bg = c565(t.bg);
+        col::panel = c565(t.panel);
+        col::panel2 = c565(t.panel2);
+        col::line = c565(t.line);
+        col::text = c565(t.text);
+        col::text2 = c565(t.text2);
+        col::text3 = c565(t.text3);
+        col::accent = c565(t.accent);
+        col::amber = c565(t.accent2);
+        col::blue = c565(t.blue);
+        col::violet = c565(t.violet);
+        col::red = rgb(242, 86, 86);
+        // dark / very dark versions of the accent over the background
+        col::accent_dim = blend(col::bg, col::accent, 80);
+        col::accent_dark = blend(col::bg, col::accent, 36);
+    }
+
+    int current_theme()
+    {
+        return theme_index < 0 ? 0 : theme_index;
+    }
+
+    const char *theme_name(int index)
+    {
+        return themes[(index >= 0 && index < theme_count) ? index : 0].name;
+    }
+
+    uint16_t theme_accent(int index)
+    {
+        return c565(themes[(index >= 0 && index < theme_count) ? index : 0].accent);
+    }
+
     static uint16_t strip[strip_pixels];
     static push_fn push_cb = nullptr;
 

@@ -515,7 +515,7 @@ uint32_t __time_critical_func(audio_out_write_planar)(const int32_t *left, const
 // periods that are written and not yet played, so the writer cannot
 // overwrite them while they are copied. `step` frames are averaged into one
 // sample (decimation for high sample rates).
-uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l, uint32_t *ms_r)
+uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l, uint32_t *ms_r, uint32_t *pk_l, uint32_t *pk_r)
 {
     if (!initialised || step == 0)
     {
@@ -537,6 +537,7 @@ uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *
     }
     uint32_t idx = (start_p % N) * P;
     uint64_t sl = 0, sr = 0;
+    int32_t ml = 0, mr = 0;
     for (uint32_t i = 0; i < n; i++)
     {
         int32_t acc = 0;
@@ -546,6 +547,9 @@ uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *
             int32_t r = ((int32_t)ring[idx * 2 + 1]) >> 16;
             sl += (uint32_t)(l * l);
             sr += (uint32_t)(r * r);
+            int32_t al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+            ml = al > ml ? al : ml;
+            mr = ar > mr ? ar : mr;
             acc += (l >> 1) + (r >> 1);
             idx++;
             if (idx >= RING)
@@ -562,6 +566,14 @@ uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *
     if (ms_r)
     {
         *ms_r = (uint32_t)(sr / (n * step));
+    }
+    if (pk_l)
+    {
+        *pk_l = (uint32_t)ml;
+    }
+    if (pk_r)
+    {
+        *pk_r = (uint32_t)mr;
     }
     return n;
 }
