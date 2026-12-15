@@ -20,6 +20,7 @@ add_executable(PicoPiDAPZero
         bmp_shinonome16.cpp
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
+        ui/spectrum.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -46,6 +47,7 @@ add_executable(PicoPiDAPZero_ModelB
         bmp_shinonome16.cpp
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
+        ui/spectrum.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -72,6 +74,7 @@ add_executable(PicoPiDAPZero_EXT_CLK
         bmp_shinonome16.cpp
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
+        ui/spectrum.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -98,6 +101,7 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma
         bmp_shinonome16.cpp
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
+        ui/spectrum.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -124,6 +128,7 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
         bmp_shinonome16.cpp
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
+        ui/spectrum.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp

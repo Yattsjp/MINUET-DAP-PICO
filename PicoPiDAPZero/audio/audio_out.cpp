@@ -509,3 +509,51 @@ uint32_t __time_critical_func(audio_out_write_planar)(const int32_t *left, const
     }
     return done;
 }
+
+// Mono copy of the audio that is about to be played, for the spectrum
+// display (core1). Starts at the period the DMA has queued and reads only
+// periods that are written and not yet played, so the writer cannot
+// overwrite them while they are copied. `step` frames are averaged into one
+// sample (decimation for high sample rates).
+uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step)
+{
+    if (!initialised || step == 0)
+    {
+        return 0;
+    }
+    uint32_t save = save_and_disable_interrupts();
+    uint32_t a = assigned_periods;
+    uint32_t w = wr_periods;
+    bool ok = running && started && (a > 0);
+    restore_interrupts(save);
+    if (!ok)
+    {
+        return 0;
+    }
+    uint32_t start_p = a - 1;
+    if ((int32_t)(w - start_p) <= 0 || (w - start_p) * P < n * step)
+    {
+        return 0;
+    }
+    uint32_t idx = (start_p % N) * P;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        int32_t acc = 0;
+        for (uint32_t k = 0; k < step; k++)
+        {
+            acc += (((int32_t)ring[idx * 2]) >> 17) + (((int32_t)ring[idx * 2 + 1]) >> 17);
+            idx++;
+            if (idx >= RING)
+            {
+                idx = 0;
+            }
+        }
+        dst[i] = (int16_t)(acc / (int32_t)step);
+    }
+    return n;
+}
+
+float audio_out_get_gain(void)
+{
+    return muted ? 0.0f : gain_linear;
+}

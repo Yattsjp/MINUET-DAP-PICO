@@ -31,6 +31,9 @@
 #include "pico/bootrom.h"
 #include "i2c_devices.h"
 #include "ui/ui_screens.h"
+#include "ui/spectrum.h"
+#include "audio_out.h"
+#include <cmath>
 
 FATFS FatFs;
 FIL Fil;
@@ -645,6 +648,7 @@ static void player_open()
     }
     info.index = index;
     info.count = count;
+    info.file = file;
     g_player.show(info, now_ms(), time_info());
 }
 
@@ -671,6 +675,45 @@ static void player_art_service()
     {
         g_player.art_done(r == 1);
     }
+}
+
+// spectrum view: analyse what is about to be played, ~25 frames / s
+static void spectrum_service()
+{
+    static uint32_t last = 0;
+    static int16_t buf[spectrum::fft_n];
+    static bool idle_drawn = false;
+    uint32_t now = now_ms();
+    if ((now - last) < 40)
+    {
+        return;
+    }
+    last = now;
+    uint32_t rate = sampling_rate_pre;
+    uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
+    float g = audio_out_get_gain();
+    bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
+                (audio_out_peek_mono(buf, spectrum::fft_n, step) == (uint32_t)spectrum::fft_n);
+    if (have)
+    {
+        spectrum::configure((int)(rate / step));
+        int gain_db = (g < 1.0f) ? (int)(-20.0f * log10f(g) + 0.5f) : 0;
+        spectrum::analyze(buf, gain_db);
+        idle_drawn = false;
+    }
+    else
+    {
+        if (spectrum::idle())
+        {
+            if (idle_drawn)
+            {
+                return;
+            }
+            idle_drawn = true;
+        }
+        spectrum::decay();
+    }
+    g_player.spectrum_frame(spectrum::levels(), spectrum::peaks(), spectrum::bands);
 }
 
 void playing_time_update()
@@ -1352,8 +1395,8 @@ static void player_track_selected()
 //   key6 : next track, long press seeks forward (player)
 //   key7 : back
 //   key8 : down (explorer) / volume down (player)      long press repeats
-//   key9 : player screen; on the player screen: switch artwork / detail
-//          view; long press: home screen
+//   key9 : player screen; on the player screen: next view (standard /
+//          artwork only / text only / spectrum); long press: home screen
 //   key10: playing mode
 // ---------------------------------------------------------------------------
 static void explorer_player_keys()
@@ -1668,7 +1711,7 @@ static void explorer_player_keys()
         }
         else
         {
-            g_player.toggle_view(now_ms(), time_info());
+            g_player.next_view(now_ms(), time_info());
         }
     }
     else if ((key_num == 10) && (key_count == 0)) // change playing mode
@@ -1694,6 +1737,10 @@ static void explorer_player_keys()
         {
             g_player.tick(now_ms(), time_info());
             player_art_service();
+            if (g_player.spectrum_on())
+            {
+                spectrum_service();
+            }
         }
         else if (get_directory_list)
         {

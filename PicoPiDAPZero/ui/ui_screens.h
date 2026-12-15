@@ -21,6 +21,18 @@ namespace ui
     };
     constexpr Rect art_small = {6, 26, 112, 112};  // detail view
     constexpr Rect art_large = {35, 24, 170, 170}; // artwork view
+    constexpr Rect art_full = {13, 25, 214, 214};  // artwork only
+
+    // player screen layouts, cycled with a key
+    enum ViewMode
+    {
+        view_standard, // details, then large artwork with a scrolling info line
+        view_art,      // artwork only
+        view_text,     // text information only
+        view_spectrum, // spectrum analyser with the info line
+        view_modes,
+    };
+    const char *view_name(ViewMode m);
 
     // ---- status bar -----------------------------------------------------
     enum PlayState
@@ -60,6 +72,7 @@ namespace ui
     {
         std::string title, album, artist;
         std::string codec; // "FLAC", "WAV", ...
+        std::string file;  // file name
         int bits = 0;
         int rate = 0;
         int index = 0, count = 0; // 1 based
@@ -84,7 +97,11 @@ namespace ui
         // redraw everything in the current view (e.g. after the display
         // was switched on again)
         void redraw(uint32_t now, const TimeInfo &tm);
-        void toggle_view(uint32_t now, const TimeInfo &tm);
+        void next_view(uint32_t now, const TimeInfo &tm); // cycle the ViewMode
+        ViewMode view() const { return vmode; }
+        bool spectrum_on() const { return vmode == view_spectrum; }
+        // one frame of the spectrum view (levels / peaks 0..255 per band)
+        void spectrum_frame(const uint8_t *levels, const uint8_t *peaks, int bands);
         // animations, view change, time row; call often (light = only the
         // parts that do not touch the artwork area, used while it is drawn)
         void tick(uint32_t now, const TimeInfo &tm, bool light = false);
@@ -97,14 +114,25 @@ namespace ui
 
         // artwork: the caller draws it into art_rect() when art_wanted
         bool art_wanted = false;
-        Rect art_rect() const { return large ? art_large : art_small; }
+        Rect art_rect() const { return vmode == view_art ? art_full : (large ? art_large : art_small); }
         void art_done(bool drawn); // false: no picture, draw the placeholder
         bool is_large() const { return large; }
 
     private:
         TrackInfo info;
-        Text t_title, t_album, t_artist, t_format;
+        Text t_title, t_album, t_artist, t_format, t_track, t_file;
+        ViewMode vmode = view_standard;
         bool large = false;
+
+        // text view: one long row scrolls at a time
+        int tx_row = -1;
+        Marquee tx_mq;
+        int tx_offset = 0;
+        const Text &text_row_text(int r) const;
+        void draw_text_row(int r, int offset);
+        void text_rows_start(uint32_t now, int from);
+        bool has_time_row() const { return vmode != view_art; }
+        bool has_info_row() const { return (vmode == view_standard && large) || vmode == view_spectrum; }
         uint32_t view_t = 0;
         bool auto_switch_done = false;
 
@@ -148,9 +176,11 @@ namespace ui
         int toast_row_y() const;
         void enter_item(int i, uint32_t now);
         void set_view(bool large_view, uint32_t now, const TimeInfo &tm);
+        void layout(uint32_t now, const TimeInfo &tm);
     };
 
     void draw_art_placeholder(const Rect &r);
+    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands);
 
     // ---- explorer -----------------------------------------------------------
     enum EntryKind

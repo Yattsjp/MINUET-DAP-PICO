@@ -219,6 +219,12 @@ namespace ui
         });
     }
 
+    const char *view_name(ViewMode m)
+    {
+        static const char *n[view_modes] = {"標準表示", "ジャケット", "文字情報", "スペクトラム"};
+        return n[m < view_modes ? m : 0];
+    }
+
     void Player::show(const TrackInfo &t, uint32_t now, const TimeInfo &tm)
     {
         info = t;
@@ -234,38 +240,182 @@ namespace ui
         {
             f += " / " + rate_string(t.rate);
         }
+        if (t.bits >= 24 || t.rate > 48000)
+        {
+            f += "  Hi-Res";
+        }
         t_format.set(f);
+        t_track.set(t.count > 0 ? ("Track " + std::to_string(t.index) + " / " + std::to_string(t.count)) : std::string(""));
+        t_file.set(t.file);
         toast_on = false;
         auto_switch_done = false;
-        set_view(false, now, tm);
+        large = false;
+        layout(now, tm);
     }
 
     void Player::redraw(uint32_t now, const TimeInfo &tm)
     {
         toast_on = false;
-        set_view(large, now, tm);
+        layout(now, tm);
     }
 
-    void Player::toggle_view(uint32_t now, const TimeInfo &tm)
+    void Player::next_view(uint32_t now, const TimeInfo &tm)
     {
-        auto_switch_done = true;
+        vmode = (ViewMode)((vmode + 1) % view_modes);
         toast_on = false;
-        set_view(!large, now, tm);
+        large = false;
+        auto_switch_done = false;
+        layout(now, tm);
+        if (vmode != view_art)
+        {
+            toast_message(icon_right, view_name(vmode), col::text, now);
+        }
     }
 
     void Player::set_view(bool large_view, uint32_t now, const TimeInfo &tm)
     {
         large = large_view;
+        layout(now, tm);
+    }
+
+    void Player::layout(uint32_t now, const TimeInfo &tm)
+    {
         view_t = now;
-        art_wanted = true;
+        art_wanted = (vmode == view_standard) || (vmode == view_art);
         item = 0;
+        tx_row = -1;
         draw_body();
-        if (large)
+        if (has_info_row())
         {
             enter_item(0, now);
         }
+        if (vmode == view_text)
+        {
+            text_rows_start(now, 0);
+        }
         time_dirty = true;
-        draw_time(tm, now);
+        if (has_time_row())
+        {
+            draw_time(tm, now);
+        }
+    }
+
+    // ---- text view ----------------------------------------------------------
+    static const int text_row_y0 = 27;
+    static const int text_row_pitch = 31;
+    static const int text_rows = 6;
+
+    const Text &Player::text_row_text(int r) const
+    {
+        switch (r)
+        {
+        case 0:
+            return t_title;
+        case 1:
+            return t_artist;
+        case 2:
+            return t_album;
+        case 3:
+            return t_format;
+        case 4:
+            return t_track;
+        default:
+            return t_file;
+        }
+    }
+
+    void Player::draw_text_row(int r, int offset)
+    {
+        static const Icon ic[text_rows] = {icon_note, icon_person, icon_disc, icon_wave, icon_folder, icon_file};
+        static const uint16_t cc[text_rows] = {col::text, col::accent, col::text2, col::amber, col::text2, col::text3};
+        int y = text_row_y0 + r * text_row_pitch;
+        Canvas c = begin(0, y, screen_w, 24, col::bg);
+        icon(c, ic[r], 8, y + 4, 16, r == 0 ? col::accent : col::text3);
+        boxed_text(c, info_text_x, info_text_x1, y + 1, text_row_text(r), 22, cc[r], offset, col::bg);
+        end(c);
+    }
+
+    // scroll the next row (from `from`) that does not fit
+    void Player::text_rows_start(uint32_t now, int from)
+    {
+        tx_row = -1;
+        for (int k = 0; k < text_rows; k++)
+        {
+            int r = (from + k) % text_rows;
+            if (text_width(text_row_text(r), 22) > info_text_x1 - info_text_x)
+            {
+                tx_row = r;
+                break;
+            }
+        }
+        tx_offset = 0;
+        if (tx_row >= 0)
+        {
+            tx_mq.start(text_width(text_row_text(tx_row), 22), info_text_x1 - info_text_x, now);
+        }
+    }
+
+    // ---- spectrum -------------------------------------------------------------
+    static const int spec_y0 = 26;
+    static const int spec_base = 170; // bars grow up from here
+    static const int spec_y1 = 192;   // reflection below the base line
+    static const int spec_seg = 5;    // 4 px segment + 1 px gap
+    static const int spec_segs = (spec_base - spec_y0 - 2) / spec_seg;
+
+    static uint16_t seg_color(int j)
+    {
+        // teal -> amber -> red from the bottom to the top
+        int t = (j * 256) / (spec_segs - 1);
+        if (t < 180)
+        {
+            return blend(col::accent, col::amber, (t * 256) / 180);
+        }
+        return blend(col::amber, col::red, ((t - 180) * 256) / 76);
+    }
+
+    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands)
+    {
+        int pitch = 216 / (bands > 0 ? bands : 1);
+        int bw = pitch - 2;
+        int x0 = (screen_w - pitch * bands) / 2 + 1;
+        const uint16_t off = rgb(20, 25, 32);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int b = 0; b < bands; b++)
+            {
+                int x = x0 + b * pitch;
+                int lit = (levels[b] * spec_segs + 127) / 255;
+                int pk = (peaks[b] * spec_segs + 127) / 255;
+                for (int j = 0; j < spec_segs; j++)
+                {
+                    int y = spec_base - (j + 1) * spec_seg + 1;
+                    uint16_t cl = j < lit ? seg_color(j) : off;
+                    if (j == pk - 1 && pk > lit)
+                    {
+                        cl = col::text;
+                    }
+                    fill_rect(c, x, y, bw, 4, cl);
+                    // reflection, fading out
+                    int ry = spec_base + 2 + j * spec_seg;
+                    if (ry + 4 <= spec_y1 && j < lit)
+                    {
+                        int a = 90 - j * 22;
+                        if (a > 0)
+                        {
+                            fill_rect(c, x, ry, bw, 4, blend(col::bg, seg_color(j), a));
+                        }
+                    }
+                }
+            }
+            hline(c, 10, spec_base + 1, 220, col::line);
+        });
+    }
+
+    void Player::spectrum_frame(const uint8_t *levels, const uint8_t *peaks, int bands)
+    {
+        if (vmode == view_spectrum)
+        {
+            draw_spectrum(levels, peaks, bands);
+        }
     }
 
     int Player::item_count() const
@@ -303,18 +453,30 @@ namespace ui
     void Player::draw_body()
     {
         Rect a = art_rect();
-        compose(status_h, time_row_y, col::bg, [&](Canvas &c) {
-            if (!art_wanted)
+        int bottom = has_time_row() ? time_row_y : screen_h;
+        compose(status_h, bottom, col::bg, [&](Canvas &c) {
+            if (art_wanted)
             {
-                return;
+                // keep a dark frame where the artwork will appear
+                fill_rrect(c, a.x, a.y, a.w, a.h, 8, col::panel);
             }
-            // keep a dark frame where the artwork will appear
-            fill_rrect(c, a.x, a.y, a.w, a.h, 8, col::panel);
         });
-        if (!large)
+        if (vmode == view_standard && !large)
         {
             draw_badges();
             draw_detail_rows();
+        }
+        else if (vmode == view_text)
+        {
+            for (int r = 0; r < text_rows; r++)
+            {
+                draw_text_row(r, 0);
+            }
+        }
+        else if (vmode == view_spectrum)
+        {
+            static const uint8_t zero[64] = {0};
+            draw_spectrum(zero, zero, 24);
         }
     }
 
@@ -412,11 +574,19 @@ namespace ui
 
     int Player::toast_row_y() const
     {
-        return large ? info_row_y : detail_row_y[2];
+        if (vmode == view_text)
+        {
+            return text_row_y0 + (text_rows - 1) * text_row_pitch;
+        }
+        return has_info_row() ? info_row_y : detail_row_y[2];
     }
 
     void Player::toast_volume(int volume, uint32_t now)
     {
+        if (vmode == view_art)
+        {
+            return; // nothing may cover the artwork
+        }
         toast_kind = 1;
         toast_level_v = volume;
         toast_icon = volume == 0 ? icon_mute : icon_speaker;
@@ -427,6 +597,10 @@ namespace ui
 
     void Player::toast_message(Icon ic, const std::string &text, uint16_t color, uint32_t now)
     {
+        if (vmode == view_art)
+        {
+            return; // nothing may cover the artwork
+        }
         toast_kind = 2;
         toast_icon = ic;
         toast_text = text;
@@ -438,6 +612,10 @@ namespace ui
 
     void Player::toast_level(Icon ic, int level, int levels, uint32_t now)
     {
+        if (vmode == view_art)
+        {
+            return; // nothing may cover the artwork
+        }
         toast_kind = 3;
         toast_icon = ic;
         toast_level_v = level;
@@ -484,11 +662,15 @@ namespace ui
 
     void Player::restore_toast_row(uint32_t now)
     {
-        if (large)
+        if (vmode == view_text)
+        {
+            draw_text_row(text_rows - 1, tx_row == text_rows - 1 ? tx_offset : 0);
+        }
+        else if (has_info_row())
         {
             enter_item(item, now);
         }
-        else
+        else if (vmode == view_standard)
         {
             draw_detail_row(2);
         }
@@ -533,7 +715,7 @@ namespace ui
 
     void Player::tick(uint32_t now, const TimeInfo &tm, bool light)
     {
-        if (!light && !large && !auto_switch_done && (now - view_t) > 5000)
+        if (!light && vmode == view_standard && !large && !auto_switch_done && (now - view_t) > 5000)
         {
             auto_switch_done = true;
             toast_on = false;
@@ -547,7 +729,30 @@ namespace ui
             restore_toast_row(now);
         }
 
-        if (large && !toast_on)
+        if (vmode == view_text && tx_row >= 0)
+        {
+            bool covered = toast_on && tx_row == text_rows - 1;
+            int off = tx_mq.offset(now);
+            if (tx_mq.finished(now))
+            {
+                int done = tx_row;
+                if (!covered)
+                {
+                    draw_text_row(done, 0);
+                }
+                text_rows_start(now, done + 1);
+            }
+            else if (off != tx_offset)
+            {
+                tx_offset = off;
+                if (!covered)
+                {
+                    draw_text_row(tx_row, off);
+                }
+            }
+        }
+
+        if (has_info_row() && !toast_on)
         {
             if (istate == 0)
             {
@@ -599,6 +804,10 @@ namespace ui
             }
         }
 
+        if (!has_time_row())
+        {
+            return;
+        }
         bool blink = tm.paused && ((now / 500) & 1);
         if (time_dirty || tm.elapsed_s != last_elapsed || blink != last_blink || tm.paused != last_paused ||
             tm.seeking != last_seeking)
