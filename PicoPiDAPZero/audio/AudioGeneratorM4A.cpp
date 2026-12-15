@@ -2,14 +2,37 @@
 
 #include "AudioGeneratorM4A.h"
 
+#include <cstdio>
+
 #include <cstdlib>
 #include <cstring>
+#include <cstddef>
+#include <malloc.h>
 
 #include "alac/ALACDecoder.h"
 #include "alac/ALACBitUtilities.h"
 extern "C" {
 #include "libhelix-aac/aacdec.h"
 }
+
+// Free heap: the Pico SDK stops the program when malloc fails, so the
+// buffers are checked before they are allocated.
+#if defined(__arm__)
+extern "C" char __StackLimit;
+extern "C" void *_sbrk(ptrdiff_t incr);
+static size_t heap_free()
+{
+    struct mallinfo mi = mallinfo();
+    char *top = (char *)_sbrk(0);
+    return (size_t)(&__StackLimit - top) + mi.fordblks;
+}
+#else
+static size_t heap_free()
+{
+    return (size_t)1 << 30;
+}
+#endif
+static const size_t heap_reserve = 12 * 1024; // left for the rest of the player
 
 bool AudioGeneratorM4A::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)
 {
@@ -91,9 +114,25 @@ bool AudioGeneratorM4A::begin(AudioFileSource *source, AudioOutput *out)
 
     if (trk.codec == Mp4Track::codec_alac)
     {
+        // frame length from the configuration (big endian), checked before
+        // the decoder allocates 3 buffers of this many 32-bit samples
+        const uint8_t *cfg = trk.config + 12;
+        uint32_t frame_len = ((uint32_t)cfg[0] << 24) | ((uint32_t)cfg[1] << 16) | ((uint32_t)cfg[2] << 8) | cfg[3];
+        if (frame_len == 0 || frame_len > 16384)
+        {
+            return false;
+        }
+        size_t need = (size_t)frame_len * 4 * 3 + trk.max_sample_size + 16 + sizeof(ALACDecoder);
+        if (need + heap_reserve > heap_free())
+        {
+            printf("m4a: not enough memory for ALAC (%u bytes)\n", (unsigned)need);
+            return false;
+        }
+        // the decoder reads 32-bit fields of the cookie: keep it aligned
+        alignas(4) uint8_t cookie[sizeof(trk.config)];
+        memcpy(cookie, trk.config, trk.config_len);
         alac = new ALACDecoder();
-        if (!alac || alac->Init(trk.config, trk.config_len) != 0 || alac->mConfig.frameLength == 0 ||
-            alac->mConfig.frameLength > 16384)
+        if (!alac || alac->Init(cookie, trk.config_len) != 0 || alac->mConfig.frameLength != frame_len)
         {
             release();
             return false;
@@ -104,6 +143,12 @@ bool AudioGeneratorM4A::begin(AudioFileSource *source, AudioOutput *out)
         // AAC-LC only: this Helix build has no SBR (HE-AAC)
         if (trk.aac_object_type != 2 || trk.channels == 0 || trk.channels > 2)
         {
+            return false;
+        }
+        // Helix AAC decoder state is about 25 kB
+        if ((size_t)(30 * 1024) + 4096 + trk.max_sample_size + heap_reserve > heap_free())
+        {
+            printf("m4a: not enough memory for AAC\n");
             return false;
         }
         aac = AACInitDecoder();
@@ -131,6 +176,11 @@ bool AudioGeneratorM4A::begin(AudioFileSource *source, AudioOutput *out)
     }
 
     in_cap = trk.max_sample_size + 16;
+    if (in_cap > 64 * 1024)
+    {
+        release();
+        return false; // not a sane audio sample
+    }
     in = (uint8_t *)malloc(in_cap);
     if (!in)
     {
