@@ -1,5 +1,5 @@
 diff --git a/pico_tag.h b/pico_tag.h
-index 1ee54fc..421cc1e 100644
+index 1ee54fc..1ba13b4 100644
 --- a/pico_tag.h
 +++ b/pico_tag.h
 @@ -27,6 +27,7 @@
@@ -10,6 +10,14 @@ index 1ee54fc..421cc1e 100644
  using namespace std;
  
  class pico_tag
+@@ -52,6 +53,7 @@ public:
+     uint32_t cover_art_size = 0;
+ 
+ 
++    virtual ~pico_tag() {} // tags are deleted through this class
+     virtual uint32_t get_duration(string &audio_file) = 0;
+     virtual void get_tag(string &audio_file) = 0;
+ };
 diff --git a/pico_tag_file.cpp b/pico_tag_file.cpp
 index 6956939..35051cb 100644
 --- a/pico_tag_file.cpp

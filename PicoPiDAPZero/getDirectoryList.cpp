@@ -35,7 +35,8 @@ using namespace std;
 // are kept, with an upper limit set by the free memory; JPEG / PNG pictures
 // are remembered as the folder artwork.
 static const size_t dir_max_entries = 3000;
-static const size_t dir_heap_reserve = 10 * 1024;
+// (the decoders have a heap of their own: this is for the rest of the player)
+static const size_t dir_heap_reserve = 8 * 1024;
 
 static string lower_ext(const char *name)
 {

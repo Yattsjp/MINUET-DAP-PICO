@@ -15,6 +15,7 @@
 #include <cstdint>
 
 #include "ff.h"
+#include "dec_heap.h"
 #include "pico/time.h"
 
 // A decoder's loop() returns after this long even when the output ring is
@@ -86,6 +87,17 @@ class AudioDecoder
 {
 public:
     virtual ~AudioDecoder() {}
+
+    // decoder objects (a few kB with their buffers) live in the decoder heap
+    // (dec_heap.h); new gives NULL when there is no room
+    static void *operator new(size_t n) noexcept
+    {
+        return dheap_malloc(n);
+    }
+    static void operator delete(void *p) noexcept
+    {
+        dheap_free(p);
+    }
 
     // start decoding the (open) source
     virtual bool begin(SdSource *source) = 0;

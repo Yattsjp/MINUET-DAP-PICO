@@ -244,7 +244,7 @@ void start_current_track()
         printf("not an audio file: %s\n", name.c_str());
         return;
     }
-    if (type != audio_type_pre)
+    if ((type != audio_type_pre) || !decoder)
     {
         release_decoder();
         decoder = new_decoder(type);
@@ -287,8 +287,11 @@ void start_current_track()
                                                            pico_tag1->audio_start, pico_tag1->audio_end);
         }
         decoder_begin_ok = decoder->begin(source);
-        play_log_add("#%d %s %lu %s %luK", (int)music_select, (type == flac_file) ? "FLAC" : (type == mp3_file) ? "MP3" : "他",
-                     (unsigned long)rate, decoder_begin_ok ? "OK" : "NG", (unsigned long)(heap_free() / 1024));
+        // free memory: general heap / decoder heap
+        play_log_add("#%d %s %lu %s %luK/%luK", (int)music_select,
+                     (type == flac_file) ? "FLAC" : (type == mp3_file) ? "MP3" : (type == m4a_file) ? "M4A" : (type == wav_file) ? "WAV" : "他",
+                     (unsigned long)rate, decoder_begin_ok ? "OK" : "NG", (unsigned long)(heap_free() / 1024),
+                     (unsigned long)((dheap_size() - dheap_used()) / 1024));
         if (audio_start_seek > 0)
         {
             decoder->seek_bytes(audio_start_seek);
@@ -879,7 +882,9 @@ static void shuffle_index_step()
     int files = audio_count(w);
     if (files > 0)
     {
-        if ((sh_folders.size() >= shuffle_folders_max) || (sh_pool.size() + w.path.size() + 1 > shuffle_pool_max))
+        // bounded, and only while the general heap keeps room for the rest
+        if ((sh_folders.size() >= shuffle_folders_max) || (sh_pool.size() + w.path.size() + 1 > shuffle_pool_max) ||
+            (heap_free() < 20 * 1024))
         {
             sh_done = true; // full: the folders found so far are used
             vector<string>().swap(sh_pending);

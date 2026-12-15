@@ -584,12 +584,12 @@ static void png_init(pngle_t *p, uint32_t w, uint32_t h)
 {
     pngle_ihdr_t *hd = pngle_get_ihdr(p);
     // interlaced pictures arrive in passes, not rows: not shown
-    if (hd->interlace || w == 0 || w > 4096 || (heap_free() < w * 2 + 12 * 1024) || !art_prepare(w, h, false))
+    if (hd->interlace || w == 0 || w > 4096 || (decoder_heap_room() < w * 2 + 4 * 1024) || !art_prepare(w, h, false))
     {
         png_s.stop = true;
         return;
     }
-    png_s.row = (uint16_t *)malloc(w * 2);
+    png_s.row = (uint16_t *)dheap_malloc(w * 2);
     png_s.w = w;
     png_s.started = (png_s.row != nullptr);
     png_s.stop = !png_s.started;
@@ -622,9 +622,9 @@ static void png_draw(pngle_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
 // PNG at `offset` of `file` (`size` bytes, 0 = to the end); true if drawing began
 static bool draw_png(const string &file, uint32_t offset, uint32_t size)
 {
-    if (heap_free() < PNGLE_T_SIZE + 24 * 1024)
+    if (decoder_heap_room() < PNGLE_T_SIZE + 24 * 1024)
     {
-        return false; // the decoder needs about 44 KB
+        return false; // the decoder needs about 44 KB (decoder heap)
     }
     FIL f;
     if (f_open(&f, file.c_str(), FA_READ) != FR_OK)
@@ -683,7 +683,7 @@ static bool draw_png(const string &file, uint32_t offset, uint32_t size)
     f_close(&f);
     pngle_destroy(p);
     bool started = png_s.started;
-    free(png_s.row);
+    dheap_free(png_s.row);
     png_s.row = nullptr;
     return started;
 }
@@ -720,7 +720,12 @@ int draw_album_art()
 
     if (!TJpgDec)
     {
-        TJpgDec = new TJpg_Decoder();
+        // in the decoder heap, like the audio decoders: short lived
+        TJpgDec = dheap_new<TJpg_Decoder>();
+    }
+    if (!TJpgDec)
+    {
+        return 0; // no room now
     }
     TJpgDec->setJpgScale(1);
     TJpgDec->setCallback(tft_output);
@@ -764,7 +769,7 @@ int draw_album_art()
         }
     }
 
-    delete TJpgDec;
+    dheap_delete(TJpgDec);
     TJpgDec = NULL;
 
     if (album_art_incomplete)
@@ -1617,6 +1622,16 @@ static void system_build()
         }
         snprintf(u, sizeof(u), "%luKB", (unsigned long)(heap_free() / 1024));
         info("空きメモリ", u);
+        // decoder heap: in use now / most used / size, and allocations that
+        // did not fit (taken from the general heap / failed)
+        snprintf(u, sizeof(u), "%lu/%lu/%luKB", (unsigned long)(dheap_used() / 1024),
+                 (unsigned long)(dheap_peak() / 1024), (unsigned long)(dheap_size() / 1024));
+        info("デコーダ領域", u);
+        if (dheap_fallbacks() || dheap_failures())
+        {
+            snprintf(u, sizeof(u), "外%u 失敗%u", dheap_fallbacks(), dheap_failures());
+            info("", u);
+        }
         snprintf(u, sizeof(u), "%lu回", (unsigned long)sd_recoveries);
         info("SD復帰", u);
         {

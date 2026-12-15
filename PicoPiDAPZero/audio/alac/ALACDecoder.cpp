@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "ALACDecoder.h"
+#include "../dec_heap.h"
 
 #include "dplib.h"
 #include "aglib.h"
@@ -70,12 +71,12 @@ ALACDecoder::~ALACDecoder()
 	// delete the matrix mixing buffers
 	if ( mMixBufferU )
     {
-		free(mMixBufferU);
+		dheap_free(mMixBufferU);
         mMixBufferU = NULL;
     }
 	if ( mMixBufferV )
     {
-		free(mMixBufferV);
+		dheap_free(mMixBufferV);
         mMixBufferV = NULL;
     }
 	
@@ -83,7 +84,7 @@ ALACDecoder::~ALACDecoder()
 	// - note: mShiftBuffer shares memory with this buffer
 	if ( mPredictor )
     {
-		free(mPredictor);
+		dheap_free(mPredictor);
         mPredictor = NULL;
     }
 }
@@ -139,16 +140,19 @@ int32_t ALACDecoder::Init( void * inMagicCookie, uint32_t inMagicCookieSize )
         RequireAction( mConfig.compatibleVersion <= kALACVersion, return kALAC_ParamError; );
 
         // allocate mix buffers
-        mMixBufferU = (int32_t *) calloc( mConfig.frameLength * sizeof(int32_t), 1 );
-        mMixBufferV = (int32_t *) calloc( mConfig.frameLength * sizeof(int32_t), 1 );
+        mMixBufferU = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
+        mMixBufferV = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
 
-        // allocate dynamic predictor buffer
-        mPredictor = (int32_t *) calloc( mConfig.frameLength * sizeof(int32_t), 1 );
+        // Modified for MINUET DAP PICO (2026, bunashimezy): the residuals are
+        // decoded straight into the mix buffers and the predictor is run in
+        // place (unpc_block allows pc1 == out), so the predictor buffer is
+        // needed only as the "shift off" buffer of 24 / 32-bit streams, and
+        // it is allocated on the first frame that uses it (saves 4 bytes
+        // per sample of RAM for 16-bit files).
+        mPredictor = nil;
+        mShiftBuffer = nil;
 
-        // "shift off" buffer shares memory with predictor buffer
-        mShiftBuffer = (uint16_t *) mPredictor;
-        
-        RequireAction( (mMixBufferU != nil) && (mMixBufferV != nil) && (mPredictor != nil),
+        RequireAction( (mMixBufferU != nil) && (mMixBufferV != nil),
                         status = kALAC_MemFullError; goto Exit; );
      }
     else
@@ -290,18 +294,18 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 
 					// decompress
 					set_ag_params( &agParams, mConfig.mb, (pb * pbFactorU) / 4, mConfig.kb, numSamples, numSamples, mConfig.maxRun );
-					status = dyn_decomp( &agParams, bits, mPredictor, numSamples, chanBits, &bits1 );
+					status = dyn_decomp( &agParams, bits, mMixBufferU, numSamples, chanBits, &bits1 );
 					RequireNoErr( status, goto Exit; );
 
 					if ( modeU == 0 )
 					{
-						unpc_block( mPredictor, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
 					}
 					else
 					{
 						// the special "numActive == 31" mode can be done in-place
-						unpc_block( mPredictor, mPredictor, numSamples, nil, 31, chanBits, 0 );
-						unpc_block( mPredictor, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, nil, 31, chanBits, 0 );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
 					}
 				}
 				else
@@ -337,6 +341,12 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 				}
 
 				// now read the shifted values into the shift buffer
+				if ( bytesShifted != 0 && mShiftBuffer == nil )
+				{
+					mPredictor = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
+					mShiftBuffer = (uint16_t *) mPredictor;
+					RequireAction( mPredictor != nil, status = kALAC_MemFullError; goto Exit; );
+				}
 				if ( bytesShifted != 0 )
 				{
 					shift = bytesShifted * 8;
@@ -459,34 +469,34 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 
 					// decompress and run predictor for "left" channel
 					set_ag_params( &agParams, mConfig.mb, (pb * pbFactorU) / 4, mConfig.kb, numSamples, numSamples, mConfig.maxRun );
-					status = dyn_decomp( &agParams, bits, mPredictor, numSamples, chanBits, &bits1 );
+					status = dyn_decomp( &agParams, bits, mMixBufferU, numSamples, chanBits, &bits1 );
 					RequireNoErr( status, goto Exit; );
 
 					if ( modeU == 0 )
 					{
-						unpc_block( mPredictor, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
 					}
 					else
 					{
 						// the special "numActive == 31" mode can be done in-place
-						unpc_block( mPredictor, mPredictor, numSamples, nil, 31, chanBits, 0 );
-						unpc_block( mPredictor, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, nil, 31, chanBits, 0 );
+						unpc_block( mMixBufferU, mMixBufferU, numSamples, &coefsU[0], numU, chanBits, denShiftU );
 					}
 
 					// decompress and run predictor for "right" channel
 					set_ag_params( &agParams, mConfig.mb, (pb * pbFactorV) / 4, mConfig.kb, numSamples, numSamples, mConfig.maxRun );
-					status = dyn_decomp( &agParams, bits, mPredictor, numSamples, chanBits, &bits2 );
+					status = dyn_decomp( &agParams, bits, mMixBufferV, numSamples, chanBits, &bits2 );
 					RequireNoErr( status, goto Exit; );
 
 					if ( modeV == 0 )
 					{
-						unpc_block( mPredictor, mMixBufferV, numSamples, &coefsV[0], numV, chanBits, denShiftV );
+						unpc_block( mMixBufferV, mMixBufferV, numSamples, &coefsV[0], numV, chanBits, denShiftV );
 					}
 					else
 					{
 						// the special "numActive == 31" mode can be done in-place
-						unpc_block( mPredictor, mPredictor, numSamples, nil, 31, chanBits, 0 );
-						unpc_block( mPredictor, mMixBufferV, numSamples, &coefsV[0], numV, chanBits, denShiftV );
+						unpc_block( mMixBufferV, mMixBufferV, numSamples, nil, 31, chanBits, 0 );
+						unpc_block( mMixBufferV, mMixBufferV, numSamples, &coefsV[0], numV, chanBits, denShiftV );
 					}
 				}
 				else
@@ -532,6 +542,12 @@ int32_t ALACDecoder::Decode( BitBuffer * bits, uint8_t * sampleBuffer, uint32_t 
 				}
 
 				// now read the shifted values into the shift buffer
+				if ( bytesShifted != 0 && mShiftBuffer == nil )
+				{
+					mPredictor = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
+					mShiftBuffer = (uint16_t *) mPredictor;
+					RequireAction( mPredictor != nil, status = kALAC_MemFullError; goto Exit; );
+				}
 				if ( bytesShifted != 0 )
 				{
 					shift = bytesShifted * 8;

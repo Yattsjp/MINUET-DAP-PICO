@@ -19,7 +19,6 @@ extern "C" {
 
 #include "heap_util.h"
 
-static const size_t heap_reserve = 8 * 1024; // left for the rest of the player
 volatile bool M4aDecoder::out_of_memory = false;
 
 bool M4aDecoder::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)
@@ -65,7 +64,7 @@ void M4aDecoder::release()
 {
     if (alac)
     {
-        delete alac;
+        dheap_delete(alac);
         alac = nullptr;
     }
     if (aac)
@@ -73,9 +72,9 @@ void M4aDecoder::release()
         AACFreeDecoder((HAACDecoder)aac);
         aac = nullptr;
     }
-    free(pcm);
+    dheap_free(pcm);
     pcm = nullptr;
-    free(in);
+    dheap_free(in);
     in = nullptr;
     in_cap = 0;
     frame_n = frame_pos = 0;
@@ -101,15 +100,17 @@ bool M4aDecoder::begin(SdSource *source)
     if (trk.codec == Mp4Track::codec_alac)
     {
         // frame length from the configuration (big endian), checked before
-        // the decoder allocates 3 buffers of this many 32-bit samples
+        // the decoder allocates 2 buffers of this many 32-bit samples (and a
+        // third one for files of more than 16 bits)
         const uint8_t *cfg = trk.config + 12;
         uint32_t frame_len = ((uint32_t)cfg[0] << 24) | ((uint32_t)cfg[1] << 16) | ((uint32_t)cfg[2] << 8) | cfg[3];
         if (frame_len == 0 || frame_len > 16384)
         {
             return false;
         }
-        size_t need = (size_t)frame_len * 4 * 3 + trk.max_sample_size + 16 + sizeof(ALACDecoder);
-        if (need + heap_reserve > heap_free())
+        const uint32_t depth = cfg[5];
+        size_t need = (size_t)frame_len * 4 * ((depth > 16) ? 3 : 2) + trk.max_sample_size + 64 + sizeof(ALACDecoder);
+        if (need > decoder_heap_room())
         {
             out_of_memory = true;
             printf("m4a: not enough memory for ALAC (%u bytes)\n", (unsigned)need);
@@ -118,7 +119,7 @@ bool M4aDecoder::begin(SdSource *source)
         // the decoder reads 32-bit fields of the cookie: keep it aligned
         alignas(4) uint8_t cookie[sizeof(trk.config)];
         memcpy(cookie, trk.config, trk.config_len);
-        alac = new ALACDecoder();
+        alac = dheap_new<ALACDecoder>();
         if (!alac || alac->Init(cookie, trk.config_len) != 0 || alac->mConfig.frameLength != frame_len)
         {
             release();
@@ -133,14 +134,14 @@ bool M4aDecoder::begin(SdSource *source)
             return false;
         }
         // Helix AAC decoder state is about 25 kB
-        if ((size_t)(30 * 1024) + 4096 + trk.max_sample_size + heap_reserve > heap_free())
+        if ((size_t)(30 * 1024) + 4096 + trk.max_sample_size > decoder_heap_room())
         {
             out_of_memory = true;
             printf("m4a: not enough memory for AAC\n");
             return false;
         }
         aac = AACInitDecoder();
-        pcm = (int16_t *)malloc(1024 * 2 * sizeof(int16_t));
+        pcm = (int16_t *)dheap_malloc(1024 * 2 * sizeof(int16_t));
         if (!aac || !pcm)
         {
             release();
@@ -169,7 +170,7 @@ bool M4aDecoder::begin(SdSource *source)
         release();
         return false; // not a sane audio sample
     }
-    in = (uint8_t *)malloc(in_cap);
+    in = (uint8_t *)dheap_malloc(in_cap);
     if (!in)
     {
         release();

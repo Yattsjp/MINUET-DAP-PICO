@@ -33,6 +33,10 @@ add_executable(MINUET_DAP_PICO
 
 target_link_libraries(MINUET_DAP_PICO pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg pngle)
 
+# a failed malloc returns NULL (the decoders stop with an error) instead of
+# stopping the whole player
+target_compile_definitions(MINUET_DAP_PICO PRIVATE PICO_MALLOC_PANIC=0)
+
 pico_enable_stdio_usb(MINUET_DAP_PICO 1)
 
 pico_add_extra_outputs(MINUET_DAP_PICO)

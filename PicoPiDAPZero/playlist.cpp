@@ -11,7 +11,8 @@ using std::string;
 using std::vector;
 
 static const size_t playlist_max_tracks = 2000;
-static const size_t playlist_heap_reserve = 24 * 1024;
+// (the decoders have a heap of their own: this is for the rest of the player)
+static const size_t playlist_heap_reserve = 10 * 1024;
 
 static string lower_ext(const string &name)
 {

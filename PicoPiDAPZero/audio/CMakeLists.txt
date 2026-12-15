@@ -21,3 +21,11 @@ pico_generate_pio_header(audio_out ${CMAKE_CURRENT_LIST_DIR}/audio_i2s_slave.pio
 target_include_directories(audio_out PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 
 target_link_libraries(audio_out pico_stdlib hardware_pio hardware_dma hardware_irq fatfs libflac libhelix-aac libhelix-mp3 opusfile libopus libogg)
+
+# heap of the decoders and the artwork decoders (dec_heap.h); the C decoder
+# libraries get it through dec_heap_redirect.h (see the top CMakeLists.txt)
+add_library(dec_heap STATIC dec_heap.c)
+target_include_directories(dec_heap PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_compile_definitions(dec_heap PRIVATE DHEAP_SIZE=57344)
+target_link_libraries(dec_heap pico_stdlib)
+target_link_libraries(audio_out dec_heap)

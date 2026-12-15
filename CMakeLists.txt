@@ -67,3 +67,13 @@ add_subdirectory(TFT_eSPI)
 add_subdirectory(SPI_pico)
 add_subdirectory(pico_tag)
 add_subdirectory(TJpg_Decoder)
+
+# the C decoder libraries allocate from the decoder heap: their buffers are
+# kept apart from the small objects of the player (no fragmentation)
+cmake_policy(SET CMP0079 NEW)
+foreach(lib libflac libhelix-aac libhelix-mp3 opusfile libopus celt silk fixed libogg pngle)
+  if(TARGET ${lib})
+    target_compile_options(${lib} PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/PicoPiDAPZero/audio/dec_heap_redirect.h>")
+    target_link_libraries(${lib} dec_heap)
+  endif()
+endforeach()
