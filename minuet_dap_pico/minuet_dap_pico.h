@@ -23,8 +23,8 @@
  *
  */
 
-#ifndef PICOPIDAPZERO_H
-#define PICOPIDAPZERO_H
+#ifndef MINUET_DAP_PICO_H
+#define MINUET_DAP_PICO_H
 
 #include <stdio.h>
 #include <string>
@@ -82,7 +82,7 @@
 #include "i2c_devices.h"
 #include "dac.h"
 
-#include "version_picopidap_zero.h"
+#include "version_minuet_dap_pico.h"
 
 extern FATFS FatFs;
 
@@ -302,4 +302,4 @@ extern void core1();
 extern int draw_album_art(); // core1: 0 no picture, 1 drawn, 2 interrupted
 
 
-#endif // PICOPIDAPZERO_H
+#endif // MINUET_DAP_PICO_H

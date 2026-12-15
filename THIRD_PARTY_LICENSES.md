@@ -32,7 +32,7 @@ The libFLAC / Opus / Ogg / Helix AAC sources are taken from the ESP8266Audio
 port (fetched by `scripts/setup_deps.sh`). **The GPL parts of ESP8266Audio
 (its AudioGenerator / AudioFileSource / AudioOutput classes) and libmad are
 not used**: playback uses this repository's own decoder framework
-(`PicoPiDAPZero/audio/`).
+(`minuet_dap_pico/audio/`).
 
 ## Notes / 注意
 
@@ -52,7 +52,7 @@ not used**: playback uses this repository's own decoder framework
   able to rebuild it with a modified version of these files; publishing the
   source of the firmware (this repository) meets this.
 - **Apache 2.0 (ALAC)**: modified files are marked "Modified for Pico Pi DAP Zero".
-- **Si5340 register values** (`PicoPiDAPZero/Si5351/si5340_plans.h`) are this
+- **Si5340 register values** (`minuet_dap_pico/Si5351/si5340_plans.h`) are this
   project's own designs, made with Skyworks ClockBuilder Pro
   (`hardware/si5340/`: project files, register export, design reports).
   No values from other firmware are used any more.

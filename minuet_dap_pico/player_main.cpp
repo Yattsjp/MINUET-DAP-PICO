@@ -2,8 +2,8 @@
 // Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Start-up and main loop of core0 (audio). The user interface runs on core1
- * (PicoPiDAPZero_core1.cpp) and asks core0 for work through the volatile
- * request flags declared in PicoPiDAPZero.h.
+ * (minuet_dap_pico_core1.cpp) and asks core0 for work through the volatile
+ * request flags declared in minuet_dap_pico.h.
  */
 #pragma GCC optimize("O2")
 

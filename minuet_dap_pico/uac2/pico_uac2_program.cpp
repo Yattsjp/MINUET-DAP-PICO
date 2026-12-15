@@ -41,7 +41,7 @@
 #include <cstdio>
 #include "audio_out.h"
 #include "si5351.h"
-#include "PicoPiDAPZero.h"
+#include "minuet_dap_pico.h"
 
 volatile uint8_t spk_buf_cnt = 0;
 volatile bool uac_runnnig = false;

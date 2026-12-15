@@ -24,7 +24,7 @@
  */
 
 
-#include "PicoPiDAPZero.h"
+#include "minuet_dap_pico.h"
 #include "pico/multicore.h"
 #include "hardware/adc.h"
 #include "hardware/pwm.h"

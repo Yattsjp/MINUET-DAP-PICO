@@ -1,7 +1,7 @@
-project(PicoPiDAPZero)
+project(minuet_dap_pico)
 
 set_source_files_properties(player_main.cpp player_engine.cpp player_settings.cpp clock_gen.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
-set_source_files_properties(PicoPiDAPZero_core1.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
+set_source_files_properties(minuet_dap_pico_core1.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 
 add_subdirectory(Si5351)
 add_subdirectory(uac2)
@@ -16,7 +16,7 @@ add_executable(MINUET_DAP_PICO
         player_engine.cpp
         player_settings.cpp
         clock_gen.cpp
-        PicoPiDAPZero_core1.cpp
+        minuet_dap_pico_core1.cpp
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp

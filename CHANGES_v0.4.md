@@ -1051,3 +1051,15 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
 - クイックメニューからスペクトラムの行を外したとき（38 番）、明るさを
   変える処理まで一緒に消していました。元に戻しました（R→ で明るく、
   R← で暗く。閉じたときに SD に保存）。
+
+## 58. ファイル名を MINUET DAP PICO に
+
+- ソースのフォルダ `PicoPiDAPZero/` → `minuet_dap_pico/`
+- `PicoPiDAPZero_core1.cpp` → `minuet_dap_pico_core1.cpp`
+- `PicoPiDAPZero.h` → `minuet_dap_pico.h`
+- `version_picopidap_zero.h` → `version_minuet_dap_pico.h`
+- ビルド結果：`build/minuet_dap_pico/MINUET_DAP_PICO.uf2`
+- この文書のこれより前の節に出てくる古いパスは、当時の名前のままです。
+  元のプロジェクト（nzc21489 さんの Pico Pi DAP Zero）へのリンクと説明は
+  そのまま残しています。SD カードの設定フォルダ（.ppdap）は、今までの設定を
+  引き継ぐため変えていません。

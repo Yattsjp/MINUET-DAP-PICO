@@ -1,4 +1,4 @@
- /*
+/* 
  * The MIT License (MIT)
  *
  * Copyright (c) 2022 nzc21489
@@ -23,12 +23,24 @@
  *
  */
 
-#ifndef VERSION_PICOPIDAP_ZERO_H
-#define VERSION_PICOPIDAP_ZERO_H
+#ifndef I2C_DEVICES
+#define I2C_DEVICES
 
+#include "stdint.h"
+#include "hardware/i2c.h"
+#include <vector>
 #include <string>
+#include "version_minuet_dap_pico.h"
+#include "dac.h"
+
 using namespace std;
 
-static const string version_picopidap_zero = "      Version 0.4.0-beta";
+extern string dac_data_string[12];
+extern uint8_t i2c_dac_second_address;
+extern bool mach_xo2;           // a MachXO2 FPGA answered on the DAC bus
+extern uint8_t si5340_address;
+extern i2c_inst_t si5340_port;
 
-#endif // VERSION_PICOPIDAP_ZERO_H
+void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus_internal);
+
+#endif // I2C_DEVICES

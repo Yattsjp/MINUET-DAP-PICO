@@ -49,7 +49,7 @@ cmake ..          # option: -DSYS_CLOCK_KHZ=200000 (SD fast reads / 250 MHz: Sys
 make -j
 ```
 
-The firmware image is written to `build/PicoPiDAPZero/MINUET_DAP_PICO.uf2`.
+The firmware image is written to `build/minuet_dap_pico/MINUET_DAP_PICO.uf2`.
 One image serves every board: the Model B and an FPGA delta-sigma DAC are
 found at start-up, an external clock board is chosen on the System screen
 (Hardware section, applied after a restart).

@@ -9,7 +9,7 @@
  */
 #pragma once
 
-#include "PicoPiDAPZero.h"
+#include "minuet_dap_pico.h"
 #include "audio_decoder.h"
 
 // ---- player_engine.cpp ----
@@ -44,4 +44,4 @@ extern "C" void sd_reclock(void);
 extern "C" volatile uint32_t sd_recoveries;
 
 // ---- clock_gen.cpp ----
-// set_si5351() (declared in PicoPiDAPZero.h)
+// set_si5351() (declared in minuet_dap_pico.h)

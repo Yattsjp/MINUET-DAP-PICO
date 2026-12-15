@@ -13,10 +13,10 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Os -Wl,-s -ffunction-se
 set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} -Wl,--gc-sections --use-linker-plugin -Wl,--print-memory-usage")
 
 set(INCLUDE_DIR
-  ${PROJECT_SOURCE_DIR}/PicoPiDAPZero
-  ${PROJECT_SOURCE_DIR}/PicoPiDAPZero/Si5351
-  ${PROJECT_SOURCE_DIR}/PicoPiDAPZero/uac2
-  ${PROJECT_SOURCE_DIR}/PicoPiDAPZero/DAC
+  ${PROJECT_SOURCE_DIR}/minuet_dap_pico
+  ${PROJECT_SOURCE_DIR}/minuet_dap_pico/Si5351
+  ${PROJECT_SOURCE_DIR}/minuet_dap_pico/uac2
+  ${PROJECT_SOURCE_DIR}/minuet_dap_pico/DAC
   ${PROJECT_SOURCE_DIR}/pico_tag
   ${PROJECT_SOURCE_DIR}/TJpg_Decoder/src
   ${PROJECT_SOURCE_DIR}/ESP8266Audio/src
@@ -50,7 +50,7 @@ add_compile_definitions(SYS_CLOCK_KHZ=${SYS_CLOCK_KHZ})
 
 include_directories("${INCLUDE_DIR}")
 
-add_subdirectory(PicoPiDAPZero)
+add_subdirectory(minuet_dap_pico)
 add_subdirectory(codecs)
 add_subdirectory(fatfs)
 add_subdirectory(sd_pico)
@@ -65,7 +65,7 @@ add_subdirectory(TJpg_Decoder)
 cmake_policy(SET CMP0079 NEW)
 foreach(lib libflac libhelix-aac libhelix-mp3 opusfile libopus celt silk fixed libogg pngle)
   if(TARGET ${lib})
-    target_compile_options(${lib} PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/PicoPiDAPZero/audio/dec_heap_redirect.h>")
+    target_compile_options(${lib} PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/minuet_dap_pico/audio/dec_heap_redirect.h>")
     target_link_libraries(${lib} dec_heap)
   endif()
 endforeach()

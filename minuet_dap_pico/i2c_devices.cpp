@@ -29,7 +29,7 @@
 #include "ak4191.h"
 #include "si5340.h"
 #include "pico_i2c.h"
-#include "version_picopidap_zero.h"
+#include "version_minuet_dap_pico.h"
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "pico/binary_info.h"
@@ -39,7 +39,7 @@ string dac_data_string[12] = {
     "        MINUET DAP PICO", // " Model B" added at start-up
     "            I2S DAC",
     "",
-    version_picopidap_zero,
+    version_minuet_dap_pico,
     "",
     "",
     "",
