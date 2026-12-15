@@ -955,6 +955,94 @@ void home_down()
     }
 }
 
+// ---------------------------------------------------------------------------
+// DAC menu: 2 / 8 select the item, 4 / 6 change it (long press repeats and
+// speeds up), any other key saves and returns to the home screen.
+// Changes are applied to the DAC immediately.
+// ---------------------------------------------------------------------------
+static int dac_menu_sel = 0;
+
+static int dac_menu_item_num()
+{
+    return ((dac1->get_digital_filter_num() > 0) ? 1 : 0) + dac1->get_param_num();
+}
+
+// item index -> parameter index (-1 = digital filter)
+static int dac_menu_param(int item)
+{
+    return (dac1->get_digital_filter_num() > 0) ? (item - 1) : item;
+}
+
+static string pad_right(string text, size_t width)
+{
+    while (text.size() < width)
+    {
+        text += " ";
+    }
+    return text;
+}
+
+static void dac_menu_draw()
+{
+    for (int i = 0; i < 12; i++)
+    {
+        information_string[i] = "";
+    }
+    information_string[1] = dac_data_string[2];
+    information_string[2] = dac_data_string[3];
+
+    int line = 4;
+    int n = dac_menu_item_num();
+    for (int item = 0; item < n && line < 11; item++)
+    {
+        string mark = (item == dac_menu_sel) ? ">" : " ";
+        int p = dac_menu_param(item);
+        if (p < 0)
+        {
+            information_string[line++] = mark + " Digital filter";
+            information_string[line++] = "  " + dac1->get_digital_filter_strs(digital_filter);
+        }
+        else
+        {
+            char value[16];
+            snprintf(value, sizeof(value), "%+6d", dac_param_values[p]);
+            information_string[line++] = mark + " " + pad_right(dac1->get_param_name(p), 16) + value;
+        }
+    }
+    if (n == 0)
+    {
+        information_string[6] = "      No adjustable item";
+    }
+    information_string[11] = "  2/8:item 4/6:change";
+    information_tft();
+}
+
+static void dac_menu_change(int dir, int step)
+{
+    int p = dac_menu_param(dac_menu_sel);
+    if (p < 0)
+    {
+        int num = dac1->get_digital_filter_num();
+        digital_filter = (digital_filter + dir + num) % num;
+        dac1->set_digital_filter(digital_filter);
+    }
+    else if (p < DAC_PARAM_MAX)
+    {
+        int v = dac_param_values[p] + dir * step;
+        if (v < dac1->get_param_min(p))
+        {
+            v = dac1->get_param_min(p);
+        }
+        if (v > dac1->get_param_max(p))
+        {
+            v = dac1->get_param_max(p);
+        }
+        dac_param_values[p] = v;
+        dac1->set_param(p, v);
+    }
+    dac_menu_draw();
+}
+
 void home_select()
 {
     player_mode = player_select;
@@ -1017,10 +1105,7 @@ void home_select()
     {
         if (dac1->get_digital_filter_num() > 0)
         {
-            digital_filter_read = true;
-            while(digital_filter_read)
-            {
-            }
+            read_digital_filter(); // core1 reads the card itself
             if (digital_filter >= 0)
             {
                 dac1->set_digital_filter(digital_filter);
@@ -1042,22 +1127,14 @@ void home_select()
     }
     else if (player_mode == dac) // dac setting
     {
-        if (dac1->get_digital_filter_num() > 0)
+        read_digital_filter(); // core1 reads the card itself
+        if ((dac1->get_digital_filter_num() > 0) && (digital_filter < 0))
         {
-            digital_filter_read = true;
-            while(digital_filter_read)
-            {
-            }
-            if (digital_filter < 0)
-            {
-                digital_filter = 0;
-            }
+            digital_filter = 0;
         }
-
-        information_string[2] = dac_data_string[2];
-        information_string[6] = dac1->get_digital_filter_strs(digital_filter);
+        dac_menu_sel = 0;
         dac_display_first_time = true;
-        information_tft();
+        dac_menu_draw();
     }
 }
 
@@ -1729,10 +1806,7 @@ void core1()
 
     init_key();
 
-    if (digital_filter >= 0)
-    {
-        dac1->set_digital_filter(digital_filter);
-    }
+    apply_dac_settings();
 
     wait_core1_setup = false;
 
@@ -1740,10 +1814,7 @@ void core1()
     {
         if (dac1->get_digital_filter_num() > 0)
         {
-            digital_filter_read = true;
-            while(digital_filter_read)
-            {
-            }
+            read_digital_filter(); // core1 reads the card itself
             if (digital_filter >= 0)
             {
                 dac1->set_digital_filter(digital_filter);
@@ -2594,27 +2665,41 @@ void core1()
                 }
             }
 
-            if ((key_num == 6) && (key_count == 0)) // next dac digital filter select
+            if ((key_num == 2) || (key_num == 8) || (key_num == 4) || (key_num == 6))
             {
-                if (dac1->get_digital_filter_num() > 0)
+                // first press, then repeat while held (after 500 ms, every 100 ms)
+                bool step_now = (key_count == 0);
+                uint32_t now = to_ms_since_boot(get_absolute_time());
+                if (!step_now && ((now - time_hold) > time_long) && (time_hold_multi < now))
                 {
-                    digital_filter++;
-                    digital_filter %= dac1->get_digital_filter_num();
-                    information_string[6] = dac1->get_digital_filter_strs(digital_filter);
-                    information_tft();
+                    step_now = true;
+                    time_hold_multi += time_long_interval;
                 }
-            }
-            else if ((key_num == 4) && (key_count == 0)) // prev dac digital filter select
-            {
-                if (dac1->get_digital_filter_num() > 0)
+                if (step_now)
                 {
-                    digital_filter--;
-                    if (digital_filter < 0)
+                    if (key_num == 2)
                     {
-                        digital_filter = dac1->get_digital_filter_num() - 1;
+                        if (dac_menu_sel > 0)
+                        {
+                            dac_menu_sel--;
+                            dac_menu_draw();
+                        }
                     }
-                    information_string[6] = dac1->get_digital_filter_strs(digital_filter);
-                    information_tft();
+                    else if (key_num == 8)
+                    {
+                        if (dac_menu_sel + 1 < dac_menu_item_num())
+                        {
+                            dac_menu_sel++;
+                            dac_menu_draw();
+                        }
+                    }
+                    else if (dac_menu_item_num() > 0)
+                    {
+                        // value step grows the longer the key is held
+                        uint32_t held = now - time_hold;
+                        int step = (held > 3000) ? 100 : (held > 1500) ? 10 : 1;
+                        dac_menu_change((key_num == 6) ? 1 : -1, step);
+                    }
                 }
             }
             else if (key_num == 11)
@@ -2625,14 +2710,14 @@ void core1()
             }
             else if (key_count == 0)
             {
-                digital_filter_write = true;
-                while(digital_filter_write)
-                {
-                    sleep_ms(1);
-                }
-                dac1->set_digital_filter(digital_filter);
+                write_digital_filter(); // filter + parameters
+                apply_dac_settings();
                 home_screen_mode = true;
-                information_string[6] = "";
+                for (int i = 0; i < 12; i++)
+                {
+                    // keep model name / version for the other info screens
+                    information_string[i] = ((i == 1) || (i == 4)) ? dac_data_string[i] : "";
+                }
                 tft.fillRect(0, status_bar_height, tft.width(), tft.height() - status_bar_height, TFT_BLACK);
                 home_tft();
             }

@@ -156,3 +156,18 @@ dac_type ak449x::get_dac()
 {
     return dac_ak449x;
 }
+bool ak449x::set_mono(int ch)
+{
+    // Control 3 (02h): D3 MONO, D1 SELLR (0: Lch, 1: Rch)
+    register_value[2] |= 0b00001000;
+    if (ch == 0)
+    {
+        register_value[2] &= ~0b00000010;
+    }
+    else
+    {
+        register_value[2] |= 0b00000010;
+    }
+    write_i2c(dac_i2c_port, dac_address, 2, register_value[2]);
+    return true;
+}

@@ -84,6 +84,8 @@ public:
     void set_digital_filter(int filter_num);
     string get_digital_filter_text_name();
     dac_type get_dac();
+    bool set_mono(int ch);
+    bool can_mono() { return true; }
     ak449x();
 };
 

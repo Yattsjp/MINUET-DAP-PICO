@@ -133,3 +133,30 @@ dac_type es9038q2m::get_dac()
 {
     return dac_es9038q2m;
 }
+
+bool es9038q2m::set_mono(int ch)
+{
+    // both DACs take the same input channel
+    uint8_t reg2 = 0;
+    read_i2c(dac_i2c_port, dac_address, 2, &reg2);
+    uint8_t sel = (ch == 0) ? 0b00 : 0b01;
+    reg2 = (uint8_t)((reg2 & 0xF0) | (sel << 2) | sel);
+    write_i2c(dac_i2c_port, dac_address, 2, reg2);
+    return true;
+}
+
+void es9038q2m::set_param(int i, int value)
+{
+    if (value < -32768)
+    {
+        value = -32768;
+    }
+    if (value > 32767)
+    {
+        value = 32767;
+    }
+    uint16_t v = (uint16_t)(int16_t)value;
+    uint8_t reg = (i == 0) ? 22 : 24;
+    write_i2c(dac_i2c_port, dac_address, reg, (uint8_t)(v & 0xFF));
+    write_i2c(dac_i2c_port, dac_address, reg + 1, (uint8_t)(v >> 8));
+}

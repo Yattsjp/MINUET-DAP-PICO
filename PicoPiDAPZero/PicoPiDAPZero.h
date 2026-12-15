@@ -82,6 +82,7 @@
 #include "bd34352.h"
 #include "es9038q2m.h"
 #include "es9039.h"
+#include "dac_dual.h"
 #include "dac.h"
 
 #include "version_picopidap_zero.h"
@@ -185,6 +186,11 @@ extern volatile file_type audio_type_pre;
 extern volatile bool usb_dac_mode;
 
 extern int digital_filter;
+#define DAC_PARAM_MAX 4
+extern int dac_param_values[DAC_PARAM_MAX];
+void read_digital_filter();
+void write_digital_filter();
+void apply_dac_settings();
 
 extern int playing_mode;
 

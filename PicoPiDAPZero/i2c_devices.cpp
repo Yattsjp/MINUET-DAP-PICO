@@ -53,6 +53,26 @@ string dac_data_string[12] = {
 
 bool mach_xo2 = false;
 
+// address of a second DAC of the same type (dual mono), 0 = none
+uint8_t i2c_dac_second_address = 0;
+
+// The first DAC found is used. A second chip of the same type at another
+// address is remembered for dual mono. Returns true for the first one.
+static bool register_dac(uint8_t *i2c_device_data, uint8_t type, uint8_t address)
+{
+    if (i2c_device_data[1] == 0)
+    {
+        i2c_device_data[1] = type;
+        i2c_device_data[2] = address;
+        return true;
+    }
+    if ((i2c_device_data[1] == type) && (i2c_device_data[2] != address) && (i2c_dac_second_address == 0))
+    {
+        i2c_dac_second_address = address;
+    }
+    return false;
+}
+
 void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus_internal)
 {
     if (mach_xo2)
@@ -66,6 +86,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
     {
         i2c_device_data[i] = 0;
     }
+    i2c_dac_second_address = 0;
     uint8_t devices = 0;
 
     bool device_other = false;
@@ -91,20 +112,24 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         }
         else if (i2c_devices[i] >= 0x10 && i2c_devices[i] <= 0x13) // AK449X
         {
-            i2c_device_data[1] = dac_ak449x;
-            i2c_device_data[2] = i2c_devices[i];
-            dac_data_string[2] = "             AK449X";
-            dac_data_string[8] = "         AK449X : ";
-            sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+            if (register_dac(i2c_device_data, dac_ak449x, i2c_devices[i]))
+            {
+                dac_data_string[2] = "             AK449X";
+                dac_data_string[8] = "         AK449X : ";
+            }
+
+            sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
             dac_data_string[8] += str_addr_hex;
         }
         else if (i2c_devices[i] >= 0x1C && i2c_devices[i] <= 0x1F) // BD34352
         {
-            i2c_device_data[1] = dac_bd34352;
-            i2c_device_data[2] = i2c_devices[i];
-            dac_data_string[2] = "             BD34352";
-            dac_data_string[8] = "         BD34352 : ";
-            sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+            if (register_dac(i2c_device_data, dac_bd34352, i2c_devices[i]))
+            {
+                dac_data_string[2] = "             BD34352";
+                dac_data_string[8] = "         BD34352 : ";
+            }
+
+            sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
             dac_data_string[8] += str_addr_hex;
         }
         else if (i2c_devices[i] >= 0x4c && i2c_devices[i] <= 0x4f) // PCM512X or PCM1795 or CS4398
@@ -114,11 +139,13 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
             data_tmp  = (data_tmp >> 3);
             if (data_tmp == 0b01110)
             {
-                i2c_device_data[1] = dac_cs4398;
-                i2c_device_data[2] = i2c_devices[i];
-                dac_data_string[2] = "             CS4398";
-                dac_data_string[8] = "         CS4398 : ";
-                sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                if (register_dac(i2c_device_data, dac_cs4398, i2c_devices[i]))
+                {
+                    dac_data_string[2] = "             CS4398";
+                    dac_data_string[8] = "         CS4398 : ";
+                }
+
+                sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
                 dac_data_string[8] += str_addr_hex;
             }
             else
@@ -126,31 +153,37 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
                 read_i2c(i2c_port, i2c_devices[i], 16, &data_tmp);
                 if (data_tmp == 0xff)
                 {
-                    i2c_device_data[1] = dac_pcm1795;
-                    i2c_device_data[2] = i2c_devices[i];
-                    dac_data_string[2] = "             PCM1795";
-                    dac_data_string[8] = "         PCM1795 : ";
-                    sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                    if (register_dac(i2c_device_data, dac_pcm1795, i2c_devices[i]))
+                    {
+                        dac_data_string[2] = "             PCM1795";
+                        dac_data_string[8] = "         PCM1795 : ";
+                    }
+
+                    sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
                     dac_data_string[8] += str_addr_hex;
                 }
                 else
                 {
                     if (i2c_devices[i] == 0x4D)
                     {
-                        i2c_device_data[1] = dac_DacPlusPro;
-                        i2c_device_data[2] = i2c_devices[i];
-                        dac_data_string[2] = "           DacPlusPro";
-                        dac_data_string[8] = "         PCM512X : ";
-                        sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                        if (register_dac(i2c_device_data, dac_DacPlusPro, i2c_devices[i]))
+                        {
+                            dac_data_string[2] = "           DacPlusPro";
+                            dac_data_string[8] = "         PCM512X : ";
+                        }
+
+                        sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
                         dac_data_string[8] += str_addr_hex;
                     }
                     else
                     {
-                        i2c_device_data[1] = dac_pcm512x;
-                        i2c_device_data[2] = i2c_devices[i];
-                        dac_data_string[2] = "             PCM512X";
-                        dac_data_string[8] = "          PCM512X : ";
-                        sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                        if (register_dac(i2c_device_data, dac_pcm512x, i2c_devices[i]))
+                        {
+                            dac_data_string[2] = "             PCM512X";
+                            dac_data_string[8] = "          PCM512X : ";
+                        }
+
+                        sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
                         dac_data_string[8] += str_addr_hex;
                     }
                 }
@@ -159,32 +192,30 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         }
         else if (i2c_devices[i] >= 0x48 && i2c_devices[i] <= 0x4B) // ESS SABRE
         {
-            uint8_t reg64 = 0;
-            read_i2c(i2c_port, i2c_devices[i], 64, &reg64);
-#if ES9039_EXPERIMENTAL
             es9039::variant es9039_found;
-#endif
-            if (((reg64 >> 2) == ES9038Q2M_CHIP_ID) && (i2c_devices[i] <= 0x49))
-            {
-                i2c_device_data[1] = dac_es9038q2m;
-                i2c_device_data[2] = i2c_devices[i];
-                dac_data_string[2] = "           ES9038Q2M";
-                dac_data_string[8] = "       ES9038Q2M : ";
-                sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
-                dac_data_string[8] += str_addr_hex;
-            }
-#if ES9039_EXPERIMENTAL
-            else if (es9039::detect(i2c_port, i2c_devices[i], &es9039_found))
+            uint8_t reg64 = 0;
+            if (es9039::detect(i2c_port, i2c_devices[i], &es9039_found)) // chip id in reg 225
             {
                 bool spro = (es9039_found == es9039::es9039spro_variant);
-                i2c_device_data[1] = spro ? dac_es9039spro : dac_es9039q2m;
-                i2c_device_data[2] = i2c_devices[i];
-                dac_data_string[2] = spro ? "           ES9039SPRO" : "           ES9039Q2M";
-                dac_data_string[8] = spro ? "      ES9039SPRO : " : "       ES9039Q2M : ";
-                sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                if (register_dac(i2c_device_data, spro ? dac_es9039spro : dac_es9039q2m, i2c_devices[i]))
+                {
+                    dac_data_string[2] = spro ? "           ES9039SPRO" : "           ES9039Q2M";
+                    dac_data_string[8] = spro ? "      ES9039SPRO : " : "       ES9039Q2M : ";
+                }
+                sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
                 dac_data_string[8] += str_addr_hex;
             }
-#endif
+            else if ((read_i2c(i2c_port, i2c_devices[i], 64, &reg64) >= 0) &&
+                     ((reg64 >> 2) == ES9038Q2M_CHIP_ID) && (i2c_devices[i] <= 0x49))
+            {
+                if (register_dac(i2c_device_data, dac_es9038q2m, i2c_devices[i]))
+                {
+                    dac_data_string[2] = "           ES9038Q2M";
+                    dac_data_string[8] = "       ES9038Q2M : ";
+                }
+                sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
+                dac_data_string[8] += str_addr_hex;
+            }
             else
             {
                 // unknown ESS chip: show the id register so it can be identified

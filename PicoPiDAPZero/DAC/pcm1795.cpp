@@ -108,3 +108,9 @@ dac_type pcm1795::get_dac()
 {
     return dac_pcm1795;
 }
+bool pcm1795::set_mono(int ch)
+{
+    // Register 20: B3 MONO, B2 CHSL (0: L-channel, 1: R-channel), B1-0 OS = 00
+    write_i2c(dac_i2c_port, dac_address, 20, (uint8_t)(0b00001000 | ((ch == 0) ? 0 : 0b00000100)));
+    return true;
+}

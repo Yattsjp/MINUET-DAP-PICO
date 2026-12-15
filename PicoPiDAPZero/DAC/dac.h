@@ -58,5 +58,18 @@ public:
     virtual void set_digital_filter(int digital_filter);
     virtual string get_digital_filter_text_name();
     virtual dac_type get_dac();
+
+    // ---- v0.4 extensions (default: not supported) ----
+    // Output one channel on all of this chip's outputs (dual mono).
+    // ch: 0 = left, 1 = right. Returns false when the chip cannot do it.
+    virtual bool set_mono(int ch) { (void)ch; return false; }
+    virtual bool can_mono() { return false; }
+    // Extra adjustable parameters shown in the DAC menu (e.g. THD compensation)
+    virtual int get_param_num() { return 0; }
+    virtual string get_param_name(int i) { (void)i; return ""; }
+    virtual int get_param_min(int i) { (void)i; return 0; }
+    virtual int get_param_max(int i) { (void)i; return 0; }
+    virtual void set_param(int i, int value) { (void)i; (void)value; }
+
     virtual ~dac() = default;
 };

@@ -1,16 +1,27 @@
 /*
- * ESS ES9039Q2M / ES9039SPRO driver skeleton for Pico Pi DAP Zero
+ * ESS ES9039Q2M (2 ch) / ES9039SPRO (8 ch) driver for Pico Pi DAP Zero
  *
- * !!! NOT VERIFIED !!!
- * The ES9039 family uses a register map that is different from the
- * ES9038Q2M. The datasheets could not be obtained while writing this, so
- * every register address / value below that is marked TODO must be checked
- * against the datasheet before use. Auto detection of these chips is only
- * compiled in with -DES9039_EXPERIMENTAL=1.
+ * From the datasheets:
+ *   ES9039Q2M  Product Datasheet v0.2.2
+ *   ES9039MSPRO & ES9039SPRO Product Datasheet v0.4.0
  *
- * What is known (ES9039Q2M datasheet v0.2.x register list):
- *   - I2C address set by ADDR pins: 0x48 .. 0x4B (MODE pin low = I2C)
- *   - reg 74 / reg 75: channel 1 / channel 2 volume
+ * I2C address 0x48..0x4B (ADDR1/ADDR0), MODE pin = 0 (I2C).
+ * Registers can only be accessed while the master clock is running.
+ *
+ *   reg 0    SYSTEM CONFIG   [7] SOFT_RESET, [1] DAC_MODE (enable analog)
+ *                            SPRO: [5:4] CH78_SEL, [3] CH56_SEL, [2] CH34_SEL
+ *   reg 64.. CH1/CH2 (TDM) slot select  [4:0] slot - 1  (dual mono)
+ *   reg 74.. VOLUME CHn      0.5 dB / step, 0 = 0 dB, 255 = -127.5 dB
+ *   reg 86   DAC MUTE        one bit per channel
+ *   reg 88   FILTER SHAPE    [2:0], [7:3] reserved = 0b10111
+ *   reg 91.. THD C2          16-bit signed per channel, LSB first
+ *   reg 107..THD C3          16-bit signed per channel, LSB first
+ *   reg 225  CHIP ID         Q2M 0x63, SPRO 0x50, MSPRO 0x52
+ *
+ * ES9039SPRO is used as a stereo DAC with all 8 outputs driven: CH3..CH8
+ * take the CH1/CH2 interpolation paths (reg 0 CHxx_SEL), so odd outputs
+ * carry the left channel and even outputs the right channel. In dual mono
+ * every output of a chip carries the same channel.
  */
 #ifndef ES9039_H
 #define ES9039_H
@@ -22,6 +33,10 @@
 
 using namespace std;
 
+#define ES9039Q2M_CHIP_ID 0x63
+#define ES9039SPRO_CHIP_ID 0x50
+#define ES9039MSPRO_CHIP_ID 0x52
+
 class es9039 : public dac
 {
 public:
@@ -31,47 +46,38 @@ public:
         es9039spro_variant,
     };
 
-    // ---- register map: fill in from the datasheet ----------------------
-    struct regmap
-    {
-        uint8_t chip_id_reg;     // TODO
-        uint8_t chip_id_value;   // TODO
-        uint8_t system_reg;      // TODO soft reset / DAC enable
-        uint8_t input_reg;       // TODO serial port: I2S, 32 bit slots, PCM input
-        uint8_t input_value;     // TODO
-        uint8_t filter_reg;      // TODO
-        uint8_t filter_shift;    // TODO
-        uint8_t filter_mask;     // TODO
-        uint8_t mute_reg;        // TODO
-        uint8_t mute_bit;        // TODO
-        uint8_t volume_ch1_reg;  // 74 (ES9039Q2M, from the register list)
-        uint8_t volume_ch2_reg;  // 75
-    };
-
     explicit es9039(variant v = es9039q2m_variant);
 
+    // reads reg 225; true for ES9039Q2M / ES9039SPRO / ES9039MSPRO
     static bool detect(i2c_inst_t port, uint8_t address, variant *found);
 
-    void set_dac_address(uint8_t address);
-    void set_i2c_port(i2c_inst_t i2c_port);
-    void setup();
-    void mute();
-    void unmute();
-    void set_bit_freq(uint8_t bit, uint32_t freq);
-    bool set_volume(uint8_t vol);
-    uint8_t get_digital_filter_num();
-    string get_digital_filter_strs(uint8_t filter_num);
-    void set_digital_filter(int filter_num);
-    string get_digital_filter_text_name();
-    dac_type get_dac();
+    void set_dac_address(uint8_t address) override;
+    void set_i2c_port(i2c_inst_t i2c_port) override;
+    void setup() override;
+    void mute() override;
+    void unmute() override;
+    void set_bit_freq(uint8_t bit, uint32_t freq) override;
+    bool set_volume(uint8_t vol) override;
+    uint8_t get_digital_filter_num() override;
+    string get_digital_filter_strs(uint8_t filter_num) override;
+    void set_digital_filter(int filter_num) override;
+    string get_digital_filter_text_name() override;
+    dac_type get_dac() override;
+
+    bool set_mono(int ch) override;
+    bool can_mono() override { return true; }
+    int get_param_num() override { return 2; }
+    string get_param_name(int i) override { return (i == 0) ? "THD C2" : "THD C3"; }
+    int get_param_min(int i) override { (void)i; return -32768; }
+    int get_param_max(int i) override { (void)i; return 32767; }
+    void set_param(int i, int value) override;
 
 private:
     variant chip;
-    const regmap *map;
+    uint8_t channels;
     uint8_t dac_address = 0x48;
     i2c_inst_t dac_i2c_port = *i2c0;
-    uint8_t filter_value = 0;
-    static const uint8_t digital_filter_num = 0; // TODO: filter list from the datasheet
+    void write(uint8_t reg, uint8_t value);
 };
 
 #endif // ES9039_H

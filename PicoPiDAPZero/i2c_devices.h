@@ -36,6 +36,7 @@
 using namespace std;
 
 extern string dac_data_string[12];
+extern uint8_t i2c_dac_second_address;
 
 void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus_internal);
 

@@ -6,6 +6,9 @@
  *   reg 1   input config     [1:0] input_select, [3:2] auto_select,
  *                            [5:4] serial_mode (00 = I2S), [7:6] serial_length (10 = 32 bit)
  *   reg 7   filter / mute    [7:5] filter_shape, [0] mute
+ *   reg 2   mixing           [1:0] ch1_mix_sel, [3:2] ch2_mix_sel (00 = ch1, 01 = ch2)
+ *   reg 22/23 THD comp C2    16-bit signed, LSB first
+ *   reg 24/25 THD comp C3    16-bit signed, LSB first
  *   reg 15  volume ch1       0.5 dB / step, 0 = 0 dB, 255 = -127.5 dB
  *   reg 16  volume ch2
  *   reg 64  chip id / status [7:2] chip_id, [0] DPLL lock (read only)
@@ -56,6 +59,14 @@ public:
     string get_digital_filter_text_name();
     dac_type get_dac();
     es9038q2m();
+
+    bool set_mono(int ch);
+    bool can_mono() { return true; }
+    int get_param_num() { return 2; }
+    string get_param_name(int i) { return (i == 0) ? "THD C2" : "THD C3"; }
+    int get_param_min(int i) { (void)i; return -32768; }
+    int get_param_max(int i) { (void)i; return 32767; }
+    void set_param(int i, int value);
 };
 
 #endif // ES9038Q2M_H

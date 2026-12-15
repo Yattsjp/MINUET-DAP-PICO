@@ -173,6 +173,8 @@ static int safe_int(const string &text, int def, int lo, int hi)
     return (int)v;
 }
 
+void read_digital_filter();
+
 bool init_sd()
 {
     FRESULT fr;
@@ -228,21 +230,7 @@ bool init_sd()
             f_close(&fil);
         }
 
-        if (dac1->get_digital_filter_num() > 0)
-        {
-            fr = f_open(&fil, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_READ | FA_OPEN_EXISTING);
-            if (fr == FR_OK)
-            {
-                char line[100] = {0};
-                f_gets(line, sizeof(line), &fil);
-                string d_f = line;
-                if (d_f.size() > 0)
-                {
-                    digital_filter = safe_int(d_f, -1, 0, (int)dac1->get_digital_filter_num() - 1);
-                }
-                f_close(&fil);
-            }
-        }
+        read_digital_filter();
 
         fr = f_open(&fil, (pmp_path + "/" + pmp_playing_mode).c_str(), FA_READ | FA_OPEN_EXISTING);
         if (fr == FR_OK)
@@ -544,41 +532,97 @@ void seek_audio()
     }
 }
 
+// ---------------------------------------------------------------------------
+// DAC settings (digital filter + extra parameters such as THD compensation).
+// Local FIL objects: these run on core0 at boot and on core1 from the menu.
+// ---------------------------------------------------------------------------
+int dac_param_values[DAC_PARAM_MAX] = {0};
+
+static string dac_params_file_name()
+{
+    string name = dac1->get_digital_filter_text_name(); // digital_filter_XXX.txt
+    const string prefix = "digital_filter_";
+    if (name.compare(0, prefix.size(), prefix) == 0)
+    {
+        name = "dac_params_" + name.substr(prefix.size());
+    }
+    else
+    {
+        name = "dac_params_" + name;
+    }
+    return pmp_path + "/" + name;
+}
+
 void read_digital_filter()
 {
+    FIL f;
     if (dac1->get_digital_filter_num() > 0)
     {
-        fr = f_open(&fil, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_READ | FA_OPEN_EXISTING);
-        if (fr == FR_OK)
+        digital_filter = -1;
+        if (f_open(&f, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
         {
             char line[100] = {0};
-            f_gets(line, sizeof(line), &fil);
-            string d_f = line;
-            if (d_f.size() > 0)
-            {
-                digital_filter = safe_int(d_f, -1, 0, (int)dac1->get_digital_filter_num() - 1);
-            }
-            f_close(&fil);
+            f_gets(line, sizeof(line), &f);
+            digital_filter = safe_int(line, -1, 0, (int)dac1->get_digital_filter_num() - 1);
+            f_close(&f);
         }
-        else
+    }
+
+    int n = dac1->get_param_num();
+    for (int i = 0; i < DAC_PARAM_MAX; i++)
+    {
+        dac_param_values[i] = 0;
+    }
+    if (n > 0 && f_open(&f, dac_params_file_name().c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        for (int i = 0; i < n && i < DAC_PARAM_MAX; i++)
         {
-            digital_filter = -1;
+            char line[32] = {0};
+            if (!f_gets(line, sizeof(line), &f))
+            {
+                break;
+            }
+            dac_param_values[i] = safe_int(line, 0, dac1->get_param_min(i), dac1->get_param_max(i));
         }
+        f_close(&f);
     }
 }
 
 void write_digital_filter()
 {
+    FIL f;
+    UINT bw;
     if (dac1->get_digital_filter_num() > 0)
     {
-        fr = f_open(&fil, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-        if (fr == FR_OK)
+        if (f_open(&f, (pmp_path + "/" + dac1->get_digital_filter_text_name()).c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
         {
-            char buff;
-            UINT bw;
-            f_write(&fil, (to_string(digital_filter)).c_str(), strlen((to_string(digital_filter)).c_str()), &bw);
-            f_close(&fil);
+            string v = to_string(digital_filter);
+            f_write(&f, v.c_str(), v.size(), &bw);
+            f_close(&f);
         }
+    }
+    int n = dac1->get_param_num();
+    if (n > 0 && f_open(&f, dac_params_file_name().c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+    {
+        for (int i = 0; i < n && i < DAC_PARAM_MAX; i++)
+        {
+            string v = to_string(dac_param_values[i]) + "\n";
+            f_write(&f, v.c_str(), v.size(), &bw);
+        }
+        f_close(&f);
+    }
+}
+
+// apply the stored filter / parameters to the DAC
+void apply_dac_settings()
+{
+    if (digital_filter >= 0)
+    {
+        dac1->set_digital_filter(digital_filter);
+    }
+    for (int i = 0; i < dac1->get_param_num() && i < DAC_PARAM_MAX; i++)
+    {
+        dac1->set_param(i, dac_param_values[i]);
     }
 }
 
@@ -838,6 +882,45 @@ static void handle_track_end()
     }
 }
 
+// One DAC object for the detected chip. When a second chip of the same type
+// was found and it can output a single channel, both are driven as dual
+// mono (first = left, second = right).
+static dac *create_one_dac(uint8_t type)
+{
+    switch (type)
+    {
+    case dac_pcm1795:
+        return new pcm1795();
+    case dac_ak449x:
+        return new ak449x();
+    case dac_bd34352:
+        return new bd34352();
+    case dac_es9038q2m:
+        return new es9038q2m();
+    case dac_es9039q2m:
+        return new es9039(es9039::es9039q2m_variant);
+    case dac_es9039spro:
+        return new es9039(es9039::es9039spro_variant);
+    default:
+        return new general_i2s();
+    }
+}
+
+static dac *create_dac(uint8_t type, uint8_t address)
+{
+    dac *first = create_one_dac(type);
+    first->set_dac_address(address);
+    if ((i2c_dac_second_address != 0) && first->can_mono())
+    {
+        dac *second = create_one_dac(type);
+        second->set_dac_address(i2c_dac_second_address);
+        dac_data_string[2] += " x2";
+        dac_data_string[3] = "          Dual Mono";
+        return new dac_dual(first, second);
+    }
+    return first;
+}
+
 // System clock. 200 MHz is within the RP2040's supported range at 1.15 V
 // and gives the decoders (FLAC 192 kHz / 24 bit) enough headroom.
 // The I2S bus is clocked externally, so this does not change any audio clock.
@@ -951,39 +1034,13 @@ int main()
 #endif
 #endif // ModelB
 
-        if (i2c_dac_clk[1] == dac_pcm1795)
-        {
-            dac1 = new pcm1795();
-        }
-        else if (i2c_dac_clk[1] == dac_ak449x)
-        {
-            dac1 = new ak449x();
-        }
-        else if (i2c_dac_clk[1] == dac_bd34352)
-        {
-            dac1 = new bd34352();
-        }
-        else if (i2c_dac_clk[1] == dac_es9038q2m)
-        {
-            dac1 = new es9038q2m();
-        }
-        else if (i2c_dac_clk[1] == dac_es9039q2m)
-        {
-            dac1 = new es9039(es9039::es9039q2m_variant);
-        }
-        else if (i2c_dac_clk[1] == dac_es9039spro)
-        {
-            dac1 = new es9039(es9039::es9039spro_variant);
-        }
-        else
-        {
-            dac1 = new general_i2s();
+        dac1 = create_dac(i2c_dac_clk[1], i2c_dac_clk[2]);
 #ifdef DAC_FPGA_DeltaSigma
+        if (dac1->get_dac() == dac_general_i2s)
+        {
             dac_data_string[2] = "         FPGA DeltaSigma";
-#endif
         }
-
-        dac1->set_dac_address(i2c_dac_clk[2]);
+#endif
 #ifdef ModelB
         dac1->set_i2c_port(i2c_port2);
 #else
