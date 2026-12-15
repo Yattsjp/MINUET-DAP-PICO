@@ -280,11 +280,10 @@ void music_decoder_start()
     if (!file_exist)
     {
         char buff;
-        UINT bw;
+        UINT bw = 0;
         fr = f_open(&fil, (pmp_path + "/" + pmp_file).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
         if (fr == FR_OK)
         {
-            sleep_ms(10);
             f_write(&fil, music_path.c_str(), strlen(music_path.c_str()), &bw);
             f_close(&fil);
         }
@@ -296,7 +295,6 @@ void music_decoder_start()
             fr = f_open(&fil, (pmp_path + "/" + pmp_file).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
             if (fr == FR_OK)
             {
-                sleep_ms(100);
                 f_write(&fil, music_path.c_str(), strlen(music_path.c_str()), &bw);
                 f_close(&fil);
             }
@@ -305,7 +303,6 @@ void music_decoder_start()
         fr = f_open(&fil, (pmp_path + "/" + pmp_file2).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
         if (fr == FR_OK)
         {
-            sleep_ms(10);
             f_write(&fil, (to_string(music_select)).c_str(), strlen(to_string(music_select).c_str()), &bw);
             f_close(&fil);
         }
@@ -316,7 +313,6 @@ void music_decoder_start()
             fr = f_open(&fil, (pmp_path + "/" + pmp_file2).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
             if (fr == FR_OK)
             {
-                sleep_ms(100);
                 f_write(&fil, (to_string(music_select)).c_str(), strlen(to_string(music_select).c_str()), &bw);
                 f_close(&fil);
             }
