@@ -111,9 +111,9 @@ namespace ui
             x += 20;
         }
 
-        if (s.mode > 0 && s.mode <= 3)
+        if (s.mode > 0 && s.mode <= 4)
         {
-            static const char *names[4] = {"", "1", "DIR", "ALL"};
+            static const char *names[5] = {"", "1", "DIR", "ALL", "RND"};
             int tw = str_width(names[s.mode], 16);
             int w = 6 + 12 + 3 + tw + 7;
             fill_rrect(c, x, 2, w, 18, 9, col::panel2);
@@ -2170,9 +2170,27 @@ namespace ui
                 if (it.kind == list_value)
                 {
                     draw_str(c, 14, y + 3, it.label, font_main, s ? col::text : col::text2);
-                    int vw = str_width(it.value, 16);
                     int xr = s ? 200 : 226;
-                    draw_str(c, xr - vw, y + 5, it.value, 16, col::text);
+                    // a value that does not fit next to the label is shortened
+                    std::string value = it.value;
+                    int avail = xr - (14 + str_width(it.label, font_main) + 8);
+                    if (str_width(value, 16) > avail)
+                    {
+                        const std::string dots = "…";
+                        while (!value.empty() && str_width(value + dots, 16) > avail)
+                        {
+                            // one UTF-8 character: continuation bytes, then the first byte
+                            uint8_t b;
+                            do
+                            {
+                                b = (uint8_t)value.back();
+                                value.pop_back();
+                            } while (!value.empty() && ((b & 0xC0) == 0x80));
+                        }
+                        value += dots;
+                    }
+                    int vw = str_width(value, 16);
+                    draw_str(c, xr - vw, y + 5, value, 16, col::text);
                     if (it.swatch)
                     {
                         fill_circle8(c, (xr - vw - 12) * 8, (y + 12) * 8, 44, it.swatch);
@@ -2182,6 +2200,12 @@ namespace ui
                         icon(c, icon_left, 204, y + 6, 12, col::accent);
                         icon(c, icon_right, 218, y + 6, 12, col::accent);
                     }
+                    continue;
+                }
+                if (it.kind == list_action)
+                {
+                    draw_str(c, 14, y + 3, it.label, font_main, s ? col::text : col::text2);
+                    icon(c, icon_right, 214, y + 6, 12, s ? col::accent : col::text3);
                     continue;
                 }
                 // info
@@ -2201,6 +2225,14 @@ namespace ui
                 fill_rrect(c, 235, ty, 4, th, 2, col::text3);
             }
             draw_str_center(c, 120, 222, hint, 16, col::text3);
+        });
+    }
+
+    void guide_draw(const std::string &text)
+    {
+        compose(screen_h - 26, screen_h, col::bg, [&](Canvas &c) {
+            fill_rrect(c, 4, screen_h - 25, 232, 24, 8, col::panel2);
+            draw_str_center(c, 120, screen_h - 21, text, 16, col::text);
         });
     }
 

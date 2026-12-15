@@ -390,6 +390,71 @@ static int next_file_index(int current, bool wrap)
     return -1;
 }
 
+// shuffle: one random pick per current track, so the prefetched tag, the
+// next key and the end of the track agree
+static uint32_t rng_state = 0;
+static int shuffle_for = -1, shuffle_pick = -1;
+static string shuffle_folder;
+
+static uint32_t rng_next()
+{
+    if (rng_state == 0)
+    {
+        rng_state = time_us_32() | 1;
+    }
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return rng_state;
+}
+
+static int shuffle_index(int current)
+{
+    if ((shuffle_for == current) && (shuffle_folder == music_path))
+    {
+        return shuffle_pick;
+    }
+    int n = (int)musics.size();
+    int count = 0;
+    for (int i = 0; i < n; i++)
+    {
+        count += is_audio_name(musics[i]) ? 1 : 0;
+    }
+    int pick = -1;
+    if (count == 1)
+    {
+        pick = next_file_index(-1, false);
+    }
+    else if (count > 1)
+    {
+        for (int tries = 0; tries < 64 && (pick < 0 || pick == current); tries++)
+        {
+            int k = (int)(rng_next() % (uint32_t)count);
+            for (int i = 0; i < n; i++)
+            {
+                if (is_audio_name(musics[i]) && (k-- == 0))
+                {
+                    pick = i;
+                    break;
+                }
+            }
+        }
+    }
+    shuffle_for = current;
+    shuffle_folder = music_path;
+    shuffle_pick = pick;
+    return pick;
+}
+
+int next_track_index(int current)
+{
+    if (playing_mode == playing_mode_shuffle)
+    {
+        return shuffle_index(current);
+    }
+    return next_file_index(current, playing_mode == playing_mode_repeat_directory);
+}
+
 void playback_finished()
 {
     audio_out_flush(); // the last partial period of the last track
@@ -410,7 +475,7 @@ void prefetch_next_tag()
         return;
     }
     recursive_mutex_enter_blocking(&track_mutex);
-    int next = next_file_index(music_select, playing_mode == playing_mode_repeat_directory);
+    int next = next_track_index(music_select);
     string name = (next >= 0) ? (music_path + "/" + musics[next]) : "";
     recursive_mutex_exit(&track_mutex);
     if (name.empty() || name == next_tag_name)
@@ -441,7 +506,7 @@ void track_finished()
         break;
     default:
     {
-        int next = next_file_index(music_select, playing_mode == playing_mode_repeat_directory);
+        int next = next_track_index(music_select);
         if (next >= 0)
         {
             select_track(next);
@@ -516,23 +581,10 @@ static int first_file(const getDirectoryList &walker)
     return -1;
 }
 
-void play_next_repeat_all()
+// Depth first from the folder the walker is in, `from` = first entry to
+// look at: plays the first file of the next folder that has one.
+static bool walk_forward(getDirectoryList &walker, int from)
 {
-    // core1 waits until repeat_next is cleared, after the track is chosen
-    int next = next_file_index(music_select, false);
-    if (next >= 0)
-    {
-        select_track(next);
-        repeat_next = false;
-        return;
-    }
-
-    // its own directory list: the explorer of core1 is not changed
-    getDirectoryList walker;
-    walker.path = path_clean(music_path);
-    walker.update();
-    int from = 0;
-
     // bounded: a card without any playable file must not hang the player
     for (int guard = 0; guard < 4096; guard++)
     {
@@ -555,8 +607,7 @@ void play_next_repeat_all()
             if (f >= 0)
             {
                 play_from_walker(walker, f);
-                repeat_next = false;
-                return;
+                return true;
             }
             continue;
         }
@@ -568,8 +619,7 @@ void play_next_repeat_all()
             if (f >= 0)
             {
                 play_from_walker(walker, f);
-                repeat_next = false;
-                return;
+                return true;
             }
             from = 0;
             continue;
@@ -588,10 +638,123 @@ void play_next_repeat_all()
             }
         }
     }
+    return false;
+}
 
-    printf("repeat all: no playable file found\n");
-    playback_finished();
+void play_next_repeat_all()
+{
+    // core1 waits until repeat_next is cleared, after the track is chosen
+    int next = next_file_index(music_select, false);
+    if (next >= 0)
+    {
+        select_track(next);
+        repeat_next = false;
+        return;
+    }
+
+    // its own directory list: the explorer of core1 is not changed
+    getDirectoryList walker;
+    walker.path = path_clean(music_path);
+    walker.update();
+    if (!walk_forward(walker, 0))
+    {
+        printf("repeat all: no playable file found\n");
+        playback_finished();
+    }
     repeat_next = false;
+}
+
+// ---- next / previous album (folder in depth first order) ------------------
+volatile int8_t album_step = 0;
+
+// last folder of the tree below `p` in depth first order (`p` itself if it
+// has no sub folder)
+static string last_descendant(string p)
+{
+    getDirectoryList w;
+    for (int guard = 0; guard < 64; guard++)
+    {
+        w.path = p;
+        w.update();
+        int last = -1;
+        for (int i = 0; i < (int)w.name_list.size(); i++)
+        {
+            if (w.is_dir[i])
+            {
+                last = i;
+            }
+        }
+        if (last < 0)
+        {
+            break;
+        }
+        p = path_join(p, w.name_list[last]);
+    }
+    return p;
+}
+
+// the folder before `p` in depth first order (wraps to the last one)
+static string folder_before(const string &p)
+{
+    if (p == "/")
+    {
+        return last_descendant("/");
+    }
+    string parent = path_parent(p);
+    string child = path_last(p);
+    getDirectoryList w;
+    w.path = parent;
+    w.update();
+    int before = -1;
+    for (int i = 0; i < (int)w.name_list.size(); i++)
+    {
+        if (w.name_list[i] == child)
+        {
+            break;
+        }
+        if (w.is_dir[i])
+        {
+            before = i;
+        }
+    }
+    return (before >= 0) ? last_descendant(path_join(parent, w.name_list[before])) : parent;
+}
+
+void play_album_step(int dir)
+{
+    getDirectoryList walker;
+    string start = path_clean(music_path);
+    if (dir > 0)
+    {
+        walker.path = start;
+        walker.update();
+        if (walk_forward(walker, 0))
+        {
+            return;
+        }
+    }
+    else
+    {
+        string p = start;
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            p = folder_before(p);
+            walker.path = p;
+            walker.update();
+            int f = first_file(walker);
+            if (f >= 0)
+            {
+                play_from_walker(walker, f);
+                return;
+            }
+            if (p == start)
+            {
+                break;
+            }
+        }
+    }
+    printf("album: no playable folder found\n");
+    playback_finished();
 }
 
 // ---------------------------------------------------------------------------

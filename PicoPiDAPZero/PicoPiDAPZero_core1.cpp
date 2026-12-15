@@ -67,6 +67,7 @@ enum player_mode_type
 
 volatile uint16_t player_select = 0;   // explorer: selected entry / home: selected card
 volatile uint16_t explorer_select = 0; // explorer: row of the selected entry on screen
+static int ex_saved_sel = 0, ex_saved_row = 0; // explorer position while away
 
 #define time_long 400         // long press after 400 ms
 #define time_long_interval 70 // repeat every 70 ms
@@ -775,7 +776,7 @@ static void player_volume_changed()
     }
 }
 
-static const char *mode_names[4] = {"通常再生", "1曲リピート", "フォルダリピート", "全曲リピート"};
+static const char *mode_names[playing_mode_num] = {"通常再生", "1曲リピート", "フォルダリピート", "全曲リピート", "シャッフル"};
 
 bool is_audio_file(string file_to_check)
 {
@@ -1096,11 +1097,6 @@ void exploer_out()
     explorer_draw_all();
 }
 
-void player_screen_to_explorer()
-{
-    player_screen_mode = false;
-    explorer_draw_all();
-}
 
 // ---------------------------------------------------------------------------
 // DAC menu: 2 / 8 select the item, 4 / 6 change it (long press repeats and
@@ -1178,6 +1174,7 @@ static int sys_sel = 1, sys_top = 0;
 static const int sys_theme_row = 1, sys_spec_first = 3;
 static const int sys_hw_first = sys_spec_first + ui::spectrum_styles + 1;
 static bool hw_settings_dirty = false;
+static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
 
 static const char *hw_setting_label(int i)
 {
@@ -1212,7 +1209,7 @@ static void system_build()
 
     it = ui::ListItem();
     it.kind = ui::list_header;
-    it.label = "スペクトラム（キー9で表示）";
+    it.label = "スペクトラム（再生画面でL→）";
     sys_items.push_back(it);
     for (int i = 0; i < ui::spectrum_styles; i++)
     {
@@ -1235,6 +1232,15 @@ static void system_build()
         it.value = hw_setting_value(i, hw_settings[i]);
         sys_items.push_back(it);
     }
+
+    it = ui::ListItem();
+    it.kind = ui::list_header;
+    it.label = "ファームウェア";
+    sys_items.push_back(it);
+    it = ui::ListItem();
+    it.kind = ui::list_action;
+    it.label = "書き換えモード（UF2）";
+    sys_items.push_back(it);
 
     it = ui::ListItem();
     it.kind = ui::list_header;
@@ -1292,7 +1298,7 @@ static void system_draw_list()
     {
         sys_top = sys_sel - ui::list_rows + 1;
     }
-    ui::list_draw(sys_items, sys_sel, sys_top, "キー3長押しで書き換えモード");
+    ui::list_draw(sys_items, sys_sel, sys_top, "R↑↓選択 R←→変更 L←戻る");
 }
 
 static void system_screen()
@@ -1340,6 +1346,12 @@ static void system_change(int dir)
         hw_settings_dirty = true;
         system_screen();
     }
+    else if ((sys_sel == sys_flash_row) && (dir > 0))
+    {
+        ui::message_draw(ui::icon_usb, "書き換えモード", "PCにUF2ファイルをコピー", ui::col::accent);
+        sleep_ms(1000);
+        reset_usb_boot(0, 0);
+    }
 }
 
 static void usb_screen()
@@ -1376,12 +1388,24 @@ void home_select()
     player_mode = player_select;
     home_screen_mode = false;
     player_select = 0;
-    if (player_mode == player_explorer) // explorer
+    if (player_mode == player_explorer) // explorer, where it was left
     {
-        get_directory_list = new getDirectoryList;
-        get_directory_list->path = "/";
-        get_directory_list->get_dir_name_list(); // read on core1 (FatFs is reentrant)
-        explorer_select = 0;
+        player_screen_mode = false;
+        if (!get_directory_list)
+        {
+            get_directory_list = new getDirectoryList;
+            get_directory_list->path = "/";
+            get_directory_list->get_dir_name_list(); // read on core1 (FatFs is reentrant)
+            ex_saved_sel = 0;
+            ex_saved_row = 0;
+        }
+        if (ex_saved_sel >= ex_total())
+        {
+            ex_saved_sel = 0;
+            ex_saved_row = 0;
+        }
+        player_select = ex_saved_sel;
+        explorer_select = ex_saved_row;
         ui::clear_body();
         explorer_draw_all();
     }
@@ -1396,6 +1420,8 @@ void home_select()
     }
     else if (player_mode == usb_dac)
     {
+        stop_music_wait();
+        player_screen_mode = false;
         enter_usb_dac_mode();
     }
     else if (player_mode == dac) // dac setting
@@ -1410,12 +1436,6 @@ void home_select()
     }
 }
 
-static void go_home()
-{
-    home_screen_mode = true;
-    player_select = 0;
-    ui::home_draw(0);
-}
 
 FRESULT scan_files_to_string(
     char *path /* Start node to be scanned (***also used as work area***) */
@@ -1498,16 +1518,24 @@ void init_key()
     }
 }
 
+static uint32_t key_released_held = 0; // ms the released key was held
+static bool key_hold_done = false;     // the long press of this key was used
+
 // common key state machine: press / long press / repeat
 static void read_keys()
 {
     if (key_interrupt)
     {
+        if (key_num < 11)
+        {
+            key_released_held = now_ms() - time_hold;
+        }
         key_num_pre = key_num;
         key_num = get_key();
         key_interrupt = false;
         if (key_num < 11)
         {
+            key_hold_done = false;
             time_hold = now_ms();
             time_hold_multi = time_hold + time_long + time_long_interval;
             key_long = false;
@@ -1581,410 +1609,839 @@ static void player_track_selected(bool save = true)
 }
 
 // ---------------------------------------------------------------------------
-// player / explorer keys
-//   key1 : display on/off
-//   key2 : up (explorer) / volume up (player)          long press repeats
-//   key3 : display brightness
-//   key4 : back (explorer) / previous track, long press seeks back (player)
-//   key5 : open (explorer) / play-pause (player), long press: explorer
-//   key6 : next track, long press seeks forward (player)
-//   key7 : back
-//   key8 : down (explorer) / volume down (player)      long press repeats
-//   key9 : player screen; on the player screen: next view (standard /
-//          large artwork / artwork only / text only / spectrum, which
-//          steps through its 5 styles first);
-//          long press: home screen
-//   key10: playing mode
+// keys
+//   Left stick: moving around, the same on every screen
+//     up / down   volume (held: repeats)
+//     left        back
+//     right       player screen; on it: next view (and spectrum styles)
+//     press       display off / on       long press: home (music keeps playing)
+//   Right stick: the screen's own operation
+//     player      left / right: previous / next track (held: seek)
+//                 up / down: previous / next album (folder)
+//                 press: play / pause
+//     lists       up / down: cursor (held: fast), right / press: open or
+//                 change, left: back (settings: change)
+//     long press  quick menu (play mode, brightness, DAC filter)
+//   Display off (pocket mode): volume, track / seek, play / pause and the
+//   display key only.
+//
+//   key numbers: left stick 1 press, 3 up, 9 down, 7 left, 10 right
+//                right stick 5 press, 2 up, 8 down, 4 left, 6 right
 // ---------------------------------------------------------------------------
-static void explorer_player_keys()
+enum
 {
-    read_keys();
+    k_lc = 1,
+    k_ru = 2,
+    k_lu = 3,
+    k_rl = 4,
+    k_rc = 5,
+    k_rr = 6,
+    k_ll = 7,
+    k_rd = 8,
+    k_ld = 9,
+    k_lr = 10,
+};
+#define k_none (num_keys + 1)
+#define time_center_long 600 // ms: long press of a stick press (home / menu)
 
-    if ((key_num == 1) && (key_count == 0)) // display on / off
+static bool k_press(int k)
+{
+    return (key_num == k) && (key_count == 0);
+}
+
+static bool k_repeat(int k)
+{
+    return (key_num == k) && key_step();
+}
+
+// once, when the key has been held for `ms`
+static bool k_hold(int k, uint32_t ms)
+{
+    if ((key_num == k) && !key_hold_done && ((now_ms() - time_hold) > ms))
     {
-        toggle_display();
+        key_hold_done = true;
+        return true;
     }
-    else if (key_num == 2)
+    return false;
+}
+
+// 0: not just released, 1: released before `ms`, 2: released after it
+static int k_released(int k, uint32_t ms = time_long)
+{
+    if ((key_num_pre != k) || (key_num < k_none))
     {
-        if (key_step())
-        {
-            if (player_screen_mode) // volume up
-            {
-                if (volume < 100)
-                {
-                    volume++;
-                }
-                player_volume_changed();
-            }
-            else
-            {
-                explorer_up();
-            }
-        }
+        return 0;
     }
-    else if ((key_num == 3) && (key_count == 0)) // change brightness
+    key_num_pre = k_none;
+    return (key_released_held > ms) ? 2 : 1;
+}
+
+// ---- screens ----------------------------------------------------------------
+enum Screen
+{
+    scr_home,
+    scr_explorer,
+    scr_player,
+    scr_system,
+    scr_dac,
+    scr_usb,
+    scr_quick,
+    scr_count
+};
+
+static bool quick_open = false;
+
+static Screen screen_base()
+{
+    if (usb_dac_mode || (player_mode == usb_dac))
     {
-        brightness_select++;
-        if (brightness_select >= brightness_levels)
-        {
-            brightness_select = 0;
-        }
-        pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
-        if (player_screen_mode)
-        {
-            int levels = brightness_levels;
-            g_player.toast_level(ui::icon_sun, levels - brightness_select, levels, now_ms());
-        }
+        return scr_usb;
     }
-    else if ((key_num == 4) && key_long) // seek back
+    if (home_screen_mode)
     {
-        if (player_screen_mode)
-        {
-            seeking = true;
-            if (key_step())
-            {
-                play_start += seek_step;
-                if (pause)
-                {
-                    if ((int)pause_time < play_start)
-                    {
-                        play_start = pause_time;
-                    }
-                }
-                else
-                {
-                    if (play_start > (int)now_ms())
-                    {
-                        play_start = now_ms();
-                    }
-                }
-                playing_time_update();
-            }
-        }
+        return scr_home;
     }
-    else if ((key_num_pre == 4) && (key_num >= (num_keys + 1)) && key_long_pre) // seek
+    if (player_mode == player_system)
     {
-        key_num_pre = key_num;
-        if (player_screen_mode)
-        {
-            seek = true;
-            while (seek)
-            {
-            }
-        }
-        seeking = false;
+        return scr_system;
+    }
+    if (player_mode == dac)
+    {
+        return scr_dac;
+    }
+    return player_screen_mode ? scr_player : scr_explorer;
+}
+
+static void quick_draw();
+
+static void redraw_screen(Screen s)
+{
+    status_draw();
+    switch (s)
+    {
+    case scr_home:
+        ui::home_draw(player_select);
+        break;
+    case scr_explorer:
+        explorer_draw_all();
+        break;
+    case scr_player:
+        g_player.redraw(now_ms(), time_info());
         playing_time_update();
+        break;
+    case scr_system:
+        system_screen();
+        break;
+    case scr_dac:
+        dac_menu_draw();
+        break;
+    case scr_usb:
+        usb_screen();
+        break;
+    case scr_quick:
+        quick_draw();
+        break;
+    default:
+        break;
     }
-    else if ((key_num_pre == 4) && (key_num >= (num_keys + 1)))
-    {
-        key_num_pre = key_num;
-        if (player_screen_mode) // previous music file
-        {
-            stop_music_wait();
-            recursive_mutex_enter_blocking(&track_mutex);
-            if (music_select == 0 || music_select > musics.size())
-            {
-                music_select = musics.size() - 1;
-            }
-            else
-            {
-                music_select--;
-            }
-            string file_name = musics[music_select];
-            recursive_mutex_exit(&track_mutex);
-            if (is_audio_file(file_name))
-            {
-                load_tag_core1();
-                player_track_selected();
-            }
-        }
-    }
-    else if ((key_num == 4) && (key_count == 0)) // back
-    {
-        if (!player_screen_mode)
-        {
-            exploer_out();
-        }
-    }
-    else if ((key_num == 5) && !key_long_pre && key_long) // long press: explorer
-    {
-        if (player_screen_mode)
-        {
-            player_screen_to_explorer();
-        }
-    }
-    else if ((key_num_pre == 5) && (key_num >= (num_keys + 1)) && key_long_pre)
-    {
-        key_num_pre = (num_keys + 1);
-        key_long = false;
-    }
-    else if ((key_num_pre == 5) && (key_num >= (num_keys + 1)))
-    {
-        key_num_pre = key_num;
-        if (player_screen_mode)
-        {
-            if (music_playing)
-            {
-                if (pause) // play
-                {
-                    pause = false;
-                    play_start = now_ms() - (pause_time - play_start);
-                    status_bar_left_update(1);
-                    g_player.toast_message(ui::icon_play, "再生", ui::col::accent, now_ms());
-                }
-                else // pause
-                {
-                    pause = true;
-                    pause_time = now_ms();
-                    status_bar_left_update(0);
-                    g_player.toast_message(ui::icon_pause, "一時停止", ui::col::amber, now_ms());
-                }
-            }
-            else // play
-            {
-                music_playing = 1;
-                play_start = now_ms();
-                status_bar_left_update(1);
-                g_player.toast_message(ui::icon_play, "再生", ui::col::accent, now_ms());
-            }
-            playing_time_update();
-        }
-        else // select / in folder
-        {
-            explorer_in();
-        }
-    }
-    else if ((key_num == 6) && key_long) // seek forward
-    {
-        if (player_screen_mode)
-        {
-            seeking = true;
-            if (key_step())
-            {
-                play_start -= seek_step;
-                uint32_t duration4seek = 300; // set 300 for unknown duration music file
-                if (duration != 0)
-                {
-                    duration4seek = duration;
-                }
-                int playing_time_now;
-                if (pause)
-                {
-                    playing_time_now = (int)((pause_time - play_start));
-                }
-                else
-                {
-                    playing_time_now = (int)((now_ms() - play_start));
-                }
-                if (playing_time_now > (int)(duration4seek * 1000))
-                {
-                    play_start += playing_time_now - duration4seek * 1000;
-                }
-                playing_time_update();
-            }
-        }
-    }
-    else if ((key_num_pre == 6) && (key_num >= (num_keys + 1)) && key_long_pre) // seek
-    {
-        key_num_pre = key_num;
-        if (player_screen_mode)
-        {
-            seek = true;
-            while (seek)
-            {
-            }
-        }
-        seeking = false;
-        playing_time_update();
-    }
-    else if ((key_num_pre == 6) && (key_num >= (num_keys + 1)))
-    {
-        key_num_pre = key_num;
-        if (player_screen_mode) // next music file
-        {
-            if (playing_mode == playing_mode_repeat_all)
-            {
-                repeat_next = true;
-                music_playing = 0;
-                music_playing_pre = 1;
+}
 
-                let_music_stop = true;
+// ---- key guide: shown the first time a screen is entered ---------------------
+static bool guide_shown[scr_count] = {false};
+static uint32_t guide_until = 0;
+static Screen guide_screen = scr_home;
 
-                while (let_music_stop)
-                {
-                }
-                pause = false;
+static const char *guide_text(Screen s)
+{
+    switch (s)
+    {
+    case scr_home:
+        return "R↑↓選択 R→開く L↑↓音量";
+    case scr_explorer:
+        return "R→開く L←戻る L→再生画面";
+    case scr_player:
+        return "R↑↓アルバム L→表示";
+    case scr_dac:
+        return "R↑↓選択 R←→変更 L←戻る";
+    default:
+        return "";
+    }
+}
 
-                music_playing = 1;
-                music_playing_pre = 0;
+static void guide_show(Screen s)
+{
+    if (guide_shown[s] || !display_on)
+    {
+        return;
+    }
+    const char *t = guide_text(s);
+    if (t[0] == 0)
+    {
+        return;
+    }
+    guide_shown[s] = true;
+    if (s == scr_player)
+    {
+        g_player.toast_message(ui::icon_right, t, ui::col::text, now_ms());
+        return;
+    }
+    ui::guide_draw(t);
+    guide_screen = s;
+    guide_until = now_ms() + 3000;
+}
 
-                while (music_playing_pre == 0)
-                {
-                }
-
-                while (repeat_next)
-                {
-                }
-
-                player_screen_update = false; // shown right here
-                player_track_selected(false); // already playing: saved on pause / stop
-            }
-            else
-            {
-                stop_music_wait();
-                recursive_mutex_enter_blocking(&track_mutex);
-                if ((music_select + 1) < musics.size())
-                {
-                    music_select++;
-                }
-                else
-                {
-                    music_select = 0;
-                }
-                string file_name = musics[music_select];
-                recursive_mutex_exit(&track_mutex);
-                if (is_audio_file(file_name))
-                {
-                    load_tag_core1();
-                    player_track_selected();
-                }
-            }
-        }
-    }
-    else if ((key_num == 7) && (key_count == 0)) // back
+static void guide_service()
+{
+    if ((guide_until != 0) && ((int32_t)(now_ms() - guide_until) >= 0))
     {
-        if (player_screen_mode)
+        guide_until = 0;
+        if (!quick_open && (screen_base() == guide_screen) && display_on)
         {
-            player_screen_to_explorer();
-        }
-        else
-        {
-            exploer_out();
-        }
-    }
-    else if (key_num == 8)
-    {
-        if (key_step())
-        {
-            if (player_screen_mode) // volume down
-            {
-                if (volume != 0)
-                {
-                    volume--;
-                }
-                player_volume_changed();
-            }
-            else
-            {
-                explorer_down();
-            }
-        }
-    }
-    else if ((key_num == 9) && !key_long_pre && key_long) // go home screen
-    {
-        key_long = false;
-        key_num = 100;
-        key_num_pre = 0;
-        player_mode = player_explorer;
-        explorer_select = 0;
-        key_count = 100;
-        player_screen_mode = false;
-        music_playing = 0;
-        music_playing_pre = 0;
-        delete get_directory_list;
-        get_directory_list = NULL;
-        go_home();
-    }
-    else if ((key_num_pre == 9) && (key_num >= (num_keys + 1))) // show player screen
-    {
-        key_num_pre = key_num;
-        if (!player_screen_mode)
-        {
-            if (music_select < musics.size())
-            {
-                player_screen_mode = true;
-                player_open();
-            }
-        }
-        else
-        {
-            g_player.next_view(now_ms(), time_info());
-        }
-    }
-    else if ((key_num == 10) && (key_count == 0)) // change playing mode
-    {
-        playing_mode++;
-        playing_mode %= playing_mode_num;
-        playing_mode_write = true;
-        status_draw();
-        if (player_screen_mode)
-        {
-            g_player.toast_message(ui::icon_repeat, mode_names[playing_mode], ui::col::text, now_ms());
-        }
-    }
-
-    if (key_num < 11)
-    {
-        key_count++;
-    }
-
-    if (display_on)
-    {
-        if (player_screen_mode)
-        {
-            g_player.tick(now_ms(), time_info());
-            player_art_service();
-            if (g_player.spectrum_on())
-            {
-                spectrum_service();
-            }
-        }
-        else if (get_directory_list)
-        {
-            rotate_file_name_explorer();
+            redraw_screen(guide_screen);
         }
     }
 }
 
-static void system_keys()
-{
-    read_keys();
+// ---- volume (left stick up / down, every screen) -------------------------------
+static bool usb_volume_dirty = false;
+static uint32_t usb_volume_changed_ms = 0;
 
-    if ((key_num == 2) || (key_num == 8))
+static void volume_step(int d)
+{
+    int v = (int)volume + d;
+    if (v < 0 || v > 100)
     {
-        if (key_step())
+        return;
+    }
+    volume = (uint8_t)v;
+    if (usb_dac_mode)
+    {
+        usb_volume_changed_ms = now_ms();
+        usb_volume_dirty = true;
+        if (display_on)
         {
-            system_move(key_num == 2 ? -1 : 1);
+            status_volume_changed();
+            ui::usb_volume(volume);
         }
     }
-    else if (((key_num == 4) || (key_num == 6) || (key_num == 5)) && (key_count == 0))
+    else
     {
-        system_change(key_num == 4 ? -1 : 1);
+        player_volume_changed();
     }
-    else if ((key_num == 3) && ((now_ms() - time_hold) > 1000)) // flash mode
+}
+
+// ---- moving between screens ---------------------------------------------------
+static void leave_explorer()
+{
+    if (!home_screen_mode && (player_mode == player_explorer))
     {
-        ui::message_draw(ui::icon_usb, "書き換えモード", "PCにUF2ファイルをコピー", ui::col::accent);
-        sleep_ms(1000);
-        reset_usb_boot(0, 0);
+        ex_saved_sel = player_select;
+        ex_saved_row = explorer_select;
     }
-    else if (((key_num == 7) || (key_num == 9) || (key_num == 1) || (key_num == 10)) && (key_count == 0))
+}
+
+// home screen; the music keeps playing
+static void go_home()
+{
+    leave_explorer();
+    home_screen_mode = true;
+    player_screen_mode = false;
+    player_select = 0;
+    ui::home_draw(0);
+    guide_show(scr_home);
+}
+
+static string path_norm(const string &p)
+{
+    string out;
+    for (char c : p)
     {
-        if (ui_settings_dirty && sd_status)
+        if (!(c == '/' && !out.empty() && out.back() == '/'))
         {
-            ui_settings_dirty = false;
-            ui_settings_save(ui::current_theme(), spectrum_mask);
+            out.push_back(c);
         }
-        if (hw_settings_dirty && sd_status)
-        {
-            hw_settings_dirty = false;
-            hardware_settings_save();
-        }
+    }
+    if (out.size() > 1 && out.back() == '/')
+    {
+        out.pop_back();
+    }
+    return out.empty() ? "/" : out;
+}
+
+// select entry `sel` of the explorer list, near the middle of the screen
+static void ex_select_centered(int sel)
+{
+    int total = ex_total();
+    if (sel < 0 || sel >= total)
+    {
+        sel = 0;
+    }
+    int row = sel < ui::explorer_rows / 2 ? sel : ui::explorer_rows / 2;
+    int top = sel - row;
+    if (total > ui::explorer_rows && top > total - ui::explorer_rows)
+    {
+        top = total - ui::explorer_rows;
+    }
+    if (total <= ui::explorer_rows)
+    {
+        top = 0;
+    }
+    player_select = sel;
+    explorer_select = sel - top;
+}
+
+// explorer showing the folder of the current track (it can be another one
+// after an album change or repeat all)
+static void show_explorer_at_track()
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    string mp = music_path;
+    int ms = music_select;
+    recursive_mutex_exit(&track_mutex);
+    if (!get_directory_list)
+    {
+        get_directory_list = new getDirectoryList;
+        get_directory_list->path = "/";
+        get_directory_list->update();
+        player_select = 0;
+        explorer_select = 0;
+    }
+    if (!mp.empty() && (path_norm(get_directory_list->path) != path_norm(mp)))
+    {
+        get_directory_list->path = mp;
+        get_directory_list->update();
+        ex_select_centered(ms);
+    }
+    else if (ms < ex_total() && (ms != (int)player_select))
+    {
+        ex_select_centered(ms);
+    }
+    explorer_draw_all();
+}
+
+void player_screen_to_explorer()
+{
+    player_screen_mode = false;
+    show_explorer_at_track();
+    guide_show(scr_explorer);
+}
+
+static bool track_loaded()
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    bool ok = music_select < musics.size();
+    recursive_mutex_exit(&track_mutex);
+    return ok;
+}
+
+// player screen from the home screen or the explorer
+static void open_player()
+{
+    if (!track_loaded())
+    {
+        return;
+    }
+    leave_explorer();
+    home_screen_mode = false;
+    player_mode = player_explorer;
+    player_screen_mode = true;
+    player_open();
+    guide_show(scr_player);
+}
+
+// back from the explorer: up one folder, from the top folder to home
+static void explorer_back()
+{
+    if (!get_directory_list || (path_norm(get_directory_list->path) == "/"))
+    {
         go_home();
     }
-
-    if (key_num < 11)
+    else
     {
-        key_count++;
+        exploer_out();
+    }
+}
+
+// ---- quick menu -----------------------------------------------------------
+enum QuickId
+{
+    qm_mode,
+    qm_bright,
+    qm_filter,
+};
+static vector<ui::ListItem> qm_items;
+static vector<int> qm_ids; // QuickId per row (-1: header)
+static int qm_sel = 1;
+
+static void quick_build()
+{
+    qm_items.clear();
+    qm_ids.clear();
+    ui::ListItem it;
+    it.kind = ui::list_header;
+    it.label = "クイックメニュー";
+    qm_items.push_back(it);
+    qm_ids.push_back(-1);
+    if (!usb_dac_mode)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_value;
+        it.label = "再生モード";
+        it.value = mode_names[playing_mode % playing_mode_num];
+        qm_items.push_back(it);
+        qm_ids.push_back(qm_mode);
+    }
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "明るさ";
+    char b[8];
+    snprintf(b, sizeof(b), "%d / %d", brightness_levels - brightness_select, brightness_levels);
+    it.value = b;
+    qm_items.push_back(it);
+    qm_ids.push_back(qm_bright);
+    if (dac1->get_digital_filter_num() > 0)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_value;
+        it.label = "フィルター";
+        it.value = trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter));
+        qm_items.push_back(it);
+        qm_ids.push_back(qm_filter);
+    }
+    if (qm_sel < 1 || qm_sel >= (int)qm_items.size())
+    {
+        qm_sel = 1;
+    }
+}
+
+static void quick_draw()
+{
+    quick_build();
+    ui::list_draw(qm_items, qm_sel, 0, "R←→変更 R押す/L←閉じる");
+}
+
+static void quick_open_menu()
+{
+    quick_open = true;
+    qm_sel = 1;
+    if (dac1->get_digital_filter_num() > 0 && digital_filter < 0)
+    {
+        digital_filter = 0;
+    }
+    quick_draw();
+}
+
+static void quick_close()
+{
+    quick_open = false;
+    redraw_screen(screen_base());
+}
+
+static void quick_change(int dir)
+{
+    switch (qm_ids[qm_sel])
+    {
+    case qm_mode:
+        playing_mode = (playing_mode + dir + playing_mode_num) % playing_mode_num;
+        playing_mode_write = true;
+        g_status.mode = playing_mode;
+        status_draw();
+        break;
+    case qm_bright:
+        brightness_select -= dir; // right: brighter
+        if (brightness_select < 0)
+        {
+            brightness_select = 0;
+        }
+        if (brightness_select >= brightness_levels)
+        {
+            brightness_select = brightness_levels - 1;
+        }
+        pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
+        break;
+    case qm_filter:
+    {
+        int num = dac1->get_digital_filter_num();
+        digital_filter = (digital_filter + dir + num) % num;
+        dac1->set_digital_filter(digital_filter);
+        settings_save_later_dac();
+        break;
+    }
+    default:
+        return;
+    }
+    quick_draw();
+}
+
+static void quick_keys()
+{
+    if (k_repeat(k_ru) && (qm_sel > 1))
+    {
+        qm_sel--;
+        quick_draw();
+    }
+    else if (k_repeat(k_rd) && (qm_sel + 1 < (int)qm_items.size()))
+    {
+        qm_sel++;
+        quick_draw();
+    }
+    else if (k_press(k_rl))
+    {
+        quick_change(-1);
+    }
+    else if (k_press(k_rr))
+    {
+        quick_change(1);
+    }
+    else if ((k_released(k_rc, time_center_long) == 1) || k_press(k_ll))
+    {
+        quick_close();
+    }
+}
+
+// ---- player -----------------------------------------------------------------
+static void play_pause()
+{
+    if (music_playing)
+    {
+        if (pause) // play
+        {
+            pause = false;
+            play_start = now_ms() - (pause_time - play_start);
+            status_bar_left_update(1);
+            g_player.toast_message(ui::icon_play, "再生", ui::col::accent, now_ms());
+        }
+        else // pause
+        {
+            pause = true;
+            pause_time = now_ms();
+            status_bar_left_update(0);
+            g_player.toast_message(ui::icon_pause, "一時停止", ui::col::amber, now_ms());
+        }
+    }
+    else // play
+    {
+        music_playing = 1;
+        play_start = now_ms();
+        status_bar_left_update(1);
+        g_player.toast_message(ui::icon_play, "再生", ui::col::accent, now_ms());
+    }
+    playing_time_update();
+}
+
+static void seek_hold(int dir)
+{
+    seeking = true;
+    if (!key_step())
+    {
+        return;
+    }
+    if (dir < 0)
+    {
+        play_start += seek_step;
+        if (pause)
+        {
+            if ((int)pause_time < play_start)
+            {
+                play_start = pause_time;
+            }
+        }
+        else if (play_start > (int)now_ms())
+        {
+            play_start = now_ms();
+        }
+    }
+    else
+    {
+        play_start -= seek_step;
+        uint32_t duration4seek = (duration != 0) ? duration : 300; // 300 s for an unknown length
+        int playing_time_now = pause ? (int)(pause_time - play_start) : (int)(now_ms() - play_start);
+        if (playing_time_now > (int)(duration4seek * 1000))
+        {
+            play_start += playing_time_now - duration4seek * 1000;
+        }
+    }
+    playing_time_update();
+}
+
+static void seek_commit()
+{
+    seek = true;
+    while (seek)
+    {
+    }
+    seeking = false;
+    playing_time_update();
+}
+
+// next playable file of the folder in direction `dir`, wrapping
+static int step_track(int cur, int dir)
+{
+    int n = (int)musics.size();
+    if (n == 0)
+    {
+        return -1;
+    }
+    if (cur < 0 || cur >= n)
+    {
+        cur = (dir > 0) ? n - 1 : 0;
+    }
+    for (int k = 1; k <= n; k++)
+    {
+        int i = ((cur + dir * k) % n + n) % n;
+        if (is_audio_file(musics[i]))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void prev_track()
+{
+    stop_music_wait();
+    recursive_mutex_enter_blocking(&track_mutex);
+    int i = step_track(music_select, -1);
+    if (i >= 0)
+    {
+        music_select = i;
+    }
+    recursive_mutex_exit(&track_mutex);
+    if (i >= 0)
+    {
+        load_tag_core1();
+        player_track_selected();
+    }
+}
+
+static void next_track()
+{
+    if (playing_mode == playing_mode_repeat_all)
+    {
+        // core0 walks to the next folder when this one is done
+        repeat_next = true;
+        music_playing = 0;
+        music_playing_pre = 1;
+        let_music_stop = true;
+        while (let_music_stop)
+        {
+        }
+        pause = false;
+        music_playing = 1;
+        music_playing_pre = 0;
+        while (music_playing_pre == 0)
+        {
+        }
+        while (repeat_next)
+        {
+        }
+        player_screen_update = false; // shown right here
+        player_track_selected(false); // already playing: saved on pause / stop
+        return;
+    }
+    stop_music_wait();
+    recursive_mutex_enter_blocking(&track_mutex);
+    int i = (playing_mode == playing_mode_shuffle) ? next_track_index(music_select) : step_track(music_select, 1);
+    if (i >= 0)
+    {
+        music_select = i;
+    }
+    recursive_mutex_exit(&track_mutex);
+    if (i >= 0)
+    {
+        load_tag_core1();
+        player_track_selected();
+    }
+}
+
+// first track of the next / previous folder (core0 walks the card)
+static void album_change(int dir)
+{
+    stop_music_wait();
+    album_step = (int8_t)dir;
+    pause = false;
+    music_playing = 1;
+    music_playing_pre = 0;
+    while (album_step != 0)
+    {
+    }
+    if (!music_playing)
+    {
+        status_bar_left_update(0); // nothing to play
+        return;
+    }
+    player_screen_update = false; // shown right here
+    player_track_selected(false);
+    g_player.toast_message(ui::icon_folder, dir > 0 ? "次のアルバム" : "前のアルバム", ui::col::text, now_ms());
+}
+
+static void player_keys(bool pocket)
+{
+    int r;
+    if ((key_num == k_rl) && key_long)
+    {
+        seek_hold(-1);
+    }
+    else if ((key_num == k_rr) && key_long)
+    {
+        seek_hold(1);
+    }
+    else if ((r = k_released(k_rl)) != 0)
+    {
+        if (r == 2)
+        {
+            seek_commit();
+        }
+        else
+        {
+            prev_track();
+        }
+    }
+    else if ((r = k_released(k_rr)) != 0)
+    {
+        if (r == 2)
+        {
+            seek_commit();
+        }
+        else
+        {
+            next_track();
+        }
+    }
+    else if (k_released(k_rc, time_center_long) == 1)
+    {
+        play_pause();
+    }
+    else if (pocket)
+    {
+        // display off: nothing else
+    }
+    else if (k_hold(k_rc, time_center_long))
+    {
+        quick_open_menu();
+    }
+    else if (k_press(k_ru))
+    {
+        album_change(-1);
+    }
+    else if (k_press(k_rd))
+    {
+        album_change(1);
+    }
+    else if (k_press(k_ll))
+    {
+        player_screen_to_explorer();
+    }
+    else if (k_press(k_lr))
+    {
+        g_player.next_view(now_ms(), time_info());
+    }
+}
+
+// ---- explorer / home --------------------------------------------------------
+static void explorer_keys()
+{
+    if (k_repeat(k_ru))
+    {
+        explorer_up();
+    }
+    else if (k_repeat(k_rd))
+    {
+        explorer_down();
+    }
+    else if (k_press(k_rr) || (k_released(k_rc, time_center_long) == 1))
+    {
+        explorer_in(); // a file opens the player screen
+        if (player_screen_mode)
+        {
+            guide_show(scr_player);
+        }
+    }
+    else if (k_hold(k_rc, time_center_long))
+    {
+        quick_open_menu();
+    }
+    else if (k_press(k_rl) || k_press(k_ll))
+    {
+        explorer_back();
+    }
+    else if (k_press(k_lr))
+    {
+        open_player();
+    }
+}
+
+static void home_keys()
+{
+    if (k_repeat(k_ru))
+    {
+        home_up();
+    }
+    else if (k_repeat(k_rd))
+    {
+        home_down();
+    }
+    else if (k_press(k_rr) || (k_released(k_rc, time_center_long) == 1))
+    {
+        home_select();
+        guide_show(screen_base());
+    }
+    else if (k_hold(k_rc, time_center_long))
+    {
+        quick_open_menu();
+    }
+    else if (k_press(k_lr))
+    {
+        open_player();
+    }
+}
+
+// ---- System -----------------------------------------------------------------
+static void system_save_later()
+{
+    if (ui_settings_dirty)
+    {
+        ui_settings_dirty = false;
+        settings_save_later_ui(ui::current_theme(), spectrum_mask);
+    }
+    if (hw_settings_dirty)
+    {
+        hw_settings_dirty = false;
+        settings_save_later_hw();
+    }
+}
+
+static void system_leave()
+{
+    system_save_later();
+    go_home();
+}
+
+static void system_keys()
+{
+    if (k_repeat(k_ru))
+    {
+        system_move(-1);
+    }
+    else if (k_repeat(k_rd))
+    {
+        system_move(1);
+    }
+    else if (k_press(k_rl))
+    {
+        system_change(-1);
+    }
+    else if (k_press(k_rr) || (k_released(k_rc, time_center_long) == 1))
+    {
+        system_change(1);
+    }
+    else if (k_hold(k_rc, time_center_long))
+    {
+        quick_open_menu();
+    }
+    else if (k_press(k_ll))
+    {
+        system_leave();
     }
 
     if ((now_ms() - system_bat_time) > 2000) // battery
@@ -1996,12 +2453,58 @@ static void system_keys()
     }
 }
 
-static bool usb_volume_dirty = false;
-static uint32_t usb_volume_changed_ms = 0;
-
-static void usb_dac_keys()
+// ---- DAC settings -------------------------------------------------------------
+static void dac_menu_keys()
 {
-    // save the volume 2 s after the last change
+    if ((now_ms() - system_bat_time) > 5000) // update voltage
+    {
+        system_bat_time = now_ms();
+        get_v_bat();
+        status_draw();
+    }
+
+    if (k_repeat(k_ru))
+    {
+        if (dac_menu_sel > 0)
+        {
+            dac_menu_sel--;
+            dac_menu_draw();
+        }
+    }
+    else if (k_repeat(k_rd))
+    {
+        if (dac_menu_sel + 1 < dac_menu_item_num())
+        {
+            dac_menu_sel++;
+            dac_menu_draw();
+        }
+    }
+    else if (((key_num == k_rl) || (key_num == k_rr)) && key_step())
+    {
+        if (dac_menu_item_num() > 0)
+        {
+            // the step grows the longer the key is held
+            uint32_t held = now_ms() - time_hold;
+            int step = (held > 3000) ? 100 : (held > 1500) ? 10 : 1;
+            dac_menu_change((key_num == k_rr) ? 1 : -1, step);
+        }
+    }
+    else if (k_hold(k_rc, time_center_long))
+    {
+        quick_open_menu();
+    }
+    else if (k_press(k_ll))
+    {
+        apply_dac_settings();
+        settings_save_later_dac();
+        go_home();
+    }
+}
+
+// ---- USB-DAC --------------------------------------------------------------
+static void usb_dac_service()
+{
+    // save the volume 2 s after the last change (no music plays here)
     if (usb_volume_dirty && (now_ms() - usb_volume_changed_ms) > 2000)
     {
         usb_volume_dirty = false;
@@ -2019,7 +2522,7 @@ static void usb_dac_keys()
         uac_freq_pre = freq_uac2;
         bool nomem = (bit_uac2 < 0) || (freq_uac2 < 0);
         bool streaming = !nomem && ((bit_uac2 != 0) || (freq_uac2 != 0));
-        if (display_on)
+        if (display_on && !quick_open)
         {
             ui::usb_format(bit_uac2, freq_uac2, nomem);
         }
@@ -2035,109 +2538,127 @@ static void usb_dac_keys()
             status_draw();
         }
     }
+}
 
-    read_keys();
-
-    if ((key_num == 1) && (key_count == 0)) // display on / off
+static void usb_keys()
+{
+    if (k_hold(k_rc, time_center_long))
     {
-        toggle_display();
-        if (display_on)
+        quick_open_menu();
+    }
+}
+
+// ---- all screens ---------------------------------------------------------------
+static void keys_service()
+{
+    read_keys();
+    Screen s = quick_open ? scr_quick : screen_base();
+    int r;
+
+    if (k_repeat(k_lu))
+    {
+        volume_step(1);
+    }
+    else if (k_repeat(k_ld))
+    {
+        volume_step(-1);
+    }
+    else if (k_hold(k_lc, time_center_long))
+    {
+        if (s != scr_usb && display_on)
         {
-            usb_screen();
+            quick_open = false;
+            Screen base = screen_base();
+            if (base == scr_system)
+            {
+                system_save_later();
+            }
+            else if (base == scr_dac)
+            {
+                apply_dac_settings();
+                settings_save_later_dac();
+            }
+            go_home();
         }
     }
-    else if ((key_num == 2) || (key_num == 8)) // volume up / down (long press repeats)
+    else if ((r = k_released(k_lc, time_center_long)) != 0)
     {
-        if (key_step())
+        if (r == 1)
         {
-            if ((key_num == 2) && (volume < 100))
-            {
-                volume++;
-            }
-            else if ((key_num == 8) && (volume > 0))
-            {
-                volume--;
-            }
-            usb_volume_changed_ms = now_ms();
-            usb_volume_dirty = true;
+            toggle_display();
             if (display_on)
             {
-                status_volume_changed();
-                ui::usb_volume(volume);
+                redraw_screen(s);
             }
         }
     }
-    else if ((key_num == 3) && (key_count == 0)) // brightness
+    else if (!display_on)
     {
-        brightness_select = (brightness_select + 1) % brightness_levels;
-        if (display_on)
+        if (s == scr_player)
         {
-            pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
+            player_keys(true); // pocket mode
+        }
+    }
+    else
+    {
+        switch (s)
+        {
+        case scr_quick:
+            quick_keys();
+            break;
+        case scr_home:
+            home_keys();
+            break;
+        case scr_explorer:
+            explorer_keys();
+            break;
+        case scr_player:
+            player_keys(false);
+            break;
+        case scr_system:
+            system_keys();
+            break;
+        case scr_dac:
+            dac_menu_keys();
+            break;
+        case scr_usb:
+            usb_keys();
+            break;
+        default:
+            break;
         }
     }
 
-    if (key_num < 11)
+    if (key_num < k_none)
     {
         key_count++;
     }
 }
 
-static void dac_menu_keys()
+// animations of the screen shown
+static void screen_service()
 {
-    if ((now_ms() - system_bat_time) > 5000) // update voltage
+    if (screen_base() == scr_usb)
     {
-        system_bat_time = now_ms();
-        get_v_bat();
-        status_draw();
+        usb_dac_service();
     }
-
-    read_keys();
-
-    if ((key_num == 2) || (key_num == 8) || (key_num == 4) || (key_num == 6))
+    if (!display_on || quick_open)
     {
-        if (key_step())
+        return;
+    }
+    Screen s = screen_base();
+    if (s == scr_player)
+    {
+        g_player.tick(now_ms(), time_info());
+        player_art_service();
+        if (g_player.spectrum_on())
         {
-            if (key_num == 2)
-            {
-                if (dac_menu_sel > 0)
-                {
-                    dac_menu_sel--;
-                    dac_menu_draw();
-                }
-            }
-            else if (key_num == 8)
-            {
-                if (dac_menu_sel + 1 < dac_menu_item_num())
-                {
-                    dac_menu_sel++;
-                    dac_menu_draw();
-                }
-            }
-            else if (dac_menu_item_num() > 0)
-            {
-                // value step grows the longer the key is held
-                uint32_t held = now_ms() - time_hold;
-                int step = (held > 3000) ? 100 : (held > 1500) ? 10 : 1;
-                dac_menu_change((key_num == 6) ? 1 : -1, step);
-            }
+            spectrum_service();
         }
     }
-    else if (key_num == 11)
+    else if ((s == scr_explorer) && get_directory_list && (guide_until == 0))
     {
-    }
-    else if (key_num == 100)
-    {
-    }
-    else if (key_count == 0)
-    {
-        write_digital_filter(); // filter + parameters
-        apply_dac_settings();
-        go_home();
-    }
-
-    if (key_num < 11)
-    {
-        key_count++;
+        rotate_file_name_explorer();
     }
 }
 
@@ -2212,43 +2733,9 @@ void core1()
 
     while (1)
     {
-        if (home_screen_mode)
-        {
-            uint8_t key = 100;
-            if (key_interrupt)
-            {
-                key = get_key();
-                key_interrupt = false;
-            }
-            if (key == 2)
-            {
-                home_up();
-            }
-            else if (key == 5)
-            {
-                home_select();
-            }
-            else if (key == 8)
-            {
-                home_down();
-            }
-        }
-        else if (player_mode == player_explorer)
-        {
-            explorer_player_keys();
-        }
-        else if (player_mode == player_system) // system
-        {
-            system_keys();
-        }
-        else if (usb_dac_mode)
-        {
-            usb_dac_keys();
-        }
-        else if (player_mode == dac) // dac setting
-        {
-            dac_menu_keys();
-        }
+        keys_service();
+        screen_service();
+        guide_service();
 
         player_state_service(); // settings are written from this core, not the audio core
 

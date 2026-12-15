@@ -194,6 +194,11 @@ void apply_dac_settings();
 void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
 void player_state_service(); // core1: save .ppdap settings when it is safe
+// core1: settings changed in a menu, written by player_state_service() once
+// nothing plays (a card write during playback can starve the output)
+void settings_save_later_ui(int theme, int spectrum_mask);
+void settings_save_later_hw();
+void settings_save_later_dac();
 void player_state_save_now(); // core1: save while no track is playing
 void ui_settings_load(int *theme, int *spectrum_mask); // core1
 void ui_settings_save(int theme, int spectrum_mask);
@@ -208,9 +213,16 @@ enum playing_mode_type
     playing_mode_repeat_1,
     playing_mode_repeat_directory,
     playing_mode_repeat_all,
+    playing_mode_shuffle, // random order in the folder, endless
 };
 
-#define playing_mode_num 4
+#define playing_mode_num 5
+
+// next / previous album (folder) asked by core1: +1 / -1, cleared by core0
+extern volatile int8_t album_step;
+// track that follows `current` in the playing mode (-1 = none); keys and
+// the end of a track give the same answer. Hold track_mutex.
+int next_track_index(int current);
 
 extern volatile bool repeat_next;
 extern string jpeg_file_name;

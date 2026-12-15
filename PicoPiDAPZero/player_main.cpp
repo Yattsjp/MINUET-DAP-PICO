@@ -254,6 +254,12 @@ static void service_playback()
     {
         return;
     }
+    if (album_step != 0)
+    {
+        play_album_step(album_step);
+        album_step = 0;
+        return;
+    }
     if ((playing_mode == playing_mode_repeat_all) && repeat_next)
     {
         play_next_repeat_all();

@@ -255,6 +255,7 @@ namespace ui
         list_value, // 4 / 6 change it
         list_check, // 4 / 5 / 6 toggle it
         list_info,
+        list_action, // press to run it
     };
     struct ListItem
     {
@@ -265,6 +266,9 @@ namespace ui
     };
     constexpr int list_rows = 8;
     void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint);
+
+    // key guide over the bottom of the screen (the screen is redrawn after)
+    void guide_draw(const std::string &text);
 
     void message_draw(Icon ic, const std::string &title, const std::string &sub, uint16_t color);
 }

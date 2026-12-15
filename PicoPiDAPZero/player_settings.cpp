@@ -327,6 +327,26 @@ void player_state_save_now()
     }
 }
 
+static bool ui_pending = false, hw_pending = false, dac_pending = false;
+static int ui_theme_v = 0, ui_spectrum_v = 0;
+
+void settings_save_later_ui(int theme, int spectrum_mask)
+{
+    ui_theme_v = theme;
+    ui_spectrum_v = spectrum_mask;
+    ui_pending = sd_status;
+}
+
+void settings_save_later_hw()
+{
+    hw_pending = sd_status;
+}
+
+void settings_save_later_dac()
+{
+    dac_pending = sd_status;
+}
+
 // core1, every loop: saves when nothing plays (paused / stopped)
 void player_state_service()
 {
@@ -378,5 +398,23 @@ void player_state_service()
     {
         playing_mode_write = false;
         write_number_file(pmp_playing_mode, playing_mode);
+        return;
+    }
+    if (ui_pending)
+    {
+        ui_pending = false;
+        ui_settings_save(ui_theme_v, ui_spectrum_v);
+        return;
+    }
+    if (hw_pending)
+    {
+        hw_pending = false;
+        hardware_settings_save();
+        return;
+    }
+    if (dac_pending)
+    {
+        dac_pending = false;
+        write_digital_filter(); // filter + parameters
     }
 }

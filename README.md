@@ -17,6 +17,24 @@ MINUET DAP PICO は nzc21489 さんの Pico Pi DAP Zero の思想と設計をベ
 
 See [CHANGES_v0.4.md](CHANGES_v0.4.md) for what changed and how to test it.
 
+## Controls
+
+Two 5-way sticks. The left stick moves around and works the same on every
+screen; the right stick operates the screen; a long press is the stronger
+form of the same key.
+
+| | Left stick | Right stick (player) | Right stick (lists) |
+|---|---|---|---|
+| up / down | volume | previous / next album (folder) | cursor |
+| left | back | previous track (hold: seek) | back / change value |
+| right | player screen, next view | next track (hold: seek) | open / change value |
+| press | display off / on | play / pause | open |
+| long press | home (music keeps playing) | quick menu | quick menu |
+
+The quick menu holds the play mode (incl. shuffle), brightness and the DAC
+filter. With the display off only volume, track / seek, play / pause and the
+display key work. See CHANGES_v0.4.md section 31.
+
 ## Building
 
 Requires `arm-none-eabi-gcc`, CMake and git.
