@@ -237,6 +237,10 @@ namespace spectrum
 
     // ---- VU meters ---------------------------------------------------------
     static float vu_now[2] = {0, 0};
+    static float vu_ms[2] = {0, 0};          // smoothed mean square
+    static const float vu_ref_db = 4.0f;     // 0 VU = -4 dBFS (sine), i.e. RMS -7 dBFS
+    static const float vu_power_k = 0.30f;   // power averaging per update (25 / s)
+    static const float vu_needle_k = 0.22f;  // needle movement per update
     static uint8_t vu_lamp[2] = {0, 0};
 
     static float vu_target(uint32_t ms, int gain_db)
@@ -245,9 +249,10 @@ namespace spectrum
         {
             return 0.0f;
         }
-        // dBFS of a sine with this RMS (+3 dB), then VU with 0 VU = -14 dBFS
+        // dBFS of a sine with this RMS (+3 dB), then VU with 0 VU = -4 dBFS:
+        // loud pop recordings swing around -6..0 VU, quieter ones lower
         float db = 10.0f * log10f((float)ms / (32767.0f * 32767.0f)) + 3.01f + (float)gain_db;
-        float vu = db + 14.0f;
+        float vu = db + vu_ref_db;
         // a VU meter scale is linear in voltage: -20 VU at 0, +3 VU at 1
         float a = powf(10.0f, vu / 20.0f);
         float p = (a - 0.1f) / (1.4125f - 0.1f);
@@ -267,9 +272,11 @@ namespace spectrum
         uint32_t ms[2] = {ms_l, ms_r};
         for (int ch = 0; ch < 2; ch++)
         {
-            float t = vu_target(ms[ch], gain_db);
-            // ~300 ms to reach the value at 25 updates / s
-            vu_now[ch] += (t - vu_now[ch]) * 0.32f;
+            // integrate the power first (the analysis window is only ~10 ms),
+            // then move the needle with some inertia
+            vu_ms[ch] += ((float)ms[ch] - vu_ms[ch]) * vu_power_k;
+            float t = vu_target((uint32_t)vu_ms[ch], gain_db);
+            vu_now[ch] += (t - vu_now[ch]) * vu_needle_k;
             // lamp above +2 VU
             if (t > 0.92f)
             {
@@ -286,7 +293,8 @@ namespace spectrum
     {
         for (int ch = 0; ch < 2; ch++)
         {
-            vu_now[ch] -= vu_now[ch] * 0.32f;
+            vu_ms[ch] *= 0.7f;
+            vu_now[ch] -= vu_now[ch] * vu_needle_k;
             if (vu_now[ch] < 0.002f)
             {
                 vu_now[ch] = 0.0f;
