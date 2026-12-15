@@ -162,7 +162,7 @@ uint8_t const* tud_descriptor_device_qualifier_cb(void)
 char const* string_desc_arr [] =
 {
   (const char[]) { 0x09, 0x04 },  // 0: is supported language is English (0x0409)
-  "nzc",                          // 1: Manufacturer
+  "Bunaudio",                     // 1: Manufacturer
   "PicoPiDAP_Zero",               // 2: Product
   "000001",                       // 3: Serials, should use chip ID
   "PicoPiDAP_Zero USB DAC",       // 4: Audio Interface

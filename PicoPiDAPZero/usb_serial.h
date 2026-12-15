@@ -124,6 +124,7 @@ bool stdio_usb_connected(void);
 /*! \brief Enable / disable the background interrupt that runs tud_task()
  */
 void usb_serial_background_task(bool enable);
+void usb_serial_tud_task(void);
 #ifdef __cplusplus
 }
 #endif

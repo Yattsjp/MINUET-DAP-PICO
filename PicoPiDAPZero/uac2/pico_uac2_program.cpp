@@ -60,6 +60,21 @@ static uint32_t nominal_fb = 0;               // 16.16 samples per 1 ms frame
 static int32_t level_filtered = 0;            // buffered frames, 8.8 fixed point
 static uint32_t last_fb_ms = 0;
 static volatile uint32_t dropped_frames = 0;
+// The feedback value may only be sent while the streaming interface (and so
+// its feedback endpoint) is open. tud_audio_fb_set() with no open feedback
+// endpoint queues the value on endpoint 0 and breaks the control transfer
+// in progress (this happened on the host's "set sample rate" request).
+static volatile bool itf_open = false;
+static volatile bool fb_pending = false;
+
+void uac2_streaming_interface(bool open)
+{
+    itf_open = open;
+    if (open)
+    {
+        fb_pending = true;
+    }
+}
 
 extern void change_volume(uint8_t vol);
 
@@ -75,9 +90,12 @@ static void set_clocks(int sample_rate)
     set_si5351(sample_rate);             // Si5340 or Si5351A, chosen automatically
 }
 
+static volatile int stream_bits = 16; // format of the incoming packets
+
 void stop_i2s()
 {
     stream_active = false;
+    clocks_pending = true; // e.g. resume without a new SET_INTERFACE
     if (uac_runnnig)
     {
         audio_out_stop();
@@ -91,6 +109,7 @@ void bit_sample_rate_changed(int bit, int sample_rate)
 {
     bit_uac2 = bit;
     freq_uac2 = sample_rate;
+    stream_bits = bit;
     if (uac_runnnig)
     {
         audio_out_stop();
@@ -101,11 +120,7 @@ void bit_sample_rate_changed(int bit, int sample_rate)
     nominal_fb = (uint32_t)(((uint64_t)sample_rate << 16) / 1000);
     feedback = nominal_fb;
     level_filtered = UAC_TARGET_FRAMES << 8;
-    if (nominal_fb)
-    {
-        tud_audio_fb_set(nominal_fb);
-    }
-    printf("uac2: %d bit / %d Hz\n", bit, sample_rate);
+    fb_pending = true; // sent from audio_task_pico(), outside the control request
 }
 
 // called from tud_audio_rx_done_pre_read_cb with the packet in spk_buf
@@ -120,7 +135,7 @@ void got_audio_buffer(int bytes_received)
     uint32_t frames;
     uint32_t written;
     const void *src = &spk_buf[spk_buf_cnt][0];
-    if (bit_uac2 == 24)
+    if (stream_bits == 24)
     {
         frames = bytes_received / 6;
         written = audio_out_write_s24le((const uint8_t *)src, frames, 2);
@@ -141,11 +156,22 @@ void got_audio_buffer(int bytes_received)
 
 void audio_task_pico(int resolution, int sample_rate)
 {
-    (void)resolution;
+
+    if (fb_pending && itf_open && (nominal_fb != 0))
+    {
+        fb_pending = false;
+        feedback = nominal_fb;
+        tud_audio_fb_set(nominal_fb);
+    }
 
     if (clocks_pending && stream_active && (sample_rate > 0))
     {
         clocks_pending = false;
+        stream_bits = resolution;
+        bit_uac2 = resolution;   // shown on the display
+        freq_uac2 = sample_rate;
+        nominal_fb = (uint32_t)(((uint64_t)sample_rate << 16) / 1000);
+        fb_pending = true;
         audio_out_stop();
         set_clocks(sample_rate);
         sleep_ms(20); // let the clocks settle
@@ -182,7 +208,7 @@ void audio_task_pico(int resolution, int sample_rate)
             corr = -limit;
         }
         uint32_t fb = nominal_fb - corr;
-        if ((int32_t)fb != feedback)
+        if (((int32_t)fb != feedback) && itf_open)
         {
             feedback = fb;
             tud_audio_fb_set(fb);

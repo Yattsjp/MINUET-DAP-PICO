@@ -55,5 +55,6 @@ void stop_i2s();
 void bit_sample_rate_changed(int bit, int sample_rate);
 void got_audio_buffer(int bytes_received);
 void audio_task_pico(int resolution, int sample_rate);
+void uac2_streaming_interface(bool open); // speaker streaming interface opened / closed
 
 #endif // PICO_UAC2_PROGRAM_H

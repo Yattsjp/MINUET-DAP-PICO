@@ -132,6 +132,14 @@ void usb_serial_background_task(bool enable) {
     irq_set_enabled(PICO_STDIO_USB_LOW_PRIORITY_IRQ, enable);
 }
 
+// tud_task() for an application loop: takes the stdio lock so that a printf
+// from a TinyUSB callback is dropped instead of calling tud_task() again.
+void usb_serial_tud_task(void) {
+    mutex_enter_blocking(&stdio_usb_mutex);
+    tud_task();
+    mutex_exit(&stdio_usb_mutex);
+}
+
 bool stdio_usb_connected(void) {
     return tud_cdc_connected();
 }

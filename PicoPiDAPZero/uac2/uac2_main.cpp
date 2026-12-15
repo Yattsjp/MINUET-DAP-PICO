@@ -123,7 +123,8 @@ int uac2_main(void)
 
   while (1)
   {
-    tud_task(); // TinyUSB device task
+    usb_serial_tud_task(); // TinyUSB device task (holds the stdio lock: a
+                           // printf from a callback cannot re-enter tud_task)
     audio_task();
     // led_blinking_task();
   }
@@ -150,6 +151,7 @@ void tud_mount_cb(void)
 void tud_umount_cb(void)
 {
   blink_interval_ms = BLINK_NOT_MOUNTED;
+  uac2_streaming_interface(false);
   stop_i2s();
 }
 
@@ -160,6 +162,7 @@ void tud_suspend_cb(bool remote_wakeup_en)
 {
   (void)remote_wakeup_en;
   blink_interval_ms = BLINK_SUSPENDED;
+  uac2_streaming_interface(false);
   stop_i2s();
 }
 
@@ -360,6 +363,7 @@ bool tud_audio_set_itf_close_EP_cb(uint8_t rhport, tusb_control_request_t const 
   if (ITF_NUM_AUDIO_STREAMING_SPK == itf && alt == 0)
     blink_interval_ms = BLINK_MOUNTED;
 
+  uac2_streaming_interface(false);
   stop_i2s();
 
   return true;
@@ -381,6 +385,7 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_reques
   {
     current_resolution = resolutions_per_format[alt - 1];
     bit_sample_rate_changed(current_resolution, current_sample_rate);
+    uac2_streaming_interface(true);
   }
 
   return true;
