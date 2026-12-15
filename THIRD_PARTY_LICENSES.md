@@ -12,14 +12,13 @@ distributed, this file and the licenses/ folder should go with it.
 
 | Component | Used for | License | Text |
 |---|---|---|---|
-| Raspberry Pi Pico SDK / pico-extras (incl. pico_sdio) | MCU runtime, SD card (SDIO) | BSD-3-Clause | licenses/pico-sdk_BSD-3-Clause.txt, licenses/pico-extras_BSD-3-Clause.txt |
+| Raspberry Pi Pico SDK; pico_sdio (from pico-extras) | MCU runtime, SD card (SDIO) | BSD-3-Clause | licenses/pico-sdk_BSD-3-Clause.txt, licenses/pico-extras_BSD-3-Clause.txt |
 | TinyUSB | USB-DAC, USB serial | MIT | licenses/tinyusb_MIT.txt |
 | FatFs R0.14a (ChaN) | file system | FatFs license (BSD-1 style) | licenses/fatfs_ChaN.txt |
 | TFT_eSPI (Bodmer) | display driver | FreeBSD / MIT (see text) | licenses/TFT_eSPI.txt |
 | Arduino core files in SPI_pico (Print, Stream, String, SPI) | used by TFT_eSPI | **LGPL-2.1** | licenses/ArduinoCore_LGPL-2.1.txt |
 | TJpg_Decoder (Bodmer) + TJpgDec (ChaN) | album art | FreeBSD / ChaN license | licenses/TJpg_Decoder.txt |
-| utfcpp | UTF-8 | Boost Software License 1.0 | licenses/utfcpp_BSL-1.0.txt |
-| pico_tag, sd_pico, pico_i2s (nzc21489) | tag reading, SD driver | MIT | licenses/pico_tag_MIT.txt, licenses/sd_pico_MIT.txt |
+| pico_tag, sd_pico (nzc21489) | tag reading, SD driver | MIT | licenses/pico_tag_MIT.txt, licenses/sd_pico_MIT.txt |
 | libFLAC 1.3.2 (Xiph.Org) | FLAC | BSD-3-Clause | licenses/libFLAC_BSD-3-Clause.txt |
 | libogg, libopus, opusfile (Xiph.Org) | Opus | BSD-3-Clause | licenses/libogg_*.txt, licenses/libopus_*.txt, licenses/opusfile_*.txt |
 | Helix AAC decoder (RealNetworks) | AAC (.aac / .m4a) | **RealNetworks Public Source License 1.0** | licenses/Helix_RPSL-1.0.txt |

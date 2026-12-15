@@ -43,7 +43,6 @@ Requires `arm-none-eabi-gcc`, CMake and git.
 ```sh
 ./scripts/setup_deps.sh --sdk      # libraries at tested commits + patches, pico-sdk 1.3.1
 export PICO_SDK_PATH=<printed path>/pico-sdk
-export PICO_EXTRAS_PATH=<printed path>/pico-extras
 mkdir build
 cd build
 cmake ..          # option: -DSYS_CLOCK_KHZ=200000 (SD fast reads / 250 MHz: System screen)
@@ -61,14 +60,12 @@ Without `setup_deps.sh` the libraries are:
 ```sh
 git clone https://github.com/nzc21489/pico_tag.git
 git clone https://github.com/nzc21489/TFT_eSPI.git
-git clone https://github.com/nzc21489/pico_i2s.git
 git clone https://github.com/nzc21489/TJpg_Decoder.git
 git clone https://github.com/nzc21489/fatfs.git
 git clone https://github.com/nzc21489/ESP8266Audio.git
 git clone https://github.com/nzc21489/sd_pico.git
 git clone https://github.com/nzc21489/pico_sdio.git
 git clone https://github.com/nzc21489/SPI_pico.git
-git clone https://github.com/nemtrif/utfcpp.git
 ```
 
 and the files in `patches/` must be applied to pico_tag, sd_pico, pico_sdio,

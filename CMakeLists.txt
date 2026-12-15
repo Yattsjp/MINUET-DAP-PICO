@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.12)
 
 include(pico_sdk_import.cmake)
-include(pico_extras_import.cmake)
 
 project(PicoPiDAP)
 
@@ -24,9 +23,6 @@ set(INCLUDE_DIR
   ${PROJECT_SOURCE_DIR}/codecs/helix-mp3/pub
   ${PROJECT_SOURCE_DIR}/fatfs
   ${PROJECT_SOURCE_DIR}/sd_pico
-  ${PROJECT_SOURCE_DIR}/utfcpp/source
-  ${PROJECT_SOURCE_DIR}/utfcpp/source/utf8
-  ${PROJECT_SOURCE_DIR}/pico_i2s
   ${PROJECT_SOURCE_DIR}/pico_sdio
   ${PROJECT_SOURCE_DIR}/pico_sdio/include
   ${PROJECT_SOURCE_DIR}/TFT_eSPI
@@ -56,7 +52,6 @@ include_directories("${INCLUDE_DIR}")
 
 add_subdirectory(PicoPiDAPZero)
 add_subdirectory(codecs)
-add_subdirectory(pico_i2s)
 add_subdirectory(fatfs)
 add_subdirectory(sd_pico)
 add_subdirectory(pico_sdio)

@@ -1039,3 +1039,8 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
 - Helix MP3 の C++ ラッパーヘッダー（mpadecobjfixpt.h、未使用）。
 - ビルドオプション SD_MULTI_BLOCK_READ（System 画面の「SD高速読込」に
   置き換え済み）。
+- 使っていない外部ライブラリを依存から外しました：pico_i2s（I2S 出力は
+  audio/audio_out.cpp の自前のもの）、utfcpp（文字コードは自前で処理）、
+  pico-extras（何も使っていなかった）。setup_deps.sh・README・
+  THIRD_PARTY_LICENSES.md も合わせて更新。きれいな clone から
+  ビルドして、整理前とまったく同じバイナリになることを確認しました。

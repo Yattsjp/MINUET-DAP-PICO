@@ -36,8 +36,6 @@
 #include <array>
 #include <vector>
 
-#include "utf8.h"
-
 #include "SPI.h"
 #include "TFT_eSPI.h"
 
