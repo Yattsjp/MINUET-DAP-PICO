@@ -397,6 +397,8 @@ void player_state_service()
     static uint8_t last_volume = 255;
     static uint32_t volume_changed_ms = 0;
     static bool file2_pending = false;
+    static uint32_t idle_since = 0;
+    static bool was_idle = false;
     static string save_path;
     static int save_select = 0;
     uint32_t now = to_ms_since_boot(get_absolute_time());
@@ -405,26 +407,33 @@ void player_state_service()
         last_volume = volume;
         volume_changed_ms = now;
     }
+    if (music_playing && !pause)
+    {
+        was_idle = false;
+    }
     bool volume_ready = volume_write && ((now - volume_changed_ms) > 3000);
     if (!(volume_ready || state_save_pending || file2_pending || playing_mode_write))
     {
         return;
     }
-    // The card is shared with the decoder: while music plays, write only
-    // with the output buffer (nearly) full, one file per call so that the
-    // decoder can refill in between. Above 96 kHz the buffer lasts less
-    // than 45 ms, which a card write can exceed: wait for a pause / stop.
-    bool playing = music_playing && !pause && audio_out_running();
-    if (playing)
+    // The card is shared with the decoder, and a card write can keep the
+    // card busy for tens to hundreds of milliseconds, longer than the
+    // output buffer lasts (85 ms at 96 kHz). So nothing is written while
+    // music plays: the settings are saved when playback is paused or stops
+    // (or in the explorer / home / USB-DAC screens with nothing playing).
+    if (music_playing && !pause)
     {
-        if (sampling_rate_pre > 96000)
-        {
-            return;
-        }
-        if (audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 7) / 8)
-        {
-            return;
-        }
+        return;
+    }
+    // just paused: give the end of the buffer a moment
+    if (!was_idle)
+    {
+        was_idle = true;
+        idle_since = now;
+    }
+    if ((now - idle_since) < 300)
+    {
+        return;
     }
 
     if (state_save_pending)
