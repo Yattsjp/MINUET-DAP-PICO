@@ -146,3 +146,36 @@ void bmp_shinonome16::bmp_shinonome16_get(string chara)
     character = get_char(num);
     width_is_16 = get_width(num);
 }
+// Plain accessors for the UI text renderer (ui/ui_gfx.cpp)
+int shinonome16_lookup(uint32_t code)
+{
+    int left = 0;
+    int right = sizeof(__font_index__) / sizeof(unsigned short) - 1;
+    while (left <= right)
+    {
+        int mid = (left + right) / 2;
+        if (__font_index__[mid] == code)
+        {
+            return mid;
+        }
+        else if (__font_index__[mid] < code)
+        {
+            left = mid + 1;
+        }
+        else
+        {
+            right = mid - 1;
+        }
+    }
+    return -1;
+}
+
+const unsigned char *shinonome16_bitmap(int index)
+{
+    return &__font_bitmap__[32 * index];
+}
+
+bool shinonome16_wide(int index)
+{
+    return __font_widths__[index] != 8;
+}

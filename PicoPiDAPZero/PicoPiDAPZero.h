@@ -53,10 +53,6 @@
 #include <ios>
 #include <iomanip>
 
-#include "NotoSans15.h"
-#include "icons.h"
-#define num_font NotoSans15
-#define icon_font icons15
 
 #include "pico_tag.h"
 
@@ -264,7 +260,7 @@ extern void change_volume(uint8_t vol);
 extern void cs4398_setup();
 extern void init_key();
 extern void core1();
-extern void draw_album_art();
+extern int draw_album_art(); // core1: 0 no picture, 1 drawn, 2 interrupted
 
 extern void wav_start(uint8_t bit_num);
 extern void wav_open(string wav_file_path);

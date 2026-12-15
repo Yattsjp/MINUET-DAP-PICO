@@ -1,0 +1,197 @@
+/*
+ * Screens of the player, drawn with ui_gfx. Portable (no Pico SDK), so the
+ * same code renders previews on a PC.
+ */
+#pragma once
+
+#include "ui_gfx.h"
+#include <string>
+#include <vector>
+
+namespace ui
+{
+    // ---- layout -----------------------------------------------------------
+    constexpr int status_h = 22;
+    constexpr int time_row_y = 218; // elapsed / progress / total, both views
+    constexpr int time_row_h = 22;
+
+    struct Rect
+    {
+        int x, y, w, h;
+    };
+    constexpr Rect art_small = {6, 26, 112, 112};  // detail view
+    constexpr Rect art_large = {35, 24, 170, 170}; // artwork view
+
+    // ---- status bar -----------------------------------------------------
+    enum PlayState
+    {
+        st_stop,
+        st_play,
+        st_pause,
+    };
+
+    struct Status
+    {
+        PlayState play = st_stop;
+        int mode = 0; // 0 normal, 1 repeat one, 2 repeat folder, 3 repeat all
+        bool sd_error = false;
+        bool usb = false;
+        int volume = 0;
+        int vbat_mv = 0;
+        bool vol_highlight = false;
+    };
+    void draw_status(const Status &s);
+
+    // ---- horizontal scrolling of a text that does not fit -----------------
+    struct Marquee
+    {
+        int text_w = 0, box_w = 0;
+        uint32_t t0 = 0;
+        int hold_start = 1200, hold_end = 1800, speed = 40; // ms, ms, px/s
+        void start(int text_width, int box_width, uint32_t now);
+        bool fits() const { return text_w <= box_w; }
+        int offset(uint32_t now) const;   // current scroll position
+        bool finished(uint32_t now) const; // scrolled to the end and held
+        uint32_t duration() const;
+    };
+
+    // ---- player screen ----------------------------------------------------
+    struct TrackInfo
+    {
+        std::string title, album, artist;
+        std::string codec; // "FLAC", "WAV", ...
+        int bits = 0;
+        int rate = 0;
+        int index = 0, count = 0; // 1 based
+    };
+
+    struct TimeInfo
+    {
+        int elapsed_s = 0;
+        int duration_s = 0;
+        bool paused = false;
+        bool seeking = false;
+    };
+
+    std::string rate_string(int rate);
+    std::string time_string(int s);
+
+    class Player
+    {
+    public:
+        // new track or screen entered: detail view, artwork requested
+        void show(const TrackInfo &t, uint32_t now, const TimeInfo &tm);
+        // redraw everything in the current view (e.g. after the display
+        // was switched on again)
+        void redraw(uint32_t now, const TimeInfo &tm);
+        void toggle_view(uint32_t now, const TimeInfo &tm);
+        // animations, view change, time row; call often (light = only the
+        // parts that do not touch the artwork area, used while it is drawn)
+        void tick(uint32_t now, const TimeInfo &tm, bool light = false);
+        void force_time() { time_dirty = true; }
+
+        // interactive feedback, shown in place of a text row for a moment
+        void toast_volume(int volume, uint32_t now);
+        void toast_message(Icon ic, const std::string &text, uint16_t color, uint32_t now);
+        void toast_level(Icon ic, int level, int levels, uint32_t now);
+
+        // artwork: the caller draws it into art_rect() when art_wanted
+        bool art_wanted = false;
+        Rect art_rect() const { return large ? art_large : art_small; }
+        void art_done(bool drawn); // false: no picture, draw the placeholder
+        bool is_large() const { return large; }
+
+    private:
+        TrackInfo info;
+        Text t_title, t_album, t_artist, t_format;
+        bool large = false;
+        uint32_t view_t = 0;
+        bool auto_switch_done = false;
+
+        // info row (artwork view)
+        int item = 0;
+        int item_next = 0;
+        int istate = 0; // 0 hold / scroll, 1 transition
+        uint32_t istate_t = 0;
+        Marquee mq;
+        int last_offset = -1;
+
+        // toast
+        bool toast_on = false;
+        uint32_t toast_end = 0;
+        int toast_kind = 0;
+        Icon toast_icon = icon_note;
+        std::string toast_text;
+        uint16_t toast_color = 0;
+        int toast_level_v = 0, toast_levels = 0;
+
+        // time row
+        bool time_dirty = true;
+        int last_elapsed = -1;
+        bool last_blink = false;
+        bool last_paused = false;
+        bool last_seeking = false;
+
+        int item_count() const;
+        const Text &item_text(int i) const;
+        Icon item_icon(int i) const;
+        uint16_t item_color(int i) const;
+        void draw_body();
+        void draw_badges();
+        void draw_detail_rows();
+        void draw_detail_row(int row);
+        void draw_info_row(uint32_t now, int y_shift_old, int y_shift_new);
+        void draw_info_item(Canvas &c, int i, int y, int offset);
+        void draw_time(const TimeInfo &tm, uint32_t now);
+        void draw_toast();
+        void restore_toast_row(uint32_t now);
+        int toast_row_y() const;
+        void enter_item(int i, uint32_t now);
+        void set_view(bool large_view, uint32_t now, const TimeInfo &tm);
+    };
+
+    void draw_art_placeholder(const Rect &r);
+
+    // ---- explorer -----------------------------------------------------------
+    enum EntryKind
+    {
+        entry_dir,
+        entry_audio,
+        entry_image,
+        entry_other,
+    };
+    constexpr int explorer_rows = 8;
+    constexpr int explorer_row_h = 24;
+    constexpr int explorer_y = 46;
+    EntryKind entry_kind(const std::string &name, bool is_dir);
+    void explorer_header(const std::string &path, int sel, int total);
+    // row 0..explorer_rows-1; scroll_px shifts a long name to the left
+    void explorer_row(int row, const std::string &name, EntryKind kind, bool selected, int scroll_px, int top, int total);
+    void explorer_clear_rows(int from_row);
+    void explorer_empty();
+    int explorer_text_width(const std::string &name);
+    constexpr int explorer_text_box = 196;
+
+    // ---- home -----------------------------------------------------------
+    void home_draw(int sel);
+    void home_card(int i, bool selected);
+
+    // ---- information screens -----------------------------------------------
+    void clear_body();
+    struct KeyValue
+    {
+        std::string key, value;
+    };
+    void system_draw(const std::string &model, const std::string &version, const std::vector<KeyValue> &rows,
+                     const std::string &battery);
+    void system_battery(const std::string &battery);
+    void usb_draw(const std::string &dac_name, const std::string &mode, int bits, int rate, int volume, bool no_memory);
+    void usb_format(int bits, int rate, bool no_memory);
+    void usb_volume(int volume);
+    struct MenuItem
+    {
+        std::string name, value;
+    };
+    void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel);
+    void message_draw(Icon ic, const std::string &title, const std::string &sub, uint16_t color);
+}

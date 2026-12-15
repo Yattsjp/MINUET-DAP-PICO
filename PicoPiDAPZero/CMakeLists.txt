@@ -18,6 +18,8 @@ add_executable(PicoPiDAPZero
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp
+        ui/ui_gfx.cpp
+        ui/ui_screens.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -42,6 +44,8 @@ add_executable(PicoPiDAPZero_ModelB
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp
+        ui/ui_gfx.cpp
+        ui/ui_screens.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -66,6 +70,8 @@ add_executable(PicoPiDAPZero_EXT_CLK
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp
+        ui/ui_gfx.cpp
+        ui/ui_screens.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -90,6 +96,8 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp
+        ui/ui_gfx.cpp
+        ui/ui_screens.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
@@ -114,6 +122,8 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
         getDirectoryList.cpp
         split.cpp
         bmp_shinonome16.cpp
+        ui/ui_gfx.cpp
+        ui/ui_screens.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
