@@ -183,7 +183,7 @@ void write_digital_filter();
 void apply_dac_settings();
 void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
-void player_state_service(); // core1: save .ppdap settings when it is safe
+void player_state_service(); // core1: save the settings (.minuet_dap_pico/) when it is safe
 // core1: settings changed in a menu, written by player_state_service() once
 // nothing plays (a card write during playback can starve the output)
 // display settings of core1, kept on the card

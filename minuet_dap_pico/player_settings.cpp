@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 bunashimezy (@bushes0)
 /*
- * Settings on the SD card, folder .ppdap/:
+ * Settings on the SD card, folder .minuet_dap_pico/:
  *   file.txt / file2.txt   folder and index of the last track
  *   volume.txt, playing_mode.txt, usb_volume.txt, theme.txt, spectrum.txt
  *   hw_board.txt, hw_clock.txt, hw_fpga.txt (read before the DAC starts)

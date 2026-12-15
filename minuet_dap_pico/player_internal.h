@@ -4,7 +4,7 @@
  * Shared declarations of the core0 modules:
  *   player_main.cpp      start-up, hardware bring-up, main loop
  *   player_engine.cpp    playback: start / stop / seek / next track
- *   player_settings.cpp  settings on the SD card (.ppdap/)
+ *   player_settings.cpp  settings on the SD card (.minuet_dap_pico/)
  *   clock_gen.cpp        master clock (Si5340 / Si5351A)
  */
 #pragma once

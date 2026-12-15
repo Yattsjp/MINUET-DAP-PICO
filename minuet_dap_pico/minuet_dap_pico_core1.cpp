@@ -124,7 +124,7 @@ uint32_t system_bat_time = 0;
 
 string pmp_file = "file.txt";
 string pmp_file2 = "file2.txt";
-string pmp_path = ".ppdap";
+string pmp_path = ".minuet_dap_pico"; // settings folder on the SD card
 string pmp_vol = "volume.txt";
 string pmp_playing_mode = "playing_mode.txt";
 
