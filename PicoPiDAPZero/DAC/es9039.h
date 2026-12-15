@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
  * ESS ES9039Q2M (2 ch) / ES9039SPRO (8 ch) driver for Pico Pi DAP Zero
  *

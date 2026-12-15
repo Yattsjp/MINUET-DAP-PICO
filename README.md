@@ -36,3 +36,10 @@ git clone https://github.com/nemtrif/utfcpp.git
 
 and the files in `patches/` must be applied to pico_tag, sd_pico, pico_sdio,
 fatfs and ESP8266Audio.
+
+## License
+
+MIT — Copyright (c) 2022 nzc21489, Copyright (c) 2026 ブナシメジ (@bushes0).
+See [LICENSE](LICENSE). The firmware also contains third-party components under
+their own licenses (BSD, MIT, Apache-2.0, LGPL-2.1, RealNetworks RPSL); see
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). No GPL code is used.

@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 ブナシメジ (@bushes0)
 ;
 ; I2S data output for an externally clocked bus (BCK / LRCK driven by Si5351
 ; or by the DAC).  Each FIFO word is one 32-bit, MSB-first slot; the left

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 #include "spectrum.h"
 
 #include <cmath>

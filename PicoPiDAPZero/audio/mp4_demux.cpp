@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 #include "mp4_demux.h"
 
 #include <cstring>

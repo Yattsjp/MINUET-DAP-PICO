@@ -21,14 +21,11 @@
 #include "pico/multicore.h"
 #include "hardware/pwm.h"
 
-#include "AudioFileSourceSD.h"
-#include "AudioGeneratorFLACPico.h"
-#include "AudioGeneratorMP3.h"
-#include "AudioGeneratorAAC.h"
-#include "AudioGeneratorOpus.h"
-#include "AudioGeneratorM4A.h"
+#include "audio_decoder.h"
+#include "flac_decoder.h"
+#include "stream_decoders.h"
+#include "m4a_decoder.h"
 #include "m4a_tag.h"
-#include "AudioOutputPico.h"
 #include "audio_out.h"
 
 #include "hardware/pll.h"
@@ -43,13 +40,11 @@
 
 volatile file_type audio_type_pre = file_start;
 
-AudioFileSourceSD *source = NULL;
-AudioGenerator *decoder = NULL;
+SdSource *source = NULL;
+AudioDecoder *decoder = NULL;
 
 void set_si5351(uint32_t sample_rate);
 
-static AudioOutputPico out_pico;
-AudioOutputPico *out = &out_pico;
 
 // start playing once half of the ring is filled
 #define AUDIO_PREFILL_FRAMES (AUDIO_OUT_RING_FRAMES / 2)
@@ -78,7 +73,10 @@ static void audio_bus_restart(uint32_t sample_rate)
 // drop queued audio (user skipped / stopped / seeked)
 static void audio_discard()
 {
-    out_pico.discard();
+    if (decoder)
+    {
+        decoder->discard();
+    }
     audio_out_clear();
 }
 
@@ -609,19 +607,19 @@ void music_decoder_start()
         switch (audio_type)
         {
         case flac_file:
-            decoder = new AudioGeneratorFLACPico();
+            decoder = new FlacDecoder();
             break;
         case opus_file:
-            decoder = new AudioGeneratorOpus();
+            decoder = new OpusDecoder();
             break;
         case mp3_file:
-            decoder = new AudioGeneratorMP3();
+            decoder = new Mp3Decoder();
             break;
         case aac_file:
-            decoder = new AudioGeneratorAAC();
+            decoder = new AacDecoder();
             break;
         case m4a_file:
-            decoder = new AudioGeneratorM4A();
+            decoder = new M4aDecoder();
             break;
         default:
             break;
@@ -663,19 +661,17 @@ void music_decoder_start()
         {
             audio_start_seek = pico_tag1->audio_start - pico_tag1->audio_start % pico_tag1->frame_size;
         }
-        out_pico.SetRate(pico_tag1->sampling_rate);
-        out_pico.SetBitsPerSample(pico_tag1->bits_per_sample);
 
         if (decoder && source->open(music_file_path.c_str()))
         {
             if (audio_type == flac_file)
             {
-                static_cast<AudioGeneratorFLACPico *>(decoder)->setAudioStart(pico_tag1->audio_start);
+                static_cast<FlacDecoder *>(decoder)->set_audio_start(pico_tag1->audio_start);
             }
-            decoder->begin(source, out);
+            decoder->begin(source);
             if (audio_start_seek > 0)
             {
-                source->seek(audio_start_seek, SEEK_SET);
+                decoder->seek_bytes(audio_start_seek); // after the ID3 tag (MP3)
             }
         }
         else
@@ -715,13 +711,10 @@ void seek_audio()
         playing_time_now = (int)((to_ms_since_boot(get_absolute_time()) - play_start));
     }
 
-    if (audio_type_pre == m4a_file)
+    if ((audio_type_pre != wav_file) && decoder && decoder->supports_time_seek())
     {
-        // MP4: the sample table gives the position of a time
-        if (decoder)
-        {
-            static_cast<AudioGeneratorM4A *>(decoder)->seek_ms(playing_time_now > 0 ? (uint32_t)playing_time_now : 0);
-        }
+        // MP4 / Ogg: the decoder finds the position of a time
+        decoder->seek_ms(playing_time_now > 0 ? (uint32_t)playing_time_now : 0);
         return;
     }
 
@@ -731,9 +724,9 @@ void seek_audio()
         {
             wav_seek(audio_start_seek);
         }
-        else
+        else if (decoder)
         {
-            source->seek(audio_start_seek, SEEK_SET);
+            decoder->seek_bytes(audio_start_seek);
         }
     }
     else
@@ -752,9 +745,9 @@ void seek_audio()
         {
             wav_seek(seek_point);
         }
-        else
+        else if (decoder)
         {
-            source->seek(seek_point, SEEK_SET);
+            decoder->seek_bytes(seek_point);
         }
     }
 }
@@ -1383,7 +1376,7 @@ int main()
     }
     
     // audio decoder source
-    source = new AudioFileSourceSD();
+    source = new SdSource();
 
     char buff[256];
     strcpy(buff, "/");

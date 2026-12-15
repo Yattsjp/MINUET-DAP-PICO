@@ -1,0 +1,4 @@
+/*
+font in this file is from shinonome font (http://openlab.ring.gr.jp/efont/shinonome/)
+and licensed under public domain.
+*/

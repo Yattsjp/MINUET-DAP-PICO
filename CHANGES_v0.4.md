@@ -507,3 +507,36 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   動かし、ALAC 16bit/44.1k、24bit/96k、24bit/192k の出力が ffmpeg と
   ビット単位で一致することを確認。修正前のコードでは ARM 上で
   フレーム長が 1048576 と読まれることも再現しました。
+
+## 26. GPL部品の置き換えとライセンス（MIT）
+
+- ESP8266Audio のGPL部分（AudioGenerator / AudioFileSource / AudioOutput と
+  各 Generator）と libmad（GPL）を使わないようにしました。
+  - 再生の仕組みを自前で用意（PicoPiDAPZero/audio/audio_decoder.h:
+    SdSource と AudioDecoder）。各デコーダーは出力リングに直接書き込みます。
+  - FLAC: libFLAC（BSD）を使う FlacDecoder を新規に書き直し。
+  - MP3: libmad → Helix MP3（固定小数点、RPSL）。codecs/helix-mp3/ に同梱。
+    RP2040 用に汎用Cの計算部分を追加。
+  - AAC（.aac）: Helix AAC を使う AacDecoder を新規作成。
+  - Opus: opusfile + libopus（BSD）を使う OpusDecoder を新規作成。シークは
+    時間指定（op_pcm_seek）になりました。
+  - .m4a: M4aDecoder（ALAC / AAC）を新しい仕組みに移行。
+  - 使っていなかったフォント（NotoSans15.h）とアイコン（icons.h）を削除。
+- ライセンス
+  - LICENSE: MIT（Copyright (c) 2022 nzc21489 / (c) 2026 ブナシメジ (@bushes0)）。
+  - THIRD_PARTY_LICENSES.md と licenses/: 同梱部品のライセンス一覧と全文。
+  - 新しく書いたファイルに SPDX（MIT）表記、改変した Apache 2.0 / RPSL の
+    ファイルに改変の記載。
+  - System画面の情報に License / Authors を追加。
+- 検証（PC + ARMエミュレーター qemu）: ffmpeg のデコード結果と比較。
+  FLAC 24bit/96k（画像付き）・ALAC はビット単位で一致。MP3 約81dB、
+  AAC（.aac、PNSなし）約81dB、Opus 約69dB（いずれも計算方式の差の範囲）。
+  ARM版は FLAC/MP3/AAC/ALAC が PC版と完全一致。MP3/AAC/FLAC のバイト位置
+  シーク、Opus の時間シークも確認。
+- 重要: 元のプロジェクトで PicoPiDAPZero.cpp（core0 の再生処理）だけが
+  GPLv3 で公開されていました（他のファイルは MIT）。このファイルが残る限り
+  ファームウェア全体は GPLv3 です。nzc さんに MIT への変更を許可してもらうか、
+  書き直すかが必要です（LICENSE に記載）。
+- 残っている注意点: SPI_pico（TFT_eSPI が使う Arduino のファイル）は
+  LGPL-2.1。Helix（AAC/MP3）は RPSL。Si5340 の設定値は blue-7 さんへの
+  確認待ち。詳細は THIRD_PARTY_LICENSES.md。

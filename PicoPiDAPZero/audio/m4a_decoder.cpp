@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 #pragma GCC optimize("O2")
 
-#include "AudioGeneratorM4A.h"
+#include "m4a_decoder.h"
 
 #include <cstdio>
 
@@ -34,13 +36,13 @@ static size_t heap_free()
 #endif
 static const size_t heap_reserve = 12 * 1024; // left for the rest of the player
 
-bool AudioGeneratorM4A::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)
+bool M4aDecoder::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)
 {
-    if (!f || off + len > f->getSize())
+    if (!f || off + len > f->size())
     {
         return false;
     }
-    if (f->getPos() != (uint32_t)off && !f->seek((int32_t)off, SEEK_SET))
+    if (f->tell() != (uint32_t)off && !f->seek((uint32_t)off))
     {
         return false;
     }
@@ -58,24 +60,22 @@ bool AudioGeneratorM4A::SourceReader::read_at(uint64_t off, void *buf, uint32_t 
     return true;
 }
 
-uint64_t AudioGeneratorM4A::SourceReader::size()
+uint64_t M4aDecoder::SourceReader::size()
 {
-    return f ? f->getSize() : 0;
+    return f ? f->size() : 0;
 }
 
-AudioGeneratorM4A::AudioGeneratorM4A()
+M4aDecoder::M4aDecoder()
 {
     running = false;
-    file = nullptr;
-    output = nullptr;
 }
 
-AudioGeneratorM4A::~AudioGeneratorM4A()
+M4aDecoder::~M4aDecoder()
 {
     release();
 }
 
-void AudioGeneratorM4A::release()
+void M4aDecoder::release()
 {
     if (alac)
     {
@@ -96,16 +96,15 @@ void AudioGeneratorM4A::release()
     lr_n = lr_pos = 0;
 }
 
-bool AudioGeneratorM4A::begin(AudioFileSource *source, AudioOutput *out)
+bool M4aDecoder::begin(SdSource *source)
 {
     release();
     running = false;
-    if (!source || !out || !source->isOpen())
+    if (!source || !source->isOpen())
     {
         return false;
     }
-    file = source;
-    output = out;
+    src = source;
     rd.f = source;
     if (!mp4_parse(rd, trk))
     {
@@ -189,14 +188,12 @@ bool AudioGeneratorM4A::begin(AudioFileSource *source, AudioOutput *out)
     }
     smp.begin(&rd, &trk);
     skip = trk.skip_frames;
-    output->SetRate(trk.sample_rate);
-    output->SetBitsPerSample(trk.bits);
     running = true;
     return true;
 }
 
 // decode the next sample (frame) into the decoder's buffer
-bool AudioGeneratorM4A::decode_next()
+bool M4aDecoder::decode_next()
 {
     uint64_t off;
     uint32_t size;
@@ -253,7 +250,7 @@ bool AudioGeneratorM4A::decode_next()
     return false;
 }
 
-bool AudioGeneratorM4A::loop()
+bool M4aDecoder::loop()
 {
     while (running)
     {
@@ -296,22 +293,22 @@ bool AudioGeneratorM4A::loop()
             break;
         }
     }
-    file->loop();
     return running;
 }
 
-bool AudioGeneratorM4A::stop()
+void M4aDecoder::stop()
 {
     running = false;
     release();
-    if (output)
-    {
-        output->stop();
-    }
-    return true;
 }
 
-bool AudioGeneratorM4A::seek_ms(uint32_t ms)
+void M4aDecoder::discard()
+{
+    frame_n = frame_pos = 0;
+    lr_n = lr_pos = 0;
+}
+
+bool M4aDecoder::seek_ms(uint32_t ms)
 {
     if (!running || trk.sample_delta == 0 || trk.sample_rate == 0)
     {

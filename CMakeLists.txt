@@ -21,6 +21,7 @@ set(INCLUDE_DIR
   ${PROJECT_SOURCE_DIR}/pico_tag
   ${PROJECT_SOURCE_DIR}/TJpg_Decoder/src
   ${PROJECT_SOURCE_DIR}/ESP8266Audio/src
+  ${PROJECT_SOURCE_DIR}/codecs/helix-mp3/pub
   ${PROJECT_SOURCE_DIR}/fatfs
   ${PROJECT_SOURCE_DIR}/sd_pico
   ${PROJECT_SOURCE_DIR}/utfcpp/source
@@ -57,7 +58,7 @@ endif()
 include_directories("${INCLUDE_DIR}")
 
 add_subdirectory(PicoPiDAPZero)
-add_subdirectory(ESP8266Audio)
+add_subdirectory(codecs)
 add_subdirectory(pico_i2s)
 add_subdirectory(fatfs)
 add_subdirectory(sd_pico)

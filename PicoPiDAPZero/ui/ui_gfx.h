@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
  * Small immediate-mode drawing library for the 240x240 TFT.
  *

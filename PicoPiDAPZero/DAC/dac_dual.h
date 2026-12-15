@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
  * dac_dual : two identical DACs used as dual mono
  * (first chip = left channel, second chip = right channel).

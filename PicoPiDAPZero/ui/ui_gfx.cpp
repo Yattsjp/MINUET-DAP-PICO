@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 #include "ui_gfx.h"
 
 // font accessors (bmp_shinonome16.cpp)

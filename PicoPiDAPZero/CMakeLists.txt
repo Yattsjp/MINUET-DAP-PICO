@@ -31,7 +31,7 @@ target_compile_definitions(PicoPiDAPZero PRIVATE
 
 )
 
-target_link_libraries(PicoPiDAPZero pico_stdlib hardware_i2c hardware_adc ESP8266AudioPico pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(PicoPiDAPZero pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
 pico_enable_stdio_usb(PicoPiDAPZero 1)
 
@@ -59,7 +59,7 @@ target_compile_definitions(PicoPiDAPZero_ModelB PRIVATE
         ModelB=1
 )
 
-target_link_libraries(PicoPiDAPZero_ModelB pico_stdlib hardware_i2c hardware_adc ESP8266AudioPico pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2_ModelB dac audio_out hardware_vreg)
+target_link_libraries(PicoPiDAPZero_ModelB pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2_ModelB dac audio_out hardware_vreg)
 
 pico_enable_stdio_usb(PicoPiDAPZero_ModelB 1)
 
@@ -87,7 +87,7 @@ target_compile_definitions(PicoPiDAPZero_EXT_CLK PRIVATE
         EXT_CLK=1
 )
 
-target_link_libraries(PicoPiDAPZero_EXT_CLK pico_stdlib hardware_i2c hardware_adc ESP8266AudioPico pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(PicoPiDAPZero_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
 pico_enable_stdio_usb(PicoPiDAPZero_EXT_CLK 1)
 
@@ -115,7 +115,7 @@ target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma PRIVATE
     DAC_FPGA_DeltaSigma=1
 )
 
-target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma pico_stdlib hardware_i2c hardware_adc ESP8266AudioPico pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
 pico_enable_stdio_usb(PicoPiDAPZero_FPGA_DeltaSigma 1)
 
@@ -144,7 +144,7 @@ target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK PRIVATE
     EXT_CLK=1
 )
 
-target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK pico_stdlib hardware_i2c hardware_adc ESP8266AudioPico pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
 pico_enable_stdio_usb(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK 1)
 

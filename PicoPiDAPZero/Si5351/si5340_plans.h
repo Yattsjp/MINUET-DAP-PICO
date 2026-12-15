@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
  * Si5340 base configuration (48 MHz crystal, Si5340 Rev D).
  *

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
  * Si5340 master clock driver. See si5340.h.
  * Register addresses / sequences: Si5341/40 Rev D Family Reference Manual.

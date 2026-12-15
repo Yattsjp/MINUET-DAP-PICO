@@ -1246,6 +1246,8 @@ static void system_build()
     }
     get_v_bat();
     info("Battery", v_bat_string);
+    info("License", "MIT");
+    info("Authors", "nzc21489 / ブナシメジ");
 }
 
 static void system_draw_list()

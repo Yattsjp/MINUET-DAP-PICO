@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
 /*
- * AudioGeneratorM4A: .m4a / .m4b (MP4) playback
+ * M4aDecoder: .m4a / .m4b (MP4) playback
  *   - AAC-LC (Helix decoder, raw blocks from the MP4 sample table)
  *   - Apple Lossless (Apple's ALAC decoder, 16 / 20 / 24 / 32 bit, up to
  *     192 kHz), written to the output in 32-bit (bit perfect)
@@ -8,24 +10,25 @@
  */
 #pragma once
 
-#include "AudioGenerator.h"
+#include "audio_decoder.h"
 #include "audio_out.h"
 #include "mp4_demux.h"
 
 class ALACDecoder;
 
-class AudioGeneratorM4A : public AudioGenerator
+class M4aDecoder : public AudioDecoder
 {
 public:
-    AudioGeneratorM4A();
-    virtual ~AudioGeneratorM4A() override;
-    virtual bool begin(AudioFileSource *source, AudioOutput *output) override;
-    virtual bool loop() override;
-    virtual bool stop() override;
-    virtual bool isRunning() override { return running; }
+    M4aDecoder();
+    virtual ~M4aDecoder() override;
+    bool begin(SdSource *source) override;
+    bool loop() override;
+    void stop() override;
+    bool supports_time_seek() const override { return true; }
 
     // jump to a time (ms from the start of the track)
-    bool seek_ms(uint32_t ms);
+    bool seek_ms(uint32_t ms) override;
+    void discard() override;
 
     const Mp4Track &track() const { return trk; }
 
@@ -33,7 +36,7 @@ private:
     class SourceReader : public Mp4Reader
     {
     public:
-        AudioFileSource *f = nullptr;
+        SdSource *f = nullptr;
         bool read_at(uint64_t off, void *buf, uint32_t len) override;
         uint64_t size() override;
     };
