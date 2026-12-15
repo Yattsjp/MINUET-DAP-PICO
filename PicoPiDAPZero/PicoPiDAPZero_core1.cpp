@@ -77,8 +77,8 @@ enum player_mode_type
 volatile uint16_t player_select = 0;
 volatile uint16_t explorer_select = 0;
 
-#define time_long 500
-#define time_long_interval 100
+#define time_long 400          // long press after 400 ms (was 500)
+#define time_long_interval 70 // repeat every 70 ms (was 100)
 volatile uint32_t time_hold = 0;
 volatile uint32_t time_hold_multi = 0;
 
@@ -315,6 +315,7 @@ void get_v_bat_2()
 // block (the old code issued one SPI transaction per pixel, with a double
 // division for each of them).
 static uint16_t jpeg_block_buf[32 * 32];
+static volatile bool album_art_incomplete = false; // drawing was interrupted by a key
 
 bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 {
@@ -375,6 +376,18 @@ bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
     }
 
     tft.setSwapBytes(swap);
+
+    // stop drawing as soon as a navigation key is pressed: prev / select /
+    // next / back / player (keys 4 5 6 7 9), so the UI reacts immediately
+    static const uint8_t nav_keys[5] = {4, 5, 6, 7, 9};
+    for (int k = 0; k < 5; k++)
+    {
+        if (!gpio_get(buttons_pin[nav_keys[k] - 1]))
+        {
+            album_art_incomplete = true;
+            return 0;
+        }
+    }
 
     if (play_time_update)
     {
@@ -1043,6 +1056,14 @@ static void dac_menu_change(int dir, int step)
     dac_menu_draw();
 }
 
+// read the tag of the selected track directly on core1
+static void load_tag_core1()
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    load_current_tag();
+    recursive_mutex_exit(&track_mutex);
+}
+
 void home_select()
 {
     player_mode = player_select;
@@ -1058,10 +1079,7 @@ void home_select()
 
         get_directory_list->path = "/";
 
-        get_dir_name_list = true;
-        while (get_dir_name_list)
-        {
-        }
+        get_directory_list->get_dir_name_list(); // read on core1 (FatFs is reentrant)
 
         tft.fillRect(0, status_bar_height, tft.width(), tft.height() - status_bar_height, TFT_BLACK);
 
@@ -1407,10 +1425,7 @@ void explorer_in()
     if (get_directory_list->is_dir[player_select]) // selected is directory
     {
         get_directory_list->path = get_directory_list->path + "/" + get_directory_list->name_list[player_select];
-        file_update = true;
-        while (file_update)
-        {
-        }
+        get_directory_list->update(); // read on core1 (FatFs is reentrant)
         player_select = 0;
         explorer_select = 0;
 
@@ -1473,10 +1488,7 @@ void explorer_in()
         if (is_audio_file(file_name)) // if selected is music file
         {
             tft.fillRect(0, status_bar_height, tft.width(), tft.height() - status_bar_height, TFT_BLACK);
-            pico_tag_wait = true;
-            while (pico_tag_wait)
-            {
-            }
+            load_tag_core1();
             jpeg_file_size_pre = 0;
             draw_album_art(); // runs on core1 now (was handed to core0)
             music_playing = 1;
@@ -1510,10 +1522,7 @@ void exploer_out()
             }
         }
         get_directory_list->path = path_string;
-        file_update = true;
-        while (file_update)
-        {
-        }
+        get_directory_list->update(); // read on core1 (FatFs is reentrant)
         player_select = 0;
         explorer_select = 0;
 
@@ -1841,10 +1850,7 @@ void core1()
         sleep_ms(10); // wait a bit to avoid uncontrollable when usb is connected
         tft.fillRect(0, status_bar_height, tft.width(), tft.height() - status_bar_height, TFT_BLACK);
         home_screen_mode = false;
-        pico_tag_wait = true;
-        while (pico_tag_wait)
-        {
-        }
+        load_tag_core1();
         if (get_directory_list->jpeg_file != "")
         {
             jpeg_file_name = music_path + "/" + get_directory_list->jpeg_file;
@@ -2106,10 +2112,7 @@ void core1()
                     string file_name = musics[music_select];
                     if (is_audio_file(file_name))
                     {
-                        pico_tag_wait = true;
-                        while (pico_tag_wait)
-                        {
-                        }
+                        load_tag_core1();
                         music_playing = 1;
                         music_playing_pre = 0;
                         player_screen_mode = true;
@@ -2288,10 +2291,7 @@ void core1()
                         string file_name = musics[music_select];
                         if (is_audio_file(file_name))
                         {
-                            pico_tag_wait = true;
-                            while (pico_tag_wait)
-                            {
-                            }
+                            load_tag_core1();
                             music_playing = 1;
                             music_playing_pre = 0;
                             player_screen_mode = true;
@@ -2736,6 +2736,24 @@ void core1()
             status_bar_left_update(req);
         }
 
+        // finish a picture that was interrupted by a key once the keys are released
+        if (player_screen_mode && album_art_incomplete && !player_screen_update && !key_interrupt)
+        {
+            bool any_key = false;
+            for (int k = 0; k < num_keys; k++)
+            {
+                if (!gpio_get(buttons_pin[k]))
+                {
+                    any_key = true;
+                }
+            }
+            if (!any_key)
+            {
+                draw_album_art();
+                playerScreen();
+            }
+        }
+
         if (player_screen_mode && player_screen_update)
         {
             player_screen_update = false;
@@ -2747,6 +2765,7 @@ void core1()
 
 void draw_album_art()
 {
+    album_art_incomplete = false;
     // take a consistent snapshot of the track state; core0 may switch
     // tracks while we are decoding the picture
     recursive_mutex_enter_blocking(&track_mutex);
@@ -2833,5 +2852,6 @@ void draw_album_art()
         TJpgDec = NULL;
     }
 
-    jpeg_file_size_pre = jpeg_file_size;
+    // an interrupted picture is drawn again later (see the core1 loop)
+    jpeg_file_size_pre = album_art_incomplete ? 0 : jpeg_file_size;
 }

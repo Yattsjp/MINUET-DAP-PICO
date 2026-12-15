@@ -191,6 +191,7 @@ extern int dac_param_values[DAC_PARAM_MAX];
 void read_digital_filter();
 void write_digital_filter();
 void apply_dac_settings();
+void load_current_tag(); // caller holds track_mutex
 
 extern int playing_mode;
 
