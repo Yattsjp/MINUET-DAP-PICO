@@ -26,7 +26,3 @@ This license covers the code of this repository written by the copyright
 holders above. The firmware also contains third-party components under their
 own licenses; see THIRD_PARTY_LICENSES.md and the licenses/ folder.
 
-EXCEPTION (open point): PicoPiDAPZero/PicoPiDAPZero.cpp was published by
-nzc21489 under the GNU GPL version 3 (all other files of the original project
-are MIT). Until this file is relicensed by its author or replaced, it remains
-under the GPL v3, and so does firmware built from it.

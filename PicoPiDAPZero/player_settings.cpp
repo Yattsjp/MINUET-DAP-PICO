@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
+/*
+ * Settings on the SD card, folder .ppdap/:
+ *   file.txt / file2.txt   folder and index of the last track
+ *   volume.txt, playing_mode.txt, usb_volume.txt, theme.txt, spectrum.txt
+ *   digital_filter_<dac>.txt, dac_params_<dac>.txt
+ *
+ * A card write can keep the card busy for longer than the output buffer
+ * lasts, so nothing is written while music plays (player_state_service),
+ * except between two tracks changed with a key (player_state_save_now).
+ */
+#include "player_internal.h"
+
+#include <cstdlib>
+#include <cstring>
+
+int parse_int(const char *text, int def, int lo, int hi)
+{
+    char *end = nullptr;
+    long v = strtol(text, &end, 10);
+    if (end == text || v < lo || v > hi)
+    {
+        return def;
+    }
+    return (int)v;
+}
+
+static string settings_file(const string &name)
+{
+    return pmp_path + "/" + name;
+}
+
+// first line of a settings file ("" if there is none)
+static string read_text_file(const string &name)
+{
+    FIL f;
+    char line[300] = {0};
+    if (f_open(&f, settings_file(name).c_str(), FA_READ | FA_OPEN_EXISTING) != FR_OK)
+    {
+        return "";
+    }
+    f_gets(line, sizeof(line), &f);
+    f_close(&f);
+    string s = line; // a NUL ends the text (see write_text_file)
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+    {
+        s.pop_back();
+    }
+    return s;
+}
+
+static int read_number_file(const string &name, int def, int lo, int hi)
+{
+    string s = read_text_file(name);
+    return s.empty() ? def : parse_int(s.c_str(), def, lo, hi);
+}
+
+// Text: one whole 512 byte sector written over the existing file, the rest
+// filled with NUL. Recreating the file every time would free and allocate a
+// cluster: several FAT / directory writes instead of one data sector.
+static void write_text_file(const string &name, const string &text)
+{
+    static char sector[512];
+    FIL f;
+    UINT bw = 0;
+    memset(sector, 0, sizeof(sector));
+    memcpy(sector, text.data(), text.size() < sizeof(sector) - 1 ? text.size() : sizeof(sector) - 1);
+    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
+    {
+        f_write(&f, sector, sizeof(sector), &bw);
+        if (f_size(&f) > sizeof(sector))
+        {
+            f_truncate(&f);
+        }
+        f_close(&f);
+    }
+}
+
+// Numbers: a fixed 8 byte record over the existing file
+static void write_number_file(const string &name, int value)
+{
+    FIL f;
+    UINT bw = 0;
+    char text[16];
+    snprintf(text, sizeof(text), "%-7d\n", value);
+    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
+    {
+        f_write(&f, text, 8, &bw);
+        if (f_size(&f) > 8)
+        {
+            f_truncate(&f);
+        }
+        f_close(&f);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// start-up
+// ---------------------------------------------------------------------------
+
+// the track that played last: resumed (paused) at start-up
+static void restore_last_track(const string &path, int index)
+{
+    getDirectoryList *list = new getDirectoryList;
+    list->path = path;
+    list->update();
+    bool ok = index >= 0 && index < (int)list->name_list.size() && !list->is_dir[index];
+    if (!ok)
+    {
+        delete list; // the file is gone: start at the home screen
+        return;
+    }
+    get_directory_list = list;
+    music_path = path;
+    musics = list->name_list;
+    music_select = (uint16_t)index;
+    file_exist = true;
+}
+
+bool settings_load_at_boot()
+{
+    DIR d;
+    if (f_opendir(&d, pmp_path.c_str()) != FR_OK)
+    {
+        // first start with this card: defaults, create the folder
+        return f_mkdir(pmp_path.c_str()) == FR_OK;
+    }
+    f_closedir(&d);
+
+    string last_path = read_text_file(pmp_file);
+    int last_index = read_number_file(pmp_file2, -1, 0, 65535);
+    if (!last_path.empty() && last_index >= 0)
+    {
+        restore_last_track(last_path, last_index);
+    }
+    volume = (uint8_t)read_number_file(pmp_vol, volume, 0, 100);
+    read_digital_filter();
+    playing_mode = read_number_file(pmp_playing_mode, playing_mode, 0, playing_mode_num - 1);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// DAC settings: digital filter and extra parameters (THD compensation ...)
+// ---------------------------------------------------------------------------
+int dac_param_values[DAC_PARAM_MAX] = {0};
+
+static string dac_params_name()
+{
+    string name = dac1->get_digital_filter_text_name(); // digital_filter_<dac>.txt
+    const string prefix = "digital_filter_";
+    if (name.compare(0, prefix.size(), prefix) == 0)
+    {
+        name = name.substr(prefix.size());
+    }
+    return "dac_params_" + name;
+}
+
+void read_digital_filter()
+{
+    int filters = dac1->get_digital_filter_num();
+    if (filters > 0)
+    {
+        digital_filter = read_number_file(dac1->get_digital_filter_text_name(), -1, 0, filters - 1);
+    }
+
+    int n = dac1->get_param_num();
+    for (int i = 0; i < DAC_PARAM_MAX; i++)
+    {
+        dac_param_values[i] = (i < n) ? dac1->get_param_default(i) : 0;
+    }
+    FIL f;
+    if (n > 0 && f_open(&f, settings_file(dac_params_name()).c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        char line[32];
+        for (int i = 0; i < n && i < DAC_PARAM_MAX && f_gets(line, sizeof(line), &f); i++)
+        {
+            dac_param_values[i] = parse_int(line, dac1->get_param_default(i), dac1->get_param_min(i), dac1->get_param_max(i));
+        }
+        f_close(&f);
+    }
+}
+
+void write_digital_filter()
+{
+    if (dac1->get_digital_filter_num() > 0)
+    {
+        write_number_file(dac1->get_digital_filter_text_name(), digital_filter);
+    }
+    int n = dac1->get_param_num();
+    FIL f;
+    if (n > 0 && f_open(&f, settings_file(dac_params_name()).c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+    {
+        string text;
+        for (int i = 0; i < n && i < DAC_PARAM_MAX; i++)
+        {
+            text += to_string(dac_param_values[i]) + "\n";
+        }
+        UINT bw = 0;
+        f_write(&f, text.data(), text.size(), &bw);
+        f_close(&f);
+    }
+}
+
+void apply_dac_settings()
+{
+    if (digital_filter >= 0)
+    {
+        dac1->set_digital_filter(digital_filter);
+    }
+    for (int i = 0; i < dac1->get_param_num() && i < DAC_PARAM_MAX; i++)
+    {
+        dac1->set_param(i, dac_param_values[i]);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// USB-DAC volume, colour theme, spectrum styles (core1)
+// ---------------------------------------------------------------------------
+static const int usb_default_volume = 50;
+static const char *usb_volume_name = "usb_volume.txt";
+
+int usb_volume_load()
+{
+    // a player volume change that is not saved yet is saved first
+    if (volume_write)
+    {
+        volume_write = false;
+        write_number_file(pmp_vol, volume);
+    }
+    return read_number_file(usb_volume_name, usb_default_volume, 0, 100);
+}
+
+void usb_volume_save(int v)
+{
+    f_mkdir(pmp_path.c_str());
+    write_number_file(usb_volume_name, v);
+}
+
+void ui_settings_load(int *theme, int *spectrum_mask)
+{
+    *theme = read_number_file("theme.txt", *theme, 0, 99);
+    *spectrum_mask = read_number_file("spectrum.txt", *spectrum_mask, 0, 0xFFFF);
+}
+
+void ui_settings_save(int theme, int spectrum_mask)
+{
+    f_mkdir(pmp_path.c_str());
+    write_number_file("theme.txt", theme);
+    write_number_file("spectrum.txt", spectrum_mask);
+}
+
+// ---------------------------------------------------------------------------
+// player state (last track, volume, playing mode)
+// ---------------------------------------------------------------------------
+static volatile bool position_pending = false;
+static string saved_path;
+static int saved_index = -1;
+
+void settings_track_changed()
+{
+    if (file_exist)
+    {
+        file_exist = false; // the resumed track: already on the card
+    }
+    else
+    {
+        position_pending = true;
+    }
+}
+
+static void save_position(const string &path, int index)
+{
+    if (path == saved_path && index == saved_index)
+    {
+        return;
+    }
+    write_text_file(pmp_file, path);
+    write_number_file(pmp_file2, index);
+    saved_path = path;
+    saved_index = index;
+}
+
+// core1, between two tracks changed with a key: nothing reads the card then
+void player_state_save_now()
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    string path = music_path;
+    int index = music_select;
+    recursive_mutex_exit(&track_mutex);
+    save_position(path, index);
+    position_pending = false;
+    if (volume_write)
+    {
+        volume_write = false;
+        write_number_file(pmp_vol, volume);
+    }
+    if (playing_mode_write)
+    {
+        playing_mode_write = false;
+        write_number_file(pmp_playing_mode, playing_mode);
+    }
+}
+
+// core1, every loop: saves when nothing plays (paused / stopped)
+void player_state_service()
+{
+    static uint8_t last_volume = 255;
+    static uint32_t volume_changed = 0;
+    static bool idle = false;
+    static uint32_t idle_since = 0;
+    uint32_t now = to_ms_since_boot(get_absolute_time());
+
+    if (volume != last_volume)
+    {
+        last_volume = volume;
+        volume_changed = now;
+    }
+    bool playing = music_playing && !pause;
+    if (playing)
+    {
+        idle = false;
+        return;
+    }
+    if (!idle)
+    {
+        idle = true; // let the end of the buffer play out first
+        idle_since = now;
+    }
+    if ((now - idle_since) < 300)
+    {
+        return;
+    }
+
+    // one file per call
+    if (position_pending)
+    {
+        position_pending = false;
+        recursive_mutex_enter_blocking(&track_mutex);
+        string path = music_path;
+        int index = music_select;
+        recursive_mutex_exit(&track_mutex);
+        save_position(path, index);
+        return;
+    }
+    if (volume_write && (now - volume_changed) > 3000)
+    {
+        volume_write = false;
+        write_number_file(pmp_vol, volume);
+        return;
+    }
+    if (playing_mode_write)
+    {
+        playing_mode_write = false;
+        write_number_file(pmp_playing_mode, playing_mode);
+    }
+}

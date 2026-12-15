@@ -1,0 +1,641 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
+/*
+ * Playback engine (core0): starts tracks, chooses the next one, seeks.
+ *
+ * The shared track state (musics, music_path, music_select, pico_tag1,
+ * jpeg_file_name) is changed only under track_mutex: core1 reads it while
+ * it draws the screen.
+ */
+#pragma GCC optimize("O2")
+
+#include "player_internal.h"
+
+#include "audio_out.h"
+#include "flac_decoder.h"
+#include "m4a_decoder.h"
+#include "m4a_tag.h"
+#include "stream_decoders.h"
+#include "i2c_devices.h"
+
+volatile file_type audio_type_pre = file_start; // format of the current decoder
+uint8_t bit_pre = 0;
+uint32_t sampling_rate_pre = 0;                 // rate the bus runs at
+
+SdSource *source = NULL;
+AudioDecoder *decoder = NULL;
+volatile bool wav_playing = true;
+volatile uint8_t volume_pre = 0;
+
+// output starts once half of the ring is filled
+static const uint32_t prefill_frames = AUDIO_OUT_RING_FRAMES / 2;
+
+// ---------------------------------------------------------------------------
+// volume and clocks
+// ---------------------------------------------------------------------------
+
+// The DAC's own volume is used when it has one (the data stays bit perfect),
+// otherwise the samples are scaled in audio_out.
+void change_volume(uint8_t vol)
+{
+    bool in_dac = false;
+#ifndef SOFT_VOL
+    in_dac = dac1->set_volume(vol);
+#ifdef ModelB
+    in_dac = in_dac && !softvol; // Model B "SoftVol" setting (SW1 at start-up)
+#endif
+#endif
+    if (in_dac)
+    {
+        audio_out_set_gain(1.0f);
+    }
+    else
+    {
+        audio_out_set_volume_step(vol);
+    }
+}
+
+// new sample rate: let the queued audio finish, then change the clocks
+static void restart_bus(uint32_t rate)
+{
+    if (audio_out_running())
+    {
+        audio_out_flush();
+        absolute_time_t until = make_timeout_time_ms(400);
+        while ((audio_out_buffered_frames() > 0) && !time_reached(until))
+        {
+            tight_loop_contents();
+        }
+    }
+    audio_out_stop();
+    dac1->set_bit_freq(32, rate); // the bus always carries 32-bit slots
+    set_si5351(rate);
+    sleep_ms(50);
+    dac1->after_clock_change();
+    audio_out_start(prefill_frames);
+}
+
+// drop everything that is queued (skip, stop, seek)
+static void drop_queued_audio()
+{
+    if (decoder)
+    {
+        decoder->discard();
+    }
+    audio_out_clear();
+}
+
+// ---------------------------------------------------------------------------
+// formats
+// ---------------------------------------------------------------------------
+
+static bool has_ext(const string &name, const char *ext)
+{
+    size_t n = strlen(ext);
+    if (name.size() < n)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        char c = name[name.size() - n + i];
+        if (c >= 'A' && c <= 'Z')
+        {
+            c = (char)(c - 'A' + 'a');
+        }
+        if (c != ext[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static file_type format_of(const string &name)
+{
+    if (has_ext(name, ".flac"))
+    {
+        return flac_file;
+    }
+    if (has_ext(name, ".wav"))
+    {
+        return wav_file;
+    }
+    if (has_ext(name, ".mp3"))
+    {
+        return mp3_file;
+    }
+    if (has_ext(name, ".aac"))
+    {
+        return aac_file;
+    }
+    if (has_ext(name, ".opus"))
+    {
+        return opus_file;
+    }
+    if (is_m4a_name(name))
+    {
+        return m4a_file;
+    }
+    return file_start;
+}
+
+bool is_audio_name(const string &name)
+{
+    return format_of(name) != file_start;
+}
+
+static AudioDecoder *new_decoder(file_type type)
+{
+    switch (type)
+    {
+    case flac_file:
+        return new FlacDecoder();
+    case mp3_file:
+        return new Mp3Decoder();
+    case aac_file:
+        return new AacDecoder();
+    case opus_file:
+        return new OpusDecoder();
+    case m4a_file:
+        return new M4aDecoder();
+    default:
+        return NULL; // WAV has its own player (PicoPiDAPZero_wav.cpp)
+    }
+}
+
+void release_decoder()
+{
+    if (decoder)
+    {
+        delete decoder;
+        decoder = NULL;
+    }
+    if (audio_type_pre == wav_file)
+    {
+        wav_end();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// start / stop / seek
+// ---------------------------------------------------------------------------
+
+void start_current_track()
+{
+    music_playing = false;
+    settings_track_changed();
+
+    const string name = musics[music_select];
+    const file_type type = format_of(name);
+    if (type == file_start)
+    {
+        printf("not an audio file: %s\n", name.c_str());
+        return;
+    }
+    if (type != audio_type_pre)
+    {
+        release_decoder();
+        decoder = new_decoder(type);
+    }
+
+    // Same rate: the bus keeps running and the new track follows the queued
+    // end of the previous one without a gap. The bit depth needs nothing.
+    const uint32_t rate = pico_tag1->sampling_rate;
+    bool restarted = false;
+    if ((rate != sampling_rate_pre) || !audio_out_running())
+    {
+        restart_bus(rate);
+        restarted = true;
+    }
+    bit_pre = pico_tag1->bits_per_sample;
+    sampling_rate_pre = rate;
+    audio_type_pre = type;
+
+    const string path = music_path + "/" + name;
+    if (type == wav_file)
+    {
+        audio_start_seek = pico_tag1->audio_start;
+        wav_start(pico_tag1->bits_per_sample);
+        wav_set_channels(pico_tag1->channel);
+        wav_open(path);
+        wav_seek(audio_start_seek);
+        wav_set_end_byte(pico_tag1->audio_end);
+        wav_playing = true;
+    }
+    else
+    {
+        // MP3: start after the ID3 tag
+        audio_start_seek = (type == mp3_file) ? pico_tag1->audio_start : 0;
+        if (decoder && source->open(path.c_str()))
+        {
+            if (type == flac_file)
+            {
+                static_cast<FlacDecoder *>(decoder)->set_audio_start(pico_tag1->audio_start);
+            }
+            decoder->begin(source);
+            if (audio_start_seek > 0)
+            {
+                decoder->seek_bytes(audio_start_seek);
+            }
+        }
+        else
+        {
+            printf("cannot open %s\n", path.c_str());
+        }
+    }
+
+    play_start = to_ms_since_boot(get_absolute_time());
+    music_playing = true;
+
+    if (restarted)
+    {
+        // start muted after a clock change (no click); the main loop sets
+        // the volume again right away
+        change_volume(0);
+        volume_pre = 0;
+    }
+}
+
+void stop_playback()
+{
+    if (audio_type_pre == wav_file)
+    {
+        wav_stop();
+    }
+    else if (decoder)
+    {
+        decoder->stop();
+    }
+    drop_queued_audio();
+    pause = false;
+    music_playing = false;
+    wav_playing = false;
+}
+
+// byte position for a time, between the first and last audio byte
+static uint32_t byte_position(uint32_t ms, bool align_to_frame)
+{
+    uint32_t first = pico_tag1->audio_start;
+    uint32_t last = pico_tag1->audio_end ? pico_tag1->audio_end : (source ? source->size() : 0);
+    if (last <= first)
+    {
+        return first;
+    }
+    uint64_t total_ms = (uint64_t)(duration ? duration : 300) * 1000; // 300 s if unknown
+    uint64_t offset = (uint64_t)(last - first) * ms / total_ms;
+    if (offset > last - first)
+    {
+        offset = last - first;
+    }
+    uint32_t pos = first + (uint32_t)offset;
+    if (align_to_frame)
+    {
+        uint32_t frame_bytes = pico_tag1->channel * (pico_tag1->bits_per_sample / 8);
+        if (frame_bytes)
+        {
+            pos -= (pos - first) % frame_bytes;
+        }
+    }
+    return pos;
+}
+
+// core1 has moved play_start to the wanted time
+void seek_playback()
+{
+    drop_queued_audio();
+    uint32_t now = to_ms_since_boot(get_absolute_time());
+    int32_t ms = pause ? (int32_t)(pause_time - play_start) : (int32_t)(now - play_start);
+    uint32_t t = ms > 0 ? (uint32_t)ms : 0;
+
+    if (audio_type_pre == wav_file)
+    {
+        wav_seek(byte_position(t, true));
+        return;
+    }
+    if (!decoder)
+    {
+        return;
+    }
+    if (decoder->supports_time_seek())
+    {
+        decoder->seek_ms(t); // MP4 / Ogg: the decoder knows where a time is
+        return;
+    }
+    // stream formats: the decoder finds the next frame after the position
+    decoder->seek_bytes(t == 0 ? pico_tag1->audio_start : byte_position(t, false));
+}
+
+// ---------------------------------------------------------------------------
+// track tags and the next track
+// ---------------------------------------------------------------------------
+
+// tag of the track that will probably play next, read while the current one
+// plays (the ring is full then), so the next track starts at once
+static pico_tag *next_tag = nullptr;
+static string next_tag_name = "";
+
+// tag of musics[music_select]; the caller holds track_mutex
+void load_current_tag()
+{
+    string name = music_path + "/" + musics[music_select];
+    pico_tag *old = pico_tag1;
+    if (next_tag && (next_tag_name == name))
+    {
+        pico_tag1 = next_tag;
+        next_tag = nullptr;
+        next_tag_name = "";
+    }
+    else
+    {
+        pico_tag1 = get_tag_any(name);
+    }
+    duration = pico_tag1->duration;
+    if (old)
+    {
+        delete old;
+    }
+}
+
+static void select_track(int index)
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    music_select = index;
+    player_screen_rotate_num = 1;
+    rotate_count = 0xffff - 1;
+    play_start = to_ms_since_boot(get_absolute_time());
+    load_current_tag();
+    recursive_mutex_exit(&track_mutex);
+
+    player_screen_update = true; // core1 shows the new track
+    start_current_track();
+}
+
+// next playable file in `musics` after `current`, optionally from the start
+static int next_file_index(int current, bool wrap)
+{
+    int n = (int)musics.size();
+    for (int i = current + 1; i < n; i++)
+    {
+        if (is_audio_name(musics[i]))
+        {
+            return i;
+        }
+    }
+    for (int i = 0; wrap && i <= current && i < n; i++)
+    {
+        if (is_audio_name(musics[i]))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void playback_finished()
+{
+    audio_out_flush(); // the last partial period of the last track
+    if (music_playing)
+    {
+        pause_time = to_ms_since_boot(get_absolute_time());
+        status_bar_left_request = 0; // stop icon, drawn by core1
+    }
+    music_playing = false;
+    pause = false;
+    wav_playing = false;
+}
+
+void prefetch_next_tag()
+{
+    if ((playing_mode == playing_mode_repeat_1) || musics.empty())
+    {
+        return;
+    }
+    recursive_mutex_enter_blocking(&track_mutex);
+    int next = next_file_index(music_select, playing_mode == playing_mode_repeat_directory);
+    string name = (next >= 0) ? (music_path + "/" + musics[next]) : "";
+    recursive_mutex_exit(&track_mutex);
+    if (name.empty() || name == next_tag_name)
+    {
+        return;
+    }
+    pico_tag *tag = get_tag_any(name);
+    recursive_mutex_enter_blocking(&track_mutex);
+    if (next_tag)
+    {
+        delete next_tag;
+    }
+    next_tag = tag;
+    next_tag_name = name;
+    recursive_mutex_exit(&track_mutex);
+}
+
+void track_finished()
+{
+    switch (playing_mode)
+    {
+    case playing_mode_repeat_1:
+        play_start = to_ms_since_boot(get_absolute_time());
+        start_current_track();
+        break;
+    case playing_mode_repeat_all:
+        play_next_repeat_all();
+        break;
+    default:
+    {
+        int next = next_file_index(music_select, playing_mode == playing_mode_repeat_directory);
+        if (next >= 0)
+        {
+            select_track(next);
+        }
+        else
+        {
+            playback_finished();
+        }
+        break;
+    }
+    }
+}
+
+// ---- repeat all: walk the folder tree (depth first, in name order) --------
+
+static string path_clean(const string &p)
+{
+    string out;
+    for (char c : p)
+    {
+        if (!(c == '/' && !out.empty() && out.back() == '/'))
+        {
+            out.push_back(c);
+        }
+    }
+    if (out.size() > 1 && out.back() == '/')
+    {
+        out.pop_back();
+    }
+    return out.empty() ? "/" : out;
+}
+
+static string path_join(const string &dir, const string &name)
+{
+    return (dir.empty() || dir == "/") ? "/" + name : dir + "/" + name;
+}
+
+static string path_parent(const string &p)
+{
+    string n = path_clean(p);
+    size_t pos = n.find_last_of('/');
+    return (pos == string::npos || pos == 0) ? "/" : n.substr(0, pos);
+}
+
+static string path_last(const string &p)
+{
+    string n = path_clean(p);
+    size_t pos = n.find_last_of('/');
+    return (pos == string::npos) ? n : n.substr(pos + 1);
+}
+
+// play file `index` of the folder the walker is in
+static void play_from_walker(getDirectoryList &walker, int index)
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    music_path = walker.path;
+    musics = walker.name_list;
+    jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
+    recursive_mutex_exit(&track_mutex);
+    select_track(index);
+}
+
+static int first_file(const getDirectoryList &walker)
+{
+    for (int j = 0; j < (int)walker.name_list.size(); j++)
+    {
+        if (!walker.is_dir[j])
+        {
+            return j;
+        }
+    }
+    return -1;
+}
+
+void play_next_repeat_all()
+{
+    // core1 waits until repeat_next is cleared, after the track is chosen
+    int next = next_file_index(music_select, false);
+    if (next >= 0)
+    {
+        select_track(next);
+        repeat_next = false;
+        return;
+    }
+
+    // its own directory list: the explorer of core1 is not changed
+    getDirectoryList walker;
+    walker.path = path_clean(music_path);
+    walker.update();
+    int from = 0;
+
+    // bounded: a card without any playable file must not hang the player
+    for (int guard = 0; guard < 4096; guard++)
+    {
+        // into the next sub folder
+        int sub = -1;
+        for (int i = from; i < (int)walker.name_list.size(); i++)
+        {
+            if (walker.is_dir[i])
+            {
+                sub = i;
+                break;
+            }
+        }
+        if (sub >= 0)
+        {
+            walker.path = path_join(walker.path, walker.name_list[sub]);
+            walker.update();
+            from = 0;
+            int f = first_file(walker);
+            if (f >= 0)
+            {
+                play_from_walker(walker, f);
+                repeat_next = false;
+                return;
+            }
+            continue;
+        }
+        // no more sub folders here
+        if (walker.path == "/")
+        {
+            // wrapped around: the files of the root folder come next
+            int f = first_file(walker);
+            if (f >= 0)
+            {
+                play_from_walker(walker, f);
+                repeat_next = false;
+                return;
+            }
+            from = 0;
+            continue;
+        }
+        // back up, continue after the folder we came from
+        string child = path_last(walker.path);
+        walker.path = path_parent(walker.path);
+        walker.update();
+        from = 0;
+        for (int i = 0; i < (int)walker.name_list.size(); i++)
+        {
+            if (walker.name_list[i] == child)
+            {
+                from = i + 1;
+                break;
+            }
+        }
+    }
+
+    printf("repeat all: no playable file found\n");
+    playback_finished();
+    repeat_next = false;
+}
+
+// ---------------------------------------------------------------------------
+// DAC objects
+// ---------------------------------------------------------------------------
+
+static dac *new_dac(uint8_t type)
+{
+    switch (type)
+    {
+    case dac_pcm1795:
+        return new pcm1795();
+    case dac_ak449x:
+        return new ak449x();
+    case dac_bd34352:
+        return new bd34352();
+    case dac_es9038q2m:
+        return new es9038q2m();
+    case dac_es9039q2m:
+        return new es9039(es9039::es9039q2m_variant);
+    case dac_es9039spro:
+        return new es9039(es9039::es9039spro_variant);
+    case dac_ak4191:
+        return new ak4191(mclk_44_1k);
+    default:
+        return new general_i2s();
+    }
+}
+
+// Two chips of the same type that can output one channel each are driven
+// as dual mono (first = left, second = right).
+dac *create_dac(uint8_t type, uint8_t address)
+{
+    dac *first = new_dac(type);
+    first->set_dac_address(address);
+    if ((i2c_dac_second_address != 0) && first->can_mono())
+    {
+        dac *second = new_dac(type);
+        second->set_dac_address(i2c_dac_second_address);
+        dac_data_string[2] += " x2";
+        dac_data_string[3] = "          Dual Mono";
+        return new dac_dual(first, second);
+    }
+    return first;
+}

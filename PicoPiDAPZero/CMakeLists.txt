@@ -1,6 +1,6 @@
 project(PicoPiDAPZero)
 
-set_source_files_properties(PicoPiDAPZero.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
+set_source_files_properties(player_main.cpp player_engine.cpp player_settings.cpp clock_gen.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 set_source_files_properties(PicoPiDAPZero_core1.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 set_source_files_properties(PicoPiDAPZero_wav.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 set_source_files_properties(bmp_shinonome16.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
@@ -12,7 +12,10 @@ add_subdirectory(audio)
 
 #-- Pico Pi DAP Zero --
 add_executable(PicoPiDAPZero
-        PicoPiDAPZero.cpp
+        player_main.cpp
+        player_engine.cpp
+        player_settings.cpp
+        clock_gen.cpp
         PicoPiDAPZero_core1.cpp
         PicoPiDAPZero_wav.cpp
         getDirectoryList.cpp
@@ -40,7 +43,10 @@ pico_add_extra_outputs(PicoPiDAPZero)
 
 #-- Pico Pi DAP Zero Model B --
 add_executable(PicoPiDAPZero_ModelB
-        PicoPiDAPZero.cpp
+        player_main.cpp
+        player_engine.cpp
+        player_settings.cpp
+        clock_gen.cpp
         PicoPiDAPZero_core1.cpp
         PicoPiDAPZero_wav.cpp
         getDirectoryList.cpp
@@ -68,7 +74,10 @@ pico_add_extra_outputs(PicoPiDAPZero_ModelB)
 
 #-- Pico Pi DAP Zero External clock --
 add_executable(PicoPiDAPZero_EXT_CLK
-        PicoPiDAPZero.cpp
+        player_main.cpp
+        player_engine.cpp
+        player_settings.cpp
+        clock_gen.cpp
         PicoPiDAPZero_core1.cpp
         PicoPiDAPZero_wav.cpp
         getDirectoryList.cpp
@@ -96,7 +105,10 @@ pico_add_extra_outputs(PicoPiDAPZero_EXT_CLK)
 
 #-- Pico Pi DAP Zero + FPGA_DeltaSigma --
 add_executable(PicoPiDAPZero_FPGA_DeltaSigma
-        PicoPiDAPZero.cpp
+        player_main.cpp
+        player_engine.cpp
+        player_settings.cpp
+        clock_gen.cpp
         PicoPiDAPZero_core1.cpp
         PicoPiDAPZero_wav.cpp
         getDirectoryList.cpp
@@ -124,7 +136,10 @@ pico_add_extra_outputs(PicoPiDAPZero_FPGA_DeltaSigma)
 
 #-- Pico Pi DAP Zero + FPGA_DeltaSigma_EXT_CLK --
 add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
-        PicoPiDAPZero.cpp
+        player_main.cpp
+        player_engine.cpp
+        player_settings.cpp
+        clock_gen.cpp
         PicoPiDAPZero_core1.cpp
         PicoPiDAPZero_wav.cpp
         getDirectoryList.cpp

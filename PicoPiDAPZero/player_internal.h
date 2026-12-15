@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 ブナシメジ (@bushes0)
+/*
+ * Shared declarations of the core0 modules:
+ *   player_main.cpp      start-up, hardware bring-up, main loop
+ *   player_engine.cpp    playback: start / stop / seek / next track
+ *   player_settings.cpp  settings on the SD card (.ppdap/)
+ *   clock_gen.cpp        master clock (Si5340 / Si5351A)
+ */
+#pragma once
+
+#include "PicoPiDAPZero.h"
+#include "audio_decoder.h"
+
+// ---- player_engine.cpp ----
+extern SdSource *source;
+extern AudioDecoder *decoder;
+extern volatile bool wav_playing;
+extern volatile uint8_t volume_pre;
+
+bool is_audio_name(const string &name);
+void start_current_track();      // open and start musics[music_select]
+void stop_playback();            // user stop (core1 request)
+void seek_playback();            // to the time core1 has set in play_start
+void track_finished();           // decoder reached the end of the track
+void playback_finished();        // nothing more to play
+void play_next_repeat_all();     // repeat-all: next file in the tree
+void prefetch_next_tag();
+void release_decoder();          // before the USB-DAC mode
+dac *create_dac(uint8_t type, uint8_t address);
+void change_volume(uint8_t vol);
+
+// ---- player_settings.cpp ----
+int parse_int(const char *text, int def, int lo, int hi);
+bool settings_load_at_boot();    // false if the card cannot be used
+void settings_track_changed();   // a new track started (saved later)
+
+// ---- clock_gen.cpp ----
+// set_si5351() (declared in PicoPiDAPZero.h)

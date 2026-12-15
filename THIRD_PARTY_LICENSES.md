@@ -33,19 +33,18 @@ not used**: playback uses this repository's own decoder framework
 
 ## Notes / 注意
 
-- **PicoPiDAPZero/PicoPiDAPZero.cpp is GPL v3** (nzc21489's original header).
-  All other original files are MIT. Until this file is relicensed (by nzc21489)
-  or rewritten, firmware built from it is GPL v3.
-  元のプロジェクトで PicoPiDAPZero.cpp だけが GPLv3 です。nzc さんによる
-  ライセンス変更か書き直しが済むまでは、ファームウェア全体が GPLv3 になります。
+- The original project published `PicoPiDAPZero.cpp` under the GPL v3. That
+  file has been replaced by new code (`player_main.cpp`, `player_engine.cpp`,
+  `player_settings.cpp`, `clock_gen.cpp`, MIT), so no GPL code is left.
+  元のプロジェクトで唯一 GPLv3 だった PicoPiDAPZero.cpp は、新しく書いた
+  ファイル（MIT）に置き換え、削除しました。GPL のコードは残っていません。
 
 - **Helix (RPSL 1.0)**: the RPSL asks that the source code of the Helix files,
   including any modification, is made available, and that its notices are kept.
   The Helix MP3 sources are in `codecs/helix-mp3/`
   (one change: a portable C branch in `real/assembly.h`, marked in the file).
-  RPSL is generally considered incompatible with the GPL. Apart from
-  PicoPiDAPZero.cpp (see above) the firmware contains no GPL code; once that
-  file is MIT, the RPSL parts no longer meet any GPL code.
+  RPSL is generally considered incompatible with the GPL; the firmware
+  contains no GPL code.
 - **LGPL-2.1 (SPI_pico)**: the firmware is statically linked. Recipients must be
   able to rebuild it with a modified version of these files; publishing the
   source of the firmware (this repository) meets this.

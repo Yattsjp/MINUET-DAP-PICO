@@ -540,3 +540,19 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
 - 残っている注意点: SPI_pico（TFT_eSPI が使う Arduino のファイル）は
   LGPL-2.1。Helix（AAC/MP3）は RPSL。Si5340 の設定値は blue-7 さんへの
   確認待ち。詳細は THIRD_PARTY_LICENSES.md。
+
+## 27. PicoPiDAPZero.cpp（GPLv3）の書き直し
+
+- 元のプロジェクトで唯一 GPLv3 だった PicoPiDAPZero.cpp（core0 の起動処理と
+  再生処理）を削除し、新しく書いた4つのファイル（MIT）に置き換えました。
+  - player_main.cpp: 起動（システムクロック、I2C 機器と DAC、USB、
+    バックライト、ボタン、SD カード）とメインループ
+  - player_engine.cpp: 曲の開始・停止・シーク、次の曲、全曲リピート、
+    タグの先読み、音量、DAC の生成
+  - player_settings.cpp: .ppdap/ の設定の読み書き
+  - clock_gen.cpp: マスタークロック（Si5340 / Si5351A）
+- 動作は元と同じです。書き直しの際に次の点も直しました。
+  - WAV のシーク位置が音声データの先頭位置の分ずれていた
+  - MP3 の開始位置の計算で、フレーム長が 0 のとき 0 で割る可能性があった
+  - 前回の曲が消えていた場合、フォルダー一覧を確保したままにしていた
+- これで GPL のコードはなくなり、LICENSE の例外の記載を外しました。
