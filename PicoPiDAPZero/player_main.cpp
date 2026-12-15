@@ -326,10 +326,20 @@ static void service_requests()
         write_digital_filter();
         digital_filter_write = false;
     }
-    if ((volume != volume_pre) && ((int32_t)(now - volume_hold_until) >= 0))
+    // The DAC volume is an I2C write (core0 waits for it): while playing it is
+    // sent at most every 60 ms (a held key sends one step per write) and when
+    // the output ring has some audio in hand, so a hi-res stream does not run
+    // dry while the bus is busy.
+    static uint32_t volume_sent = 0;
+    bool playing_now = music_playing && !pause;
+    bool ring_ok = !playing_now || (audio_out_buffered_frames() >= AUDIO_OUT_RING_FRAMES / 2) ||
+                   ((now - volume_sent) > 300);
+    if ((volume != volume_pre) && ((int32_t)(now - volume_hold_until) >= 0) && ring_ok &&
+        (!playing_now || (now - volume_sent) >= 60))
     {
         change_volume(volume);
         volume_pre = volume;
+        volume_sent = now;
     }
     if (usb_dac_mode)
     {
