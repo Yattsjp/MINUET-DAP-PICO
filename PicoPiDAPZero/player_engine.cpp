@@ -36,13 +36,20 @@ static const uint32_t prefill_frames = AUDIO_OUT_RING_FRAMES / 2;
 // ---------------------------------------------------------------------------
 
 // The DAC's own volume is used when it has one (the data stays bit perfect),
-// otherwise the samples are scaled in audio_out.
+// otherwise, or with the digital volume setting (System screen), the samples
+// are scaled in audio_out and the DAC stays at full level.
 void change_volume(uint8_t vol)
 {
     bool in_dac = false;
 #ifndef SOFT_VOL
-    in_dac = dac1->set_volume(vol);
-    in_dac = in_dac && !softvol; // Model B "SoftVol" setting (SW1 at start-up)
+    if (softvol)
+    {
+        dac1->set_volume(100);
+    }
+    else
+    {
+        in_dac = dac1->set_volume(vol);
+    }
 #endif
     if (in_dac)
     {

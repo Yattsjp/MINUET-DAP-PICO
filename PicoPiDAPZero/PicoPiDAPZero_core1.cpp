@@ -1408,13 +1408,15 @@ static void remember_ui()
     u.view = g_player.view();
     u.spec_style = g_player.spectrum_style();
     u.display_off = display_off_sel;
+    u.soft_volume = softvol ? 1 : 0;
     if (!(u == ui_saved))
     {
         ui_saved = u;
         settings_save_later_ui(u);
     }
 }
-static const int sys_hw_first = sys_spec_first + ui::spectrum_styles + 1;
+static const int sys_volume_row = sys_spec_first + ui::spectrum_styles + 1;
+static const int sys_hw_first = sys_volume_row + 2;
 static bool hw_settings_dirty = false;
 static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
 
@@ -1467,6 +1469,16 @@ static void system_build()
         it.checked = (spectrum_mask >> i) & 1;
         sys_items.push_back(it);
     }
+
+    it = ui::ListItem();
+    it.kind = ui::list_header;
+    it.label = "音声";
+    sys_items.push_back(it);
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "音量調整";
+    it.value = softvol ? "デジタル" : "DAC";
+    sys_items.push_back(it);
 
     it = ui::ListItem();
     it.kind = ui::list_header;
@@ -1583,6 +1595,13 @@ static void system_change(int dir)
     else if (sys_sel == sys_display_off_row)
     {
         display_off_sel = (display_off_sel + dir + display_off_choices) % display_off_choices;
+        ui_settings_dirty = true;
+        system_screen();
+    }
+    else if (sys_sel == sys_volume_row)
+    {
+        softvol = !softvol;
+        volume_pre = 255; // core0 applies the volume again
         ui_settings_dirty = true;
         system_screen();
     }
@@ -2959,6 +2978,8 @@ void core1()
         g_player.restore_view(u.view, u.spec_style);
         brightness_select = (u.brightness < brightness_levels) ? u.brightness : 0;
         display_off_sel = (u.display_off < display_off_choices) ? u.display_off : 0;
+        softvol = (u.soft_volume == 1);
+        volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;
     }
     tft.fillScreen(ui::col::bg);

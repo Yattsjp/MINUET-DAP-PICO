@@ -100,7 +100,6 @@ static void start_dac_and_clock()
     i2c_inst_t bus;
     FoundDevices found;
     bool scan_clock;
-    bool sw1_on = false;
     if (board_model_b)
     {
         // on-board Si5351A on its own pins, DAC (and an optional clock board)
@@ -119,11 +118,6 @@ static void start_dac_and_clock()
             external_si5351 = true;
             si5351_i2c_port = bus;
         }
-        gpio_init(sw1_pin);
-        gpio_set_dir(sw1_pin, GPIO_IN);
-        gpio_pull_up(sw1_pin);
-        sleep_us(100);
-        sw1_on = !gpio_get(sw1_pin);
     }
     else
     {
@@ -164,12 +158,11 @@ static void start_dac_and_clock()
         dac1->setup();
     }
 
-    // ---- FPGA delta-sigma DAC (4x master clock) / Model B software volume ----
-    // automatic: the Model B slide switch SW1 (as in the Pico Pi DAP Zero
-    // manual), on the other boards a MachXO2 FPGA on the DAC bus
+    // ---- FPGA delta-sigma DAC (4x master clock) ----
+    // automatic: a MachXO2 FPGA on the DAC bus (the Model B slide switch is
+    // not used any more: the System screen has the setting)
     bool general_i2s = (dac1->get_dac() == dac_general_i2s);
-    bool fpga_auto = board_model_b ? sw1_on : mach_xo2;
-    bool fpga = (hw_settings[hw_fpga] == 0) ? fpga_auto : (hw_settings[hw_fpga] == 1);
+    bool fpga = (hw_settings[hw_fpga] == 0) ? mach_xo2 : (hw_settings[hw_fpga] == 1);
     if (general_i2s && fpga)
     {
         fpga_delta_sigma = true;
@@ -177,12 +170,6 @@ static void start_dac_and_clock()
         mclk_44_1k *= 4;
         mclk_48k *= 4;
         set_si5351(44100);
-    }
-    else if (board_model_b && sw1_on && !general_i2s)
-    {
-        softvol = true;
-        dac_data_string[2].erase(0, 3);
-        dac_data_string[2] += " SoftVol";
     }
 }
 

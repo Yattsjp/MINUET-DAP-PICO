@@ -265,6 +265,7 @@ void ui_settings_load(UiSettings *u)
     u->view = read_number_file("view.txt", u->view, 0, 99);
     u->spec_style = read_number_file("spectrum_style.txt", u->spec_style, 0, 99);
     u->display_off = read_number_file("display_off.txt", u->display_off, 0, 9);
+    u->soft_volume = read_number_file("soft_volume.txt", u->soft_volume, 0, 1);
 }
 
 // only the files whose value changed are written
@@ -287,7 +288,8 @@ void ui_settings_save(const UiSettings &u)
              {"brightness.txt", u.brightness, on_card.brightness},
              {"view.txt", u.view, on_card.view},
              {"spectrum_style.txt", u.spec_style, on_card.spec_style},
-             {"display_off.txt", u.display_off, on_card.display_off}};
+             {"display_off.txt", u.display_off, on_card.display_off},
+             {"soft_volume.txt", u.soft_volume, on_card.soft_volume}};
     for (auto &e : f)
     {
         if (e.value != e.old)

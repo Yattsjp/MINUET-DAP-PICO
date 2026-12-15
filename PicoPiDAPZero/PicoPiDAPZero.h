@@ -205,10 +205,12 @@ struct UiSettings
     int view = 0;         // ui::ViewMode of the player screen
     int spec_style = 0;   // spectrum style of the spectrum view
     int display_off = 0;  // automatic display off: index of the time choice
+    int soft_volume = 0;  // 1: digital volume instead of the DAC's
     bool operator==(const UiSettings &o) const
     {
         return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
-               view == o.view && spec_style == o.spec_style && display_off == o.display_off;
+               view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
+               soft_volume == o.soft_volume;
     }
 };
 void settings_save_later_ui(const UiSettings &u);
@@ -262,7 +264,7 @@ extern volatile bool wait_core1_setup;
 #define scl_pin 3
 #endif
 
-// Model B: on-board Si5351A on its own I2C pins, slide switch SW1
+// Model B: on-board Si5351A on its own I2C pins
 #ifdef i2c_sda_pin2
 #define sda_pin2 i2c_sda_pin2
 #else
@@ -275,17 +277,12 @@ extern volatile bool wait_core1_setup;
 #define scl_pin2 25
 #endif
 
-#ifdef SW1Pin
-#define sw1_pin SW1Pin
-#else
-#define sw1_pin 23
-#endif
-
 // One firmware for every board: found at start-up, the System screen can
 // override it (hardware settings, 0 = automatic, used after a restart).
 extern bool board_model_b;     // Pico Pi DAP Zero Model B
 extern bool fpga_delta_sigma;  // FPGA delta-sigma DAC: 4x master clock
-extern bool softvol;           // Model B: SW1 on with an I2C DAC
+extern bool softvol;           // digital volume (System screen), the DAC at full level
+extern volatile uint8_t volume_pre; // core0: volume last applied (255: apply again)
 enum hw_setting_index
 {
     hw_board,  // 0 auto, 1 standard, 2 Model B
