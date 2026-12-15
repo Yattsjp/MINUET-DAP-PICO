@@ -1489,8 +1489,18 @@ static const char *hw_setting_value(int i, int v)
     return names[i][(v >= 0 && v < 3) ? v : 0];
 }
 
+static bool sys_diag = false;       // the diagnosis page is shown
+static int sys_diag_row = -1;       // its row on the main page
+static int sys_main_sel = 1, sys_main_top = 0;
+static void system_build_diag();
+
 static void system_build()
 {
+    if (sys_diag)
+    {
+        system_build_diag();
+        return;
+    }
     sys_items.clear();
     ui::ListItem it;
     it.kind = ui::list_header;
@@ -1592,6 +1602,34 @@ static void system_build()
     }
     get_v_bat();
     info("Battery", v_bat_string);
+    it = ui::ListItem();
+    it.kind = ui::list_action;
+    it.label = "診断情報";
+    sys_diag_row = (int)sys_items.size();
+    sys_items.push_back(it);
+    // MIT: the copyright notices of the firmware; the components it is
+    // built from are listed in THIRD_PARTY_LICENSES.md
+    info("License", "MIT");
+    info("Copyright", "2022 nzc21489");
+    info("", "2026 bunashimezy");
+    info("Others", "THIRD_PARTY_LICENSES");
+}
+
+// the diagnosis page (System › 情報 › 診断情報): for reports of problems
+static void system_build_diag()
+{
+    sys_items.clear();
+    ui::ListItem it;
+    it.kind = ui::list_header;
+    it.label = "診断情報";
+    sys_items.push_back(it);
+    auto info = [&](const string &k, const string &v) {
+        ui::ListItem i2;
+        i2.kind = ui::list_info;
+        i2.label = k;
+        i2.value = v;
+        sys_items.push_back(i2);
+    };
     {
         char u[40];
         snprintf(u, sizeof(u), "%lu回", (unsigned long)dropouts);
@@ -1645,8 +1683,6 @@ static void system_build()
             info("core1スタック", u);
         }
     }
-    info("License", "MIT");
-    info("Authors", "nzc21489 / bunashimezy");
 }
 
 static void system_draw_list()
@@ -1664,7 +1700,7 @@ static void system_draw_list()
     {
         sys_top = sys_sel - ui::list_rows + 1;
     }
-    ui::list_draw(sys_items, sys_sel, sys_top, "R↑↓選択 R←→変更 L←戻る");
+    ui::list_draw(sys_items, sys_sel, sys_top, sys_diag ? "R↑↓選択 L←戻る" : "R↑↓選択 R←→変更 L←戻る");
 }
 
 static void system_screen()
@@ -1690,6 +1726,20 @@ static void system_move(int dir)
 
 static void system_change(int dir)
 {
+    if (sys_diag)
+    {
+        return; // information only
+    }
+    if ((sys_sel == sys_diag_row) && (dir > 0))
+    {
+        sys_main_sel = sys_sel;
+        sys_main_top = sys_top;
+        sys_diag = true;
+        sys_sel = 1;
+        sys_top = 0;
+        system_screen();
+        return;
+    }
     if (sys_sel == sys_theme_row)
     {
         int t = (ui::current_theme() + dir + ui::theme_count) % ui::theme_count;
@@ -1793,6 +1843,7 @@ void home_select()
     {
         key_num = 100;
         key_count = 100;
+        sys_diag = false;
         sys_sel = 1;
         sys_top = 0;
         system_screen();
@@ -2786,7 +2837,18 @@ static void system_keys()
     }
     else if (k_press(k_ll))
     {
-        system_leave();
+        if (sys_diag)
+        {
+            // back to the main page, where it was left
+            sys_diag = false;
+            sys_sel = sys_main_sel;
+            sys_top = sys_main_top;
+            system_screen();
+        }
+        else
+        {
+            system_leave();
+        }
     }
 
     if ((now_ms() - system_bat_time) > 2000) // battery
