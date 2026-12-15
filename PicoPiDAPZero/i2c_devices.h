@@ -37,6 +37,7 @@ using namespace std;
 
 extern string dac_data_string[12];
 extern uint8_t i2c_dac_second_address;
+extern bool mach_xo2;           // a MachXO2 FPGA answered on the DAC bus
 extern uint8_t si5340_address;
 extern i2c_inst_t si5340_port;
 

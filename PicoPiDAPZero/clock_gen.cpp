@@ -24,13 +24,11 @@
 
 static const uint8_t si5351_address = 0x60;
 
-#ifdef ModelB
 static void bus_pins(uint8_t sda, uint8_t scl)
 {
     i2c_inst_t port = get_i2c_port(sda, scl);
     setup_i2c(sda, scl, port);
 }
-#endif
 
 static void si5351_outputs(uint32_t rate, bool external_board)
 {
@@ -66,18 +64,14 @@ void set_si5351(uint32_t sample_rate)
 
     uint32_t rate = dac_is_master ? 0 : sample_rate;
     bool external_board = external_si5351 && !dac_is_master;
-#ifdef ModelB
-    if (!external_board)
+    if (board_model_b)
     {
-        bus_pins(sda_pin2, scl_pin2); // on-board Si5351A
+        // on-board Si5351A on its own pins, a clock board on the DAC pins
+        bus_pins(external_board ? sda_pin : sda_pin2, external_board ? scl_pin : scl_pin2);
     }
-    else
+    si5351_outputs(rate, external_board);
+    if (board_model_b)
     {
         bus_pins(sda_pin, scl_pin);
     }
-#endif
-    si5351_outputs(rate, external_board);
-#ifdef ModelB
-    bus_pins(sda_pin, scl_pin);
-#endif
 }

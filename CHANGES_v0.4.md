@@ -576,3 +576,31 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   _FPGA_DeltaSigma_EXT_CLK）。
 - LICENSE・README・THIRD_PARTY_LICENSES.md に、nzc21489 さんの
   Pico Pi DAP Zero の思想と設計をベースにしていることを記載しました。
+
+## 30. ファームウェアを 1 本に統合
+
+- 5 種類あった UF2（標準 / ModelB / EXT_CLK / FPGA_DeltaSigma /
+  FPGA_DeltaSigma_EXT_CLK）を MINUET_DAP_PICO.uf2 の 1 本にしました。
+- 基板の種類は起動時に調べます。
+  - Model B：GPIO24/25 の I2C に基板上の Si5351A（0x60）が応答すれば
+    Model B とします（Raspberry Pi Pico ではこのピンは VBUS 検出と LED
+    なので応答しません）。調べたあとピンは元の入力に戻します。
+  - 外部クロック基板：Model B は従来どおり DAC 側のバスの Si5351A で
+    判定します。標準基板では基板上と外部の Si5351A が同じアドレスで
+    区別できないため、System 画面の設定で選びます。
+  - FPGA ΔΣ（MCLK 4 倍）：標準基板では DAC 側のバスに MachXO2
+    （0x40/0x41/0x43）があり、I2C の DAC がないときに有効にします。
+    Model B は説明書どおりスライドスイッチ SW1 で切り替えます
+    （I2C の DAC ではソフトウェア音量）。
+- System 画面に「ハードウェア（再起動で反映）」を追加しました。
+  - ボード：自動 / 標準 / Model B
+  - クロック：自動 / 内蔵 / 外部ボード
+  - FPGA ΔΣ：自動 / オン / オフ
+  変更は System 画面を出るときに .ppdap/hw_board.txt・hw_clock.txt・
+  hw_fpga.txt に保存し、次の起動から使います。
+- 起動時の順番を変え、SD カードのハードウェア設定を DAC の初期化より
+  前に読むようにしました。どちらかのスティックを左に倒しながらの
+  起動（設定を読まない復旧起動）では、ハードウェア設定も読みません。
+- 外部クロック基板（旧 EXT_CLK 版）を使う標準基板では、最初に一度
+  System 画面でクロックを「外部ボード」にして再起動してください。
+- System 画面の情報欄の「Model」を「Board」（Standard / Model B）にしました。

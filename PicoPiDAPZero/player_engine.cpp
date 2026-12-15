@@ -41,9 +41,7 @@ void change_volume(uint8_t vol)
     bool in_dac = false;
 #ifndef SOFT_VOL
     in_dac = dac1->set_volume(vol);
-#ifdef ModelB
     in_dac = in_dac && !softvol; // Model B "SoftVol" setting (SW1 at start-up)
-#endif
 #endif
     if (in_dac)
     {

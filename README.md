@@ -31,7 +31,10 @@ cmake ..          # options: -DSYS_CLOCK_KHZ=200000 -DSD_MULTI_BLOCK_READ=ON
 make -j
 ```
 
-The firmware images are written to `build/PicoPiDAPZero/MINUET_DAP_PICO*.uf2`.
+The firmware image is written to `build/PicoPiDAPZero/MINUET_DAP_PICO.uf2`.
+One image serves every board: the Model B and an FPGA delta-sigma DAC are
+found at start-up, an external clock board is chosen on the System screen
+(Hardware section, applied after a restart).
 
 pico-sdk **1.3.1** is required (newer SDKs clash with `usb_serial.c`).
 Without `setup_deps.sh` the libraries are:

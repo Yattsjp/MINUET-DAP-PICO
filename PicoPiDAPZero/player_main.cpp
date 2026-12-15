@@ -15,6 +15,7 @@
 #include "hardware/clocks.h"
 
 #include "audio_out.h"
+#include "i2c_devices.h"
 
 // ---------------------------------------------------------------------------
 // system clock: 200 MHz at 1.15 V gives the decoders headroom (FLAC 192 kHz /
@@ -67,38 +68,73 @@ static i2c_inst_t open_bus(uint8_t sda, uint8_t scl)
     return bus;
 }
 
+// The Model B has its Si5351A on GPIO 24/25. On a Raspberry Pi Pico those
+// pins are VBUS sense and the LED: nothing answers there.
+static bool detect_model_b()
+{
+    i2c_inst_t bus = open_bus(sda_pin2, scl_pin2);
+    uint8_t d = 0;
+    bool found = i2c_read_timeout_us(&bus, 0x60, &d, 1, false, 2000) == 1;
+    if (!found)
+    {
+        i2c_deinit(&bus);
+        gpio_init(sda_pin2); // plain inputs again
+        gpio_init(scl_pin2);
+        gpio_disable_pulls(sda_pin2);
+        gpio_disable_pulls(scl_pin2);
+    }
+    return found;
+}
+
 static void start_dac_and_clock()
 {
-#ifdef ModelB
-    // Model B: on-board Si5351A on its own pins, DAC (and an optional clock
-    // board) on the main pins
-    i2c_inst_t onboard = open_bus(sda_pin2, scl_pin2);
-    scan(onboard, true);
-    i2c_inst_t bus = open_bus(sda_pin, scl_pin);
-    const bool scan_clock = false;
-    FoundDevices found = scan(bus, scan_clock);
-    si5351_i2c_port = onboard;
-    if (found.clock == 1)
+    // ---- board ----
+    bool model_b_found = detect_model_b();
+    board_model_b = (hw_settings[hw_board] == 0) ? model_b_found : (hw_settings[hw_board] == 2);
+    if (board_model_b)
     {
-        // a clock board is fitted: the on-board Si5351A is switched off
-        set_si5351(0);
-        external_si5351 = true;
-        si5351_i2c_port = bus;
+        dac_data_string[1] = "    MINUET DAP PICO Model B";
     }
-    gpio_init(sw1_pin);
-    gpio_set_dir(sw1_pin, GPIO_IN);
-    gpio_pull_up(sw1_pin);
-#else
-    i2c_inst_t bus = open_bus(sda_pin, scl_pin);
-    si5351_i2c_port = bus;
-#ifdef EXT_CLK
-    external_si5351 = true;
-    const bool scan_clock = false;
-#else
-    const bool scan_clock = true;
-#endif
-    FoundDevices found = scan(bus, scan_clock);
-#endif
+
+    // ---- clock generator and DAC bus ----
+    i2c_inst_t bus;
+    FoundDevices found;
+    bool scan_clock;
+    bool sw1_on = false;
+    if (board_model_b)
+    {
+        // on-board Si5351A on its own pins, DAC (and an optional clock board)
+        // on the main pins
+        i2c_inst_t onboard = open_bus(sda_pin2, scl_pin2);
+        scan(onboard, true);
+        bus = open_bus(sda_pin, scl_pin);
+        scan_clock = false;
+        found = scan(bus, scan_clock);
+        si5351_i2c_port = onboard;
+        bool clock_board = (hw_settings[hw_clock] == 0) ? (found.clock == 1) : (hw_settings[hw_clock] == 2);
+        if (clock_board)
+        {
+            // the on-board Si5351A is switched off
+            set_si5351(0);
+            external_si5351 = true;
+            si5351_i2c_port = bus;
+        }
+        gpio_init(sw1_pin);
+        gpio_set_dir(sw1_pin, GPIO_IN);
+        gpio_pull_up(sw1_pin);
+        sleep_us(100);
+        sw1_on = !gpio_get(sw1_pin);
+    }
+    else
+    {
+        // The Si5351A of the board and one of an external clock board answer
+        // on the same address: the external board is a setting.
+        bus = open_bus(sda_pin, scl_pin);
+        si5351_i2c_port = bus;
+        external_si5351 = (hw_settings[hw_clock] == 2);
+        scan_clock = !external_si5351;
+        found = scan(bus, scan_clock);
+    }
 
     if (found.dac_type == dac_cs4398)
     {
@@ -124,34 +160,30 @@ static void start_dac_and_clock()
         sleep_ms(300);
         found = scan(bus, scan_clock);
         dac1 = create_dac(found.dac_type, found.dac_addr);
-#ifdef DAC_FPGA_DeltaSigma
-        if (dac1->get_dac() == dac_general_i2s)
-        {
-            dac_data_string[2] = "         FPGA DeltaSigma";
-        }
-#endif
         dac1->set_i2c_port(bus);
         dac1->setup();
     }
 
-#ifdef ModelB
-    // SW1 held at start-up: FPGA delta-sigma clocks, or software volume
-    if (!gpio_get(sw1_pin))
+    // ---- FPGA delta-sigma DAC (4x master clock) / Model B software volume ----
+    // automatic: the Model B slide switch SW1 (as in the Pico Pi DAP Zero
+    // manual), on the other boards a MachXO2 FPGA on the DAC bus
+    bool general_i2s = (dac1->get_dac() == dac_general_i2s);
+    bool fpga_auto = board_model_b ? sw1_on : mach_xo2;
+    bool fpga = (hw_settings[hw_fpga] == 0) ? fpga_auto : (hw_settings[hw_fpga] == 1);
+    if (general_i2s && fpga)
     {
-        if (dac1->get_dac() == dac_general_i2s)
-        {
-            dac_data_string[2] = "         FPGA DeltaSigma";
-            mclk_44_1k *= 4;
-            mclk_48k *= 4;
-        }
-        else
-        {
-            softvol = true;
-            dac_data_string[2].erase(0, 3);
-            dac_data_string[2] += " SoftVol";
-        }
+        fpga_delta_sigma = true;
+        dac_data_string[2] = "         FPGA DeltaSigma";
+        mclk_44_1k *= 4;
+        mclk_48k *= 4;
+        set_si5351(44100);
     }
-#endif
+    else if (board_model_b && sw1_on && !general_i2s)
+    {
+        softvol = true;
+        dac_data_string[2].erase(0, 3);
+        dac_data_string[2] += " SoftVol";
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -178,11 +210,14 @@ static void start_buttons()
     sleep_ms(1);
 }
 
-static void start_card()
+// keys held at start-up skip the settings on the card (recovery)
+static bool skip_settings()
 {
-    f_mount(&FatFs, "", 0);
-    // keys held at start-up skip the card (recovery)
-    bool skip = !gpio_get(buttons_pin[sd_init_skip_button1]) || !gpio_get(buttons_pin[sd_init_skip_button2]);
+    return !gpio_get(buttons_pin[sd_init_skip_button1]) || !gpio_get(buttons_pin[sd_init_skip_button2]);
+}
+
+static void start_card(bool skip)
+{
     if (!skip && !settings_load_at_boot())
     {
         printf("SD card: settings folder not usable\n");
@@ -309,6 +344,15 @@ int main()
     start_system_clock();
     recursive_mutex_init(&track_mutex);
 
+    // the hardware settings are needed before the DAC starts
+    start_buttons();
+    bool skip = skip_settings();
+    f_mount(&FatFs, "", 0);
+    if (!skip)
+    {
+        hardware_settings_load();
+    }
+
     start_dac_and_clock();
 
     board_init();
@@ -316,8 +360,8 @@ int main()
     usb_serial_init();
 
     start_backlight();
-    start_buttons();
-    start_card();
+    start_buttons(); // board_init() takes GPIO 0/1 for its UART
+    start_card(skip);
     change_volume(volume);
 
     // stack size in bytes

@@ -36,11 +36,7 @@
 
 string dac_data_string[12] = {
     "",
-#ifdef ModelB
-    "    MINUET DAP PICO Model B",
-#else
-    "        MINUET DAP PICO",
-#endif
+    "        MINUET DAP PICO", // " Model B" added at start-up
     "            I2S DAC",
     "",
     version_picopidap_zero,

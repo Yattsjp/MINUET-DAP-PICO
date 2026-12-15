@@ -4,6 +4,7 @@
  * Settings on the SD card, folder .ppdap/:
  *   file.txt / file2.txt   folder and index of the last track
  *   volume.txt, playing_mode.txt, usb_volume.txt, theme.txt, spectrum.txt
+ *   hw_board.txt, hw_clock.txt, hw_fpga.txt (read before the DAC starts)
  *   digital_filter_<dac>.txt, dac_params_<dac>.txt
  *
  * A card write can keep the card busy for longer than the output buffer
@@ -248,6 +249,30 @@ void ui_settings_save(int theme, int spectrum_mask)
     f_mkdir(pmp_path.c_str());
     write_number_file("theme.txt", theme);
     write_number_file("spectrum.txt", spectrum_mask);
+}
+
+// ---------------------------------------------------------------------------
+// hardware settings (core0 at start-up, core1 saves them from the System
+// screen; they are used from the next start)
+// ---------------------------------------------------------------------------
+int hw_settings[hw_settings_num] = {0, 0, 0};
+static const char *hw_setting_files[hw_settings_num] = {"hw_board.txt", "hw_clock.txt", "hw_fpga.txt"};
+
+void hardware_settings_load()
+{
+    for (int i = 0; i < hw_settings_num; i++)
+    {
+        hw_settings[i] = read_number_file(hw_setting_files[i], 0, 0, 2);
+    }
+}
+
+void hardware_settings_save()
+{
+    f_mkdir(pmp_path.c_str());
+    for (int i = 0; i < hw_settings_num; i++)
+    {
+        write_number_file(hw_setting_files[i], hw_settings[i]);
+    }
 }
 
 // ---------------------------------------------------------------------------

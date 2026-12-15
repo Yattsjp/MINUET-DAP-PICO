@@ -234,7 +234,7 @@ extern volatile bool wait_core1_setup;
 #define scl_pin 3
 #endif
 
-#ifdef ModelB
+// Model B: on-board Si5351A on its own I2C pins, slide switch SW1
 #ifdef i2c_sda_pin2
 #define sda_pin2 i2c_sda_pin2
 #else
@@ -251,11 +251,23 @@ extern volatile bool wait_core1_setup;
 #define sw1_pin SW1Pin
 #else
 #define sw1_pin 23
-
-extern bool softvol;
 #endif
 
-#endif // ModelB
+// One firmware for every board: found at start-up, the System screen can
+// override it (hardware settings, 0 = automatic, used after a restart).
+extern bool board_model_b;     // Pico Pi DAP Zero Model B
+extern bool fpga_delta_sigma;  // FPGA delta-sigma DAC: 4x master clock
+extern bool softvol;           // Model B: SW1 on with an I2C DAC
+enum hw_setting_index
+{
+    hw_board,  // 0 auto, 1 standard, 2 Model B
+    hw_clock,  // 0 auto, 1 internal Si5351A, 2 external clock board
+    hw_fpga,   // 0 auto, 1 on, 2 off
+    hw_settings_num
+};
+extern int hw_settings[hw_settings_num];
+void hardware_settings_load();
+void hardware_settings_save();
 
 void status_bar_left_update(uint8_t play_mode);
 void status_bar_right_update();

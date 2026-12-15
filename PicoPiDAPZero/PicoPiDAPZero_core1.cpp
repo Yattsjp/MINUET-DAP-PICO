@@ -155,11 +155,11 @@ TFT_eSPI tft = TFT_eSPI();
 uint32_t reboot_count = 0x7fffffff;
 bool system_first_time = false;
 
-#ifdef ModelB
-static const uint8_t brightness[5] = {100, 25, 18, 13, 8};
-#else
-static const uint8_t brightness[5] = {100, 45, 42, 38, 35};
-#endif // ModelB
+// backlight levels: the Model B backlight is brighter at the same level
+static const uint8_t brightness_standard[5] = {100, 45, 42, 38, 35};
+static const uint8_t brightness_model_b[5] = {100, 25, 18, 13, 8};
+#define brightness_levels 5
+#define brightness (board_model_b ? brightness_model_b : brightness_standard)
 
 #define num_keys 10 // how much keys (buttons)
 
@@ -180,17 +180,13 @@ volatile bool repeat_next = false;
 
 volatile bool wait_core1_setup = true;
 
-#ifdef DAC_FPGA_DeltaSigma
-uint32_t mclk_44_1k = (22579200 * 4);
-uint32_t mclk_48k = (24576000 * 4);
-#else
-uint32_t mclk_44_1k = (22579200 * 1);
-uint32_t mclk_48k = (24576000 * 1);
-#endif
+// x4 for the FPGA delta-sigma DAC (set at start-up)
+uint32_t mclk_44_1k = 22579200;
+uint32_t mclk_48k = 24576000;
 
-#ifdef ModelB
 bool softvol = false;
-#endif
+bool board_model_b = false;
+bool fpga_delta_sigma = false;
 
 void get_v_bat();
 uint8_t get_key();
@@ -1180,6 +1176,24 @@ static bool ui_settings_dirty = false;
 static vector<ui::ListItem> sys_items;
 static int sys_sel = 1, sys_top = 0;
 static const int sys_theme_row = 1, sys_spec_first = 3;
+static const int sys_hw_first = sys_spec_first + ui::spectrum_styles + 1;
+static bool hw_settings_dirty = false;
+
+static const char *hw_setting_label(int i)
+{
+    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ"};
+    return l[i];
+}
+
+static const char *hw_setting_value(int i, int v)
+{
+    static const char *names[hw_settings_num][3] = {
+        {"自動", "標準", "Model B"},
+        {"自動", "内蔵", "外部ボード"},
+        {"自動", "オン", "オフ"},
+    };
+    return names[i][(v >= 0 && v < 3) ? v : 0];
+}
 
 static void system_build()
 {
@@ -1211,6 +1225,19 @@ static void system_build()
 
     it = ui::ListItem();
     it.kind = ui::list_header;
+    it.label = "ハードウェア（再起動で反映）";
+    sys_items.push_back(it);
+    for (int i = 0; i < hw_settings_num; i++)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_value;
+        it.label = hw_setting_label(i);
+        it.value = hw_setting_value(i, hw_settings[i]);
+        sys_items.push_back(it);
+    }
+
+    it = ui::ListItem();
+    it.kind = ui::list_header;
     it.label = "情報";
     sys_items.push_back(it);
     auto info = [&](const string &k, const string &v) {
@@ -1220,7 +1247,7 @@ static void system_build()
         i2.value = v;
         sys_items.push_back(i2);
     };
-    info("Model", trim(dac_data_string[1]));
+    info("Board", board_model_b ? "Model B" : "Standard");
     info("Version", trim(dac_data_string[4]));
     info("DAC", trim(dac_data_string[2]));
     if (trim(dac_data_string[3]) != "")
@@ -1304,6 +1331,13 @@ static void system_change(int dir)
         spectrum_mask ^= (uint16_t)(1u << (sys_sel - sys_spec_first));
         g_player.set_spectrum_styles(spectrum_mask);
         ui_settings_dirty = true;
+        system_screen();
+    }
+    else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_settings_num)
+    {
+        int i = sys_sel - sys_hw_first;
+        hw_settings[i] = (hw_settings[i] + dir + 3) % 3;
+        hw_settings_dirty = true;
         system_screen();
     }
 }
@@ -1591,14 +1625,14 @@ static void explorer_player_keys()
     else if ((key_num == 3) && (key_count == 0)) // change brightness
     {
         brightness_select++;
-        if (brightness_select >= (int)(sizeof(brightness) / sizeof(brightness[0])))
+        if (brightness_select >= brightness_levels)
         {
             brightness_select = 0;
         }
         pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
         if (player_screen_mode)
         {
-            int levels = sizeof(brightness) / sizeof(brightness[0]);
+            int levels = brightness_levels;
             g_player.toast_level(ui::icon_sun, levels - brightness_select, levels, now_ms());
         }
     }
@@ -1940,6 +1974,11 @@ static void system_keys()
             ui_settings_dirty = false;
             ui_settings_save(ui::current_theme(), spectrum_mask);
         }
+        if (hw_settings_dirty && sd_status)
+        {
+            hw_settings_dirty = false;
+            hardware_settings_save();
+        }
         go_home();
     }
 
@@ -2030,7 +2069,7 @@ static void usb_dac_keys()
     }
     else if ((key_num == 3) && (key_count == 0)) // brightness
     {
-        brightness_select = (brightness_select + 1) % (int)(sizeof(brightness) / sizeof(brightness[0]));
+        brightness_select = (brightness_select + 1) % brightness_levels;
         if (display_on)
         {
             pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
