@@ -407,7 +407,7 @@ namespace ui
 
     const char *spectrum_style_name(int style)
     {
-        static const char *n[spectrum_styles] = {"LED", "バー", "ミラー", "ライン", "サークル"};
+        static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル"};
         return n[(style >= 0 && style < spectrum_styles) ? style : 0];
     }
 
@@ -456,6 +456,172 @@ namespace ui
         return (1024 - a) & 1023;
     }
 
+    // ---- analogue VU meters ------------------------------------------------------
+    static int vu_pos_v[2] = {0, 0};
+    static bool vu_peak_v[2] = {false, false};
+
+    void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r)
+    {
+        vu_pos_v[0] = pos_l;
+        vu_pos_v[1] = pos_r;
+        vu_peak_v[0] = peak_l;
+        vu_peak_v[1] = peak_r;
+    }
+
+    // anti-aliased line for a steep line (|dx| < |dy|), width w
+    static void needle_line(Canvas &c, float x0, float y0, float x1, float y1, float w, uint16_t color)
+    {
+        if (y1 < y0)
+        {
+            float t = x0;
+            x0 = x1;
+            x1 = t;
+            t = y0;
+            y0 = y1;
+            y1 = t;
+        }
+        float dxdy = (x1 - x0) / (y1 - y0);
+        float cosv = 1.0f / sqrtf(1.0f + dxdy * dxdy); // horizontal -> perpendicular distance
+        float hw = w * 0.5f;
+        int ya = (int)floorf(y0), yb = (int)ceilf(y1);
+        if (ya < c.cy0)
+        {
+            ya = c.cy0;
+        }
+        if (yb > c.cy1)
+        {
+            yb = c.cy1;
+        }
+        for (int y = ya; y < yb; y++)
+        {
+            float xc = x0 + ((float)y + 0.5f - y0) * dxdy;
+            int xa = (int)floorf(xc - hw / cosv - 1.0f), xb = (int)ceilf(xc + hw / cosv + 1.0f);
+            for (int x = xa; x <= xb; x++)
+            {
+                float d = fabsf((float)x + 0.5f - xc) * cosv;
+                float cov = hw + 0.5f - d;
+                if (cov > 0.0f)
+                {
+                    blend_px(c, x, y, color, cov >= 1.0f ? 256 : (int)(cov * 256.0f));
+                }
+            }
+        }
+    }
+
+    // needle angle in degrees for a VU value (scale linear in voltage)
+    static float vu_angle_of(float vu)
+    {
+        float p = (powf(10.0f, vu / 20.0f) - 0.1f) / (1.4125f - 0.1f);
+        return -40.0f + 80.0f * p;
+    }
+
+    static void draw_one_meter(Canvas &c, int fy, int ch)
+    {
+        const int fx = 4, fw = 232, fh = 78;
+        const int px = fx + fw / 2, py = fy + fh + 46; // needle pivot (below the face)
+        const int R = 96;                              // scale arc radius
+        // face: backlit, warm
+        fill_rrect(c, fx, fy, fw, fh, 8, rgb(60, 46, 24));
+        c.clip(fx + 3, fy + 3, fx + fw - 3, fy + fh - 3);
+        vgradient(c, fx + 3, fy + 3, fw - 6, fh - 6, rgb(252, 232, 172), rgb(226, 184, 104));
+
+        // scale: arc, red zone, ticks (per pixel in the band around the arc)
+        static const float marks[] = {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3};
+        const int nmarks = sizeof(marks) / sizeof(marks[0]);
+        int mark_a[nmarks];
+        for (int i = 0; i < nmarks; i++)
+        {
+            mark_a[i] = (int)(vu_angle_of(marks[i]) * 1024.0f / 360.0f);
+        }
+        const int a_zero = mark_a[7];
+        const int a_lo = mark_a[0] - 2, a_hi = mark_a[nmarks - 1] + 2;
+        const uint16_t ink = rgb(40, 30, 20);
+        const uint16_t red = rgb(206, 40, 30);
+        int y_top = py - R - 12, y_bot = py - (int)(R * 0.74f);
+        for (int y = (y_top > c.cy0 ? y_top : c.cy0); y < y_bot && y < c.cy1; y++)
+        {
+            int dy = y - py;
+            for (int x = fx + 6; x < fx + fw - 6; x++)
+            {
+                int dx = x - px;
+                int d2 = dx * dx + dy * dy;
+                if (d2 < (R - 1) * (R - 1) || d2 > (R + 11) * (R + 11))
+                {
+                    continue;
+                }
+                int a = angle1024(dx, dy);
+                if (a > 512)
+                {
+                    a -= 1024;
+                }
+                if (a < a_lo || a > a_hi)
+                {
+                    continue;
+                }
+                bool on_arc = d2 <= (R + 1) * (R + 1);
+                bool in_red = a >= a_zero && d2 <= (R + 5) * (R + 5);
+                bool tick = false;
+                for (int i = 0; i < nmarks; i++)
+                {
+                    int da = a - mark_a[i];
+                    da = da < 0 ? -da : da;
+                    bool major = (i == 0 || i == 1 || i == 3 || i == 4 || i == 7 || i == 10);
+                    int len = major ? 11 : 7;
+                    if (da * R <= (major ? 190 : 120) && d2 <= (R + len) * (R + len))
+                    {
+                        tick = true;
+                        break;
+                    }
+                }
+                if (in_red)
+                {
+                    c.buf[(y - c.y) * c.w + (x - c.x)] = red;
+                }
+                else if (tick || on_arc)
+                {
+                    c.buf[(y - c.y) * c.w + (x - c.x)] = a >= a_zero ? red : ink;
+                }
+            }
+        }
+        // numbers above the arc
+        static const char *labels[] = {"20", "10", "7", "5", "3", "0", "3"};
+        static const int label_mark[] = {0, 1, 2, 3, 4, 7, 10};
+        for (int i = 0; i < 7; i++)
+        {
+            float a = vu_angle_of(marks[label_mark[i]]) * 3.14159265f / 180.0f;
+            int tx = px + (int)(sinf(a) * (R + 19));
+            int ty = py - (int)(cosf(a) * (R + 19)) - 6;
+            draw_str_center(c, tx, ty, labels[i], 12, label_mark[i] >= 7 ? red : ink);
+        }
+        draw_str(c, fx + 10, fy + 5, "-", 12, ink);
+        draw_str_right(c, fx + fw - 8, fy + 5, "+", 12, red);
+        draw_str_center(c, px, fy + 44, "VU", 19, ink);
+        draw_str(c, fx + 12, fy + fh - 22, ch == 0 ? "L" : "R", 16, ink);
+        // peak lamp
+        fill_circle8(c, (fx + fw - 44) * 8, (fy + fh - 14) * 8, 34, vu_peak_v[ch] ? rgb(255, 60, 40) : rgb(120, 70, 50));
+        draw_str(c, fx + fw - 36, fy + fh - 21, "PEAK", 12, ink);
+
+        // needle
+        float pos = vu_pos_v[ch] / 1024.0f;
+        float ang = (-40.0f + 80.0f * pos) * 3.14159265f / 180.0f;
+        float tipx = px + sinf(ang) * (R + 8), tipy = py - cosf(ang) * (R + 8);
+        float basex = px + sinf(ang) * 40.0f, basey = py - cosf(ang) * 40.0f;
+        needle_line(c, basex + 1.5f, basey + 2.0f, tipx + 1.5f, tipy + 2.0f, 2.0f, rgb(170, 130, 70)); // shadow
+        needle_line(c, basex, basey, tipx, tipy, 1.6f, rgb(25, 20, 18));
+        // needle base cover
+        fill_circle8(c, px * 8, py * 8, 46 * 8, rgb(52, 40, 26));
+        c.unclip();
+    }
+
+    static void draw_meters()
+    {
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            draw_one_meter(c, spec_y0 + 2, 0);
+            c.unclip();
+            draw_one_meter(c, spec_y0 + 84, 1);
+        });
+    }
+
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
@@ -464,35 +630,9 @@ namespace ui
         const uint16_t off = rgb(20, 25, 32);
         const int max_h = spec_base - spec_y0 - 2;
 
-        if (style == 1) // solid gradient bars with peak caps
+        if (style == 1) // analogue VU meters
         {
-            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
-                for (int b = 0; b < bands; b++)
-                {
-                    int x = x0 + b * pitch;
-                    int h = (levels[b] * max_h) / 255;
-                    for (int i = 0; i < h; i++)
-                    {
-                        int y = spec_base - 1 - i;
-                        if (y >= c.cy0 && y < c.cy1)
-                        {
-                            fill_rect(c, x, y, bw, 1, height_color((i * 256) / max_h));
-                        }
-                    }
-                    int ph = (peaks[b] * max_h) / 255;
-                    if (ph > h + 2)
-                    {
-                        fill_rect(c, x, spec_base - 1 - ph, bw, 2, col::text);
-                    }
-                    // soft reflection
-                    for (int i = 0; i < 18 && i < h; i++)
-                    {
-                        fill_rect(c, x, spec_base + 2 + i, bw, 1,
-                                  blend(col::bg, height_color((i * 256) / max_h), 70 - i * 4));
-                    }
-                }
-                hline(c, 10, spec_base + 1, 220, col::line);
-            });
+            draw_meters();
         }
         else if (style == 2) // mirrored around the centre line
         {

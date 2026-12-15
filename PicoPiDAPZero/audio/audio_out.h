@@ -71,7 +71,8 @@ float audio_out_get_gain(void); // current software gain (0 when muted)
 
 // Mono copy (L+R)/2 of the next n * step frames to be played, `step` frames
 // averaged per sample; 0 if not enough audio is queued. Safe from core1.
-uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step);
+// ms_l / ms_r (optional): mean square of each channel (16-bit scale).
+uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l = nullptr, uint32_t *ms_r = nullptr);
 
 // ---- writers. All return the number of frames actually written ----
 

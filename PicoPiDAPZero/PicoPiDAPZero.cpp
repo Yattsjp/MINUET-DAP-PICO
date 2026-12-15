@@ -345,6 +345,40 @@ static void write_number_file(const string &name, int value)
     }
 }
 
+// USB-DAC mode has its own volume (.ppdap/usb_volume.txt, default 50).
+// Called from core1; in USB-DAC mode core0 does not use the card.
+#define USB_DAC_DEFAULT_VOLUME 50
+static const string pmp_usb_vol = "usb_volume.txt";
+
+int usb_volume_load()
+{
+    // a player volume change that is not saved yet is saved first
+    if (volume_write)
+    {
+        volume_write = false;
+        write_number_file(pmp_vol, volume);
+    }
+    int v = USB_DAC_DEFAULT_VOLUME;
+    FIL f;
+    if (f_open(&f, (pmp_path + "/" + pmp_usb_vol).c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        char line[32] = {0};
+        f_gets(line, sizeof(line), &f);
+        f_close(&f);
+        if (line[0])
+        {
+            v = safe_int(line, USB_DAC_DEFAULT_VOLUME, 0, 100);
+        }
+    }
+    return v;
+}
+
+void usb_volume_save(int v)
+{
+    f_mkdir(pmp_path.c_str()); // the folder may not exist yet
+    write_number_file(pmp_usb_vol, v);
+}
+
 void player_state_service()
 {
     static uint8_t last_volume = 255;

@@ -24,4 +24,11 @@ namespace spectrum
     const uint8_t *levels(); // 0..255 per band
     const uint8_t *peaks();  // 0..255 per band
     bool idle();             // everything has fallen to zero
+
+    // analogue VU meters (L / R): mean square of each channel (16-bit
+    // scale), 0 VU = -14 dBFS (sine RMS), VU ballistics
+    void vu_update(uint32_t ms_l, uint32_t ms_r, int gain_db);
+    void vu_decay();
+    int vu_pos(int ch);   // needle position, 0 (-20 VU) .. 1024 (+3 VU), may exceed slightly
+    bool vu_peak(int ch); // peak lamp
 }

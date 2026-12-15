@@ -363,8 +363,25 @@ static inline uint16_t art_mask(uint16_t pixel, int dx, int dy)
     return ui::blend(art_corner_bg, pixel, art_corner[cy][cx] + 1);
 }
 
+// The picture is read from the same SD card as the music. Right after a
+// track starts the output buffer is still filling up, so the picture waits
+// whenever the buffer is low: the decoder on core0 gets the card first.
+static void art_yield_to_audio(uint32_t max_wait_ms)
+{
+    if (!music_playing || pause || !audio_out_running())
+    {
+        return;
+    }
+    uint32_t t0 = now_ms();
+    while ((audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 5) / 8) && ((now_ms() - t0) < max_wait_ms))
+    {
+        sleep_us(500);
+    }
+}
+
 bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 {
+    art_yield_to_audio(150);
     uint32_t f = art_f;
     // screen pixels whose source pixel (floor(d * f)) lies in this block
     int dx0 = (int)((((uint32_t)x << 16) + f - 1) / f);
@@ -534,6 +551,8 @@ int draw_album_art()
 
     bool drawn = false;
     art_tick_t = now_ms();
+    // let the new track fill the output buffer before the card is shared
+    art_yield_to_audio(800);
     if (jpeg_name != "")
     {
         uint16_t w = 0, h = 0;
@@ -693,17 +712,20 @@ static void spectrum_service()
     uint32_t rate = sampling_rate_pre;
     uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
     float g = audio_out_get_gain();
+    uint32_t ms_l = 0, ms_r = 0;
     bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
-                (audio_out_peek_mono(buf, spectrum::fft_n, step) == (uint32_t)spectrum::fft_n);
+                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r) == (uint32_t)spectrum::fft_n);
     if (have)
     {
         spectrum::configure((int)(rate / step));
         int gain_db = (g < 1.0f) ? (int)(-20.0f * log10f(g) + 0.5f) : 0;
         spectrum::analyze(buf, gain_db);
+        spectrum::vu_update(ms_l, ms_r, gain_db);
         idle_drawn = false;
     }
     else
     {
+        spectrum::vu_decay();
         if (spectrum::idle())
         {
             if (idle_drawn)
@@ -714,6 +736,7 @@ static void spectrum_service()
         }
         spectrum::decay();
     }
+    ui::set_vu(spectrum::vu_pos(0), spectrum::vu_pos(1), spectrum::vu_peak(0), spectrum::vu_peak(1));
     g_player.spectrum_frame(spectrum::levels(), spectrum::peaks(), spectrum::bands);
 }
 
@@ -1177,7 +1200,7 @@ static void enter_usb_dac_mode()
     usb_dac_mode = true;
     system_bat_time = now_ms();
     get_v_bat();
-    volume = 100;
+    volume = sd_status ? usb_volume_load() : 50; // separate from the player volume
     playing_mode = playing_mode_normal;
     g_status.play = ui::st_stop;
     usb_screen();
@@ -1795,8 +1818,21 @@ static void system_keys()
     }
 }
 
+static bool usb_volume_dirty = false;
+static uint32_t usb_volume_changed_ms = 0;
+
 static void usb_dac_keys()
 {
+    // save the volume 2 s after the last change
+    if (usb_volume_dirty && (now_ms() - usb_volume_changed_ms) > 2000)
+    {
+        usb_volume_dirty = false;
+        if (sd_status)
+        {
+            usb_volume_save(volume);
+        }
+    }
+
     static int uac_bit_pre = 0;
     static int uac_freq_pre = 0;
     if ((uac_bit_pre != bit_uac2) || (uac_freq_pre != freq_uac2))
@@ -1844,6 +1880,8 @@ static void usb_dac_keys()
             {
                 volume--;
             }
+            usb_volume_changed_ms = now_ms();
+            usb_volume_dirty = true;
             if (display_on)
             {
                 status_volume_changed();

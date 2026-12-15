@@ -15,6 +15,7 @@ namespace spectrum
     static uint8_t peak[bands];
     static uint8_t peak_hold[bands];
     static bool tables = false;
+    static bool vu_now_zero();
     static int configured_rate = 0;
 
     // display range
@@ -231,6 +232,84 @@ namespace spectrum
                 return false;
             }
         }
-        return true;
+        return vu_now_zero();
+    }
+
+    // ---- VU meters ---------------------------------------------------------
+    static float vu_now[2] = {0, 0};
+    static uint8_t vu_lamp[2] = {0, 0};
+
+    static float vu_target(uint32_t ms, int gain_db)
+    {
+        if (ms == 0)
+        {
+            return 0.0f;
+        }
+        // dBFS of a sine with this RMS (+3 dB), then VU with 0 VU = -14 dBFS
+        float db = 10.0f * log10f((float)ms / (32767.0f * 32767.0f)) + 3.01f + (float)gain_db;
+        float vu = db + 14.0f;
+        // a VU meter scale is linear in voltage: -20 VU at 0, +3 VU at 1
+        float a = powf(10.0f, vu / 20.0f);
+        float p = (a - 0.1f) / (1.4125f - 0.1f);
+        if (p < 0.0f)
+        {
+            p = 0.0f;
+        }
+        if (p > 1.06f)
+        {
+            p = 1.06f; // the needle hits the end stop
+        }
+        return p;
+    }
+
+    void vu_update(uint32_t ms_l, uint32_t ms_r, int gain_db)
+    {
+        uint32_t ms[2] = {ms_l, ms_r};
+        for (int ch = 0; ch < 2; ch++)
+        {
+            float t = vu_target(ms[ch], gain_db);
+            // ~300 ms to reach the value at 25 updates / s
+            vu_now[ch] += (t - vu_now[ch]) * 0.32f;
+            // lamp above +2 VU
+            if (t > 0.92f)
+            {
+                vu_lamp[ch] = 15;
+            }
+            else if (vu_lamp[ch])
+            {
+                vu_lamp[ch]--;
+            }
+        }
+    }
+
+    void vu_decay()
+    {
+        for (int ch = 0; ch < 2; ch++)
+        {
+            vu_now[ch] -= vu_now[ch] * 0.32f;
+            if (vu_now[ch] < 0.002f)
+            {
+                vu_now[ch] = 0.0f;
+            }
+            if (vu_lamp[ch])
+            {
+                vu_lamp[ch]--;
+            }
+        }
+    }
+
+    int vu_pos(int ch)
+    {
+        return (int)(vu_now[ch & 1] * 1024.0f);
+    }
+
+    bool vu_peak(int ch)
+    {
+        return vu_lamp[ch & 1] != 0;
+    }
+
+    static bool vu_now_zero()
+    {
+        return vu_now[0] == 0.0f && vu_now[1] == 0.0f && !vu_lamp[0] && !vu_lamp[1];
     }
 }

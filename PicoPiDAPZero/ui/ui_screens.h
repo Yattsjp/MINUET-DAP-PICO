@@ -187,8 +187,10 @@ namespace ui
     };
 
     void draw_art_placeholder(const Rect &r);
-    constexpr int spectrum_styles = 5; // LED / bars / mirror / line / circle
+    constexpr int spectrum_styles = 5; // LED / VU meters / mirror / line / circle
     const char *spectrum_style_name(int style);
+    // needle positions (0..1024, see spectrum::vu_pos) for the meter style
+    void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style);
 
     // ---- explorer -----------------------------------------------------------
