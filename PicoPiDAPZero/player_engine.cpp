@@ -19,6 +19,8 @@
 #include "wav_decoder.h"
 #include "i2c_devices.h"
 #include "playlist.h"
+#include "heap_util.h"
+#include <cstdarg>
 
 volatile file_type audio_type_pre = file_start; // format of the current decoder
 uint8_t bit_pre = 0;
@@ -59,6 +61,34 @@ void change_volume(uint8_t vol)
     {
         audio_out_set_volume_step(vol);
     }
+}
+
+// ---- playback event log (diagnosis) ----
+static char play_log_text[play_log_size][36];
+static uint32_t play_log_time[play_log_size];
+static volatile int play_log_count = 0;
+
+void play_log_add(const char *fmt, ...)
+{
+    int slot = play_log_count % play_log_size;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(play_log_text[slot], sizeof(play_log_text[slot]), fmt, ap);
+    va_end(ap);
+    play_log_time[slot] = to_ms_since_boot(get_absolute_time()) / 1000;
+    play_log_count = play_log_count + 1;
+}
+
+int play_log_get(int i, char *out, int n)
+{
+    int count = play_log_count;
+    if (i >= count || i >= play_log_size)
+    {
+        return 0;
+    }
+    int slot = (count - 1 - i) % play_log_size;
+    snprintf(out, n, "%lus %s", (unsigned long)play_log_time[slot], play_log_text[slot]);
+    return 1;
 }
 
 // result of the last decoder start (System screen)
@@ -255,6 +285,8 @@ void start_current_track()
                                                            pico_tag1->audio_start, pico_tag1->audio_end);
         }
         decoder_begin_ok = decoder->begin(source);
+        play_log_add("#%d %s %lu %s %luK", (int)music_select, (type == flac_file) ? "FLAC" : (type == mp3_file) ? "MP3" : "他",
+                     (unsigned long)rate, decoder_begin_ok ? "OK" : "NG", (unsigned long)(heap_free() / 1024));
         if (audio_start_seek > 0)
         {
             decoder->seek_bytes(audio_start_seek);
@@ -263,6 +295,7 @@ void start_current_track()
     else
     {
         printf("cannot open %s\n", path.c_str());
+        play_log_add("#%d 開けない %luK", (int)music_select, (unsigned long)(heap_free() / 1024));
     }
 
     play_start = to_ms_since_boot(get_absolute_time());

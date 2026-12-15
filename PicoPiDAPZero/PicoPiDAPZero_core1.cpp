@@ -1598,6 +1598,15 @@ static void system_build()
         snprintf(u, sizeof(u), "%s / 誤り%lu", decoder_begin_ok ? (FlacDecoder::out_of_memory ? "メモリ不足" : "OK") : "失敗",
                  (unsigned long)FlacDecoder::errors);
         info("デコード", u);
+        for (int k = 0; k < play_log_size; k++)
+        {
+            char e[48];
+            if (!play_log_get(k, e, sizeof(e)))
+            {
+                break;
+            }
+            info(k == 0 ? "履歴" : "", e);
+        }
         if (FlacDecoder::max_block)
         {
             snprintf(u, sizeof(u), "%lu", (unsigned long)FlacDecoder::max_block);

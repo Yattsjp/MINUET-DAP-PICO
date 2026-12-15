@@ -164,6 +164,11 @@ extern uint8_t bit_pre;
 extern uint32_t sampling_rate_pre;
 extern volatile bool decoder_begin_ok; // the last track's decoder started
 
+// recent playback events (core0 writes, the System screen shows them)
+#define play_log_size 6
+void play_log_add(const char *fmt, ...);
+int play_log_get(int i, char *out, int n); // i = 0 newest; 0 if none
+
 #define sd_init_skip_button1 6
 #define sd_init_skip_button2 3
 

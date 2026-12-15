@@ -15,6 +15,8 @@
 #include "hardware/clocks.h"
 
 #include "audio_out.h"
+#include "flac_decoder.h"
+#include "heap_util.h"
 #include "i2c_devices.h"
 
 // ---------------------------------------------------------------------------
@@ -223,6 +225,7 @@ static void service_playback()
     {
         if (!pause && !decoder->loop() && !seeking)
         {
+            play_log_add("終了%s %luK", FlacDecoder::out_of_memory ? " メモリ不足" : "", (unsigned long)(heap_free() / 1024));
             decoder->stop();
             track_finished();
         }
@@ -257,6 +260,7 @@ static void service_playback()
         // missing or broken file (a playlist can name files that are gone):
         // the next one, but do not try again and again
         printf("decoder did not start\n");
+        play_log_add("開始失敗 %d回目", failures + 1);
         if ((++failures < 8) && (playing_mode != playing_mode_repeat_1))
         {
             track_finished();
