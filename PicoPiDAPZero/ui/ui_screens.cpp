@@ -269,7 +269,7 @@ namespace ui
         layout(now, tm);
     }
 
-    static int next_style(uint16_t mask, int after)
+    static int next_style(uint32_t mask, int after)
     {
         for (int i = after + 1; i < spectrum_styles; i++)
         {
@@ -320,7 +320,7 @@ namespace ui
         toast_on = false;
     }
 
-    void Player::set_spectrum_styles(uint16_t mask)
+    void Player::set_spectrum_styles(uint32_t mask)
     {
         spec_mask = mask;
         if (!(spec_mask & (1u << spec_style)))
@@ -493,7 +493,8 @@ namespace ui
     {
         static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル",
                                                  "ウォーターフォール", "ドットマトリクス", "レベルメーター", "オシロスコープ", "レインボー",
-                                                 "ゴニオメーター", "3Dスペクトラム", "パーティクル"};
+                                                 "ゴニオメーター", "3Dスペクトラム", "パーティクル", "ニキシー管",
+                                                 "カレイドスコープ", "テープデッキ", "ピアノ", "デジタルレイン"};
         return n[(style >= 0 && style < spectrum_styles) ? style : 0];
     }
 
@@ -1217,6 +1218,357 @@ namespace ui
         });
     }
 
+    // direct pixel write inside the canvas clip
+    static inline void put_px(Canvas &c, int x, int y, uint16_t color)
+    {
+        if (x >= c.cx0 && x < c.cx1 && y >= c.cy0 && y < c.cy1)
+        {
+            c.buf[(y - c.y) * c.w + (x - c.x)] = color;
+        }
+    }
+
+    // ---- 13: nixie tubes (level in dB) ----------------------------------------
+    static void draw_nixie()
+    {
+        const uint16_t glass = rgb(26, 14, 8), rim = rgb(70, 44, 28);
+        const uint16_t glow = rgb(255, 120, 30), halo = rgb(120, 40, 8), off = rgb(48, 26, 14);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int ch = 0; ch < 2; ch++)
+            {
+                int y = spec_y0 + 6 + ch * 82;
+                // dB of the RMS level (the level meter scale: 0 .. 1024 = -48 .. 0 dB)
+                int tenths = (lr_v[ch] * 480) / 1024 - 480; // -480 .. 0
+                bool neg = tenths < 0;
+                int a = neg ? -tenths : tenths;
+                char d[4] = {(char)('0' + (a / 100) % 10), (char)('0' + (a / 10) % 10), (char)('0' + a % 10), 0};
+                draw_str(c, 8, y + 26, ch ? "R" : "L", 22, col::text2);
+                for (int t = 0; t < 4; t++)
+                {
+                    int x = 34 + t * 48;
+                    fill_rrect(c, x, y, 42, 74, 12, rim);
+                    fill_rrect(c, x + 2, y + 2, 38, 70, 10, glass);
+                    // the cathode mesh and the unlit digits behind
+                    for (int g = 0; g < 70; g += 6)
+                    {
+                        hline(c, x + 5, y + 3 + g, 32, blend(glass, off, 90));
+                    }
+                    draw_str_center(c, x + 21, y + 10, "8", 54, off);
+                    std::string s;
+                    if (t == 0)
+                    {
+                        s = neg ? "-" : " ";
+                    }
+                    else
+                    {
+                        s = std::string(1, d[t - 1]);
+                    }
+                    if (s != " ")
+                    {
+                        // glow: the digit spread, then the bright digit
+                        for (int o = -2; o <= 2; o += 2)
+                        {
+                            draw_str_center(c, x + 21 + o, y + 10, s, 54, blend(glass, halo, 140));
+                        }
+                        draw_str_center(c, x + 21, y + 10, s, 54, glow);
+                    }
+                    if (t == 2)
+                    {
+                        fill_circle8(c, (x + 40) * 8, (y + 62) * 8, 20, glow); // decimal point
+                    }
+                }
+                // peak as a row of small neon dots under the tubes
+                int dots = (lr_v[2 + ch] * 24) / 1024;
+                for (int k = 0; k < 24; k++)
+                {
+                    fill_rect(c, 34 + k * 8, y + 77, 5, 2, k < dots ? glow : off);
+                }
+            }
+        });
+    }
+
+    // ---- 14: kaleidoscope ------------------------------------------------------
+    // the bands mirrored around 12 sectors, turning slowly
+    static int kaleido_rot = 0;
+
+    static void draw_kaleidoscope(const uint8_t *levels, int bands)
+    {
+        kaleido_rot = (kaleido_rot + 3) & 1023;
+        const int cx = screen_w / 2, cy = (spec_y0 + spec_y1) / 2, rmax = 80;
+        static uint16_t lut[24][16]; // colour per band and radius step
+        static int lut_theme = -1;
+        if (lut_theme != current_theme())
+        {
+            lut_theme = current_theme();
+            for (int b = 0; b < 24; b++)
+            {
+                for (int k = 0; k < 16; k++)
+                {
+                    uint16_t h = hue_color(b * 1536 / 24);
+                    lut[b][k] = blend(blend(col::bg, col::accent, 140), h, 60 + k * 12);
+                }
+            }
+        }
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int y = c.cy0; y < c.cy1; y++)
+            {
+                int dy = y - cy;
+                if (dy < -rmax || dy > rmax)
+                {
+                    continue;
+                }
+                for (int x = cx - rmax; x <= cx + rmax; x++)
+                {
+                    int dx = x - cx;
+                    int r2 = dx * dx + dy * dy;
+                    if (r2 > rmax * rmax)
+                    {
+                        continue;
+                    }
+                    int a = (angle1024(dx, dy) + kaleido_rot) & 1023;
+                    int s12 = a * 12;
+                    int f = s12 & 1023;
+                    if ((s12 >> 10) & 1)
+                    {
+                        f = 1023 - f;
+                    }
+                    int b = (f * bands) >> 10;
+                    int lim = 10 + (levels[b] * (rmax - 10)) / 255;
+                    if (r2 < lim * lim)
+                    {
+                        int k = (r2 * 15) / (lim * lim);
+                        put_px(c, x, y, lut[b < 24 ? b : 23][k]);
+                    }
+                }
+            }
+        });
+    }
+
+    // ---- 15: tape deck ---------------------------------------------------------
+    static int tape_elapsed = 0, tape_duration = 0;
+    static bool tape_playing = false;
+    static int reel_angle[2] = {0, 0};
+
+    void set_transport(int elapsed_s, int duration_s, bool playing)
+    {
+        tape_elapsed = elapsed_s;
+        tape_duration = duration_s;
+        tape_playing = playing;
+    }
+
+    static int isqrt(int v)
+    {
+        int r = 0;
+        while ((r + 1) * (r + 1) <= v)
+        {
+            r++;
+        }
+        return r;
+    }
+
+    static void draw_tape()
+    {
+        trig_init();
+        const int cy = 88, cxs[2] = {66, 174};
+        const int hub = 14, full = 46;
+        int prog = (tape_duration > 0) ? (tape_elapsed * 1000) / tape_duration : 0;
+        prog = prog < 0 ? 0 : (prog > 1000 ? 1000 : prog);
+        // equal tape area: radius^2 grows linearly with the tape on the reel
+        int area = full * full - hub * hub;
+        int rr[2] = {isqrt(hub * hub + (area * (1000 - prog)) / 1000), isqrt(hub * hub + (area * prog) / 1000)};
+        for (int i = 0; i < 2; i++)
+        {
+            if (tape_playing)
+            {
+                // the same tape speed: a small reel turns faster
+                reel_angle[i] = (reel_angle[i] + (6 * 40) / (rr[i] > 1 ? rr[i] : 1)) & 255;
+            }
+        }
+        const uint16_t tape = rgb(70, 40, 24), flange = blend(col::bg, col::line, 120);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            // cassette body
+            fill_rrect(c, 10, spec_y0 + 6, 220, 156, 12, blend(col::bg, col::panel, 200));
+            fill_rrect(c, 30, spec_y0 + 30, 180, 72, 10, blend(col::bg, col::panel2, 160));
+            for (int i = 0; i < 2; i++)
+            {
+                int cx = cxs[i];
+                fill_circle8(c, cx * 8, cy * 8, (full + 3) * 8, flange);
+                fill_circle8(c, cx * 8, cy * 8, rr[i] * 8, tape);
+                fill_circle8(c, cx * 8, cy * 8, hub * 8, blend(col::bg, col::text3, 200));
+                fill_circle8(c, cx * 8, cy * 8, 5 * 8, col::bg);
+                // three spokes of the hub
+                for (int k = 0; k < 3; k++)
+                {
+                    int a = (reel_angle[i] + k * 85) & 255;
+                    for (int d = 6; d <= hub - 2; d++)
+                    {
+                        int x = cx + ((sin_q14[(a + 64) & 255] * d) >> 14);
+                        int y = cy + ((sin_q14[a] * d) >> 14);
+                        fill_rect(c, x - 1, y - 1, 3, 3, col::bg);
+                    }
+                }
+            }
+            // tape path to the head
+            int hy = spec_y0 + 140;
+            for (int i = 0; i < 2; i++)
+            {
+                int x = cxs[i] + (i ? rr[i] : -rr[i]);
+                for (int y = cy; y < hy; y++)
+                {
+                    int xx = x + ((cxs[i] < 120 ? 1 : -1) * (y - cy) * 3) / 10;
+                    fill_rect(c, xx, y, 2, 1, tape);
+                }
+            }
+            hline(c, 60, hy, 120, tape);
+            fill_rrect(c, 104, hy - 4, 32, 12, 3, col::text3); // head
+            // levels as two small bars on the head block
+            int l = (lr_v[0] * 48) / 1024, r = (lr_v[1] * 48) / 1024;
+            fill_rect(c, 70, hy + 10, l, 3, col::accent);
+            fill_rect(c, 122 + 48 - r, hy + 10, r, 3, col::accent);
+            draw_str_center(c, 120, spec_y0 + 10, tape_playing ? "PLAY" : "STOP", 16, tape_playing ? col::accent : col::text3);
+        });
+    }
+
+    // ---- 16: piano -------------------------------------------------------------
+    // four octaves: the keys light with the band at their pitch, notes rise
+    static const int piano_keys = 48;
+    static const int piano_rows = 26;
+    static uint8_t piano_hist[piano_rows][piano_keys];
+    static int piano_head = 0;
+
+    static bool is_black(int k)
+    {
+        int n = k % 12;
+        return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
+    }
+
+    static void draw_piano(const uint8_t *levels, int bands)
+    {
+        uint8_t now[piano_keys];
+        for (int k = 0; k < piano_keys; k++)
+        {
+            int pos = (k * (bands - 1) * 256) / (piano_keys - 1);
+            int b = pos >> 8, f = pos & 255;
+            int v = (b + 1 < bands) ? ((levels[b] * (256 - f) + levels[b + 1] * f) >> 8) : levels[b];
+            now[k] = (uint8_t)(v > 100 ? (v - 100) * 255 / 155 : 0); // only the louder parts
+        }
+        piano_head = (piano_head + 1) % piano_rows;
+        memcpy(piano_hist[piano_head], now, piano_keys);
+        const int whites = 28, ww = 8, x0 = (screen_w - whites * ww) / 2;
+        const int ky = spec_y1 - 46, row_h = 4;
+        auto key_x = [&](int k, int *w) {
+            int oct = k / 12, n = k % 12;
+            static const int wi[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6};
+            int x = x0 + (oct * 7 + wi[n]) * ww;
+            if (is_black(k))
+            {
+                *w = 6;
+                return x + ww - 3;
+            }
+            *w = ww - 1;
+            return x;
+        };
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            // rising notes
+            for (int r = 0; r < piano_rows; r++)
+            {
+                const uint8_t *row = piano_hist[(piano_head - r + piano_rows) % piano_rows];
+                int y = ky - 4 - (r + 1) * row_h;
+                for (int k = 0; k < piano_keys; k++)
+                {
+                    if (row[k] > 20)
+                    {
+                        int w, x = key_x(k, &w);
+                        uint16_t cl = blend(col::bg, hue_color((k % 12) * 128), (row[k] * (piano_rows - r)) / piano_rows);
+                        fill_rect(c, x, y, w, row_h - 1, cl);
+                    }
+                }
+            }
+            // white keys, then black keys on top
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int k = 0; k < piano_keys; k++)
+                {
+                    if (is_black(k) != (pass == 1))
+                    {
+                        continue;
+                    }
+                    int w, x = key_x(k, &w);
+                    uint16_t lit = hue_color((k % 12) * 128);
+                    if (pass == 0)
+                    {
+                        fill_rect(c, x, ky, w, 44, blend(rgb(225, 225, 225), lit, now[k]));
+                    }
+                    else
+                    {
+                        fill_rect(c, x, ky, w, 27, blend(rgb(20, 20, 20), lit, now[k]));
+                    }
+                }
+            }
+        });
+    }
+
+    // ---- 17: digital rain ------------------------------------------------------
+    static const int rain_cols = 24, rain_cell = 8, rain_trail = 16;
+    static int16_t rain_head[rain_cols]; // 1/4 cell
+    static uint8_t rain_seed[rain_cols];
+
+    static void draw_rain(const uint8_t *levels, int bands)
+    {
+        const int rows = (spec_y1 - spec_y0) / rain_cell;
+        static bool started = false;
+        if (!started)
+        {
+            started = true;
+            for (int i = 0; i < rain_cols; i++)
+            {
+                rain_head[i] = (int16_t)(prand() % (rows * 4));
+                rain_seed[i] = (uint8_t)prand();
+            }
+        }
+        for (int i = 0; i < rain_cols; i++)
+        {
+            int b = (i * bands) / rain_cols;
+            rain_head[i] = (int16_t)(rain_head[i] + 1 + levels[b] / 40);
+            if (rain_head[i] / 4 - rain_trail > rows)
+            {
+                rain_head[i] = (int16_t)(-(int)(prand() % 24));
+                rain_seed[i] = (uint8_t)prand();
+            }
+        }
+        const int x0 = (screen_w - rain_cols * 10) / 2;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int i = 0; i < rain_cols; i++)
+            {
+                int b = (i * bands) / rain_cols;
+                int head = rain_head[i] / 4;
+                for (int t = 0; t < rain_trail; t++)
+                {
+                    int row = head - t;
+                    if (row < 0 || row >= rows)
+                    {
+                        continue;
+                    }
+                    int fade = 256 - (t * 256) / rain_trail;
+                    uint16_t cl = (t == 0) ? blend(col::accent, rgb(255, 255, 255), 200)
+                                           : blend(col::bg, blend(col::accent, rgb(255, 255, 255), levels[b] / 3), fade);
+                    // a small pseudo glyph: 4 x 6 dots from the column, row and seed
+                    uint32_t h = (uint32_t)(i * 7919 + row * 104729 + rain_seed[i] * 31 + (t == 0 ? (int)(prand() & 3) : 0));
+                    h ^= h >> 13;
+                    h *= 0x5bd1e995u;
+                    h ^= h >> 15;
+                    int x = x0 + i * 10 + 2, y = spec_y0 + row * rain_cell + 1;
+                    for (int k = 0; k < 24; k++)
+                    {
+                        if ((h >> k) & 1)
+                        {
+                            put_px(c, x + (k & 3), y + (k >> 2), cl);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
@@ -1260,6 +1612,26 @@ namespace ui
         else if (style == 12)
         {
             draw_particles(levels, bands);
+        }
+        else if (style == 13)
+        {
+            draw_nixie();
+        }
+        else if (style == 14)
+        {
+            draw_kaleidoscope(levels, bands);
+        }
+        else if (style == 15)
+        {
+            draw_tape();
+        }
+        else if (style == 16)
+        {
+            draw_piano(levels, bands);
+        }
+        else if (style == 17)
+        {
+            draw_rain(levels, bands);
         }
         else if (style == 2) // mirrored around the centre line
         {

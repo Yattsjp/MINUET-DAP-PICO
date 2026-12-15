@@ -950,6 +950,10 @@ static void spectrum_service()
     }
     ui::set_vu(spectrum::vu_pos(0), spectrum::vu_pos(1), spectrum::vu_peak(0), spectrum::vu_peak(1));
     ui::set_lr(spectrum::lr_rms(0), spectrum::lr_rms(1), spectrum::lr_peak(0), spectrum::lr_peak(1));
+    {
+        ui::TimeInfo t = time_info();
+        ui::set_transport(t.elapsed_s, t.duration_s, music_playing && !pause);
+    }
     g_player.spectrum_frame(spectrum::levels(), spectrum::peaks(), spectrum::bands);
 }
 
@@ -1393,7 +1397,7 @@ static void dac_menu_change(int dir, int step)
 // ---------------------------------------------------------------------------
 // System screen: colour theme, spectrum styles, information
 // ---------------------------------------------------------------------------
-static uint16_t spectrum_mask = ui::spectrum_default_mask;
+static uint32_t spectrum_mask = ui::spectrum_default_mask;
 static bool ui_settings_dirty = false;
 static vector<ui::ListItem> sys_items;
 static int sys_sel = 1, sys_top = 0;
@@ -1617,7 +1621,7 @@ static void system_change(int dir)
     }
     else if (sys_sel >= sys_spec_first && sys_sel < sys_spec_first + ui::spectrum_styles)
     {
-        spectrum_mask ^= (uint16_t)(1u << (sys_sel - sys_spec_first));
+        spectrum_mask ^= (1u << (sys_sel - sys_spec_first));
         g_player.set_spectrum_styles(spectrum_mask);
         ui_settings_dirty = true;
         system_screen();
@@ -2958,7 +2962,7 @@ void core1()
             ui_settings_load(&u); // core0 waits for core1 here: the card is free
         }
         ui::set_theme(u.theme);
-        spectrum_mask = (uint16_t)u.spectrum_mask;
+        spectrum_mask = (uint32_t)u.spectrum_mask;
         g_player.set_spectrum_styles(spectrum_mask);
         g_player.restore_view(u.view, u.spec_style);
         brightness_select = (u.brightness < brightness_levels) ? u.brightness : 0;

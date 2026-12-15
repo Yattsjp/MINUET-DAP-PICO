@@ -37,8 +37,8 @@ namespace ui
     };
     const char *view_name(ViewMode m);
 
-    constexpr int spectrum_styles = 13;
-    constexpr uint16_t spectrum_default_mask = 0x1F; // the first five
+    constexpr int spectrum_styles = 18;
+    constexpr uint32_t spectrum_default_mask = 0x1F; // the first five
 
     // ---- status bar -----------------------------------------------------
     enum PlayState
@@ -107,7 +107,7 @@ namespace ui
         // was switched on again)
         void redraw(uint32_t now, const TimeInfo &tm);
         void next_view(uint32_t now, const TimeInfo &tm); // cycle the ViewMode
-        void set_spectrum_styles(uint16_t mask);            // styles shown in the spectrum view
+        void set_spectrum_styles(uint32_t mask);            // styles shown in the spectrum view
         // view chosen elsewhere (quick menu): spectrum `style`, or -1 for the
         // standard view; drawn by the next redraw()
         void choose_view(int style);
@@ -139,7 +139,7 @@ namespace ui
         Text t_title, t_album, t_artist, t_format, t_track, t_file;
         ViewMode vmode = view_standard;
         int spec_style = 0;
-        uint16_t spec_mask = spectrum_default_mask;
+        uint32_t spec_mask = spectrum_default_mask;
         // vinyl record shown when there is no artwork
         bool disc_on = false;
         int disc_angle = 0;
@@ -212,6 +212,7 @@ namespace ui
     void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);
     void set_wave(const int16_t *samples, int n);                // oscilloscope
     void set_stereo(const int16_t *mid, const int16_t *side, int n); // goniometer
+    void set_transport(int elapsed_s, int duration_s, bool playing);  // tape deck
     void set_lr(int rms_l, int rms_r, int peak_l, int peak_r);   // level meter, 0..1024
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style);
 

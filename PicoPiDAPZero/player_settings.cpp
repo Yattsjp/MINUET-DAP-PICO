@@ -260,7 +260,7 @@ void usb_volume_save(int v)
 void ui_settings_load(UiSettings *u)
 {
     u->theme = read_number_file("theme.txt", u->theme, 0, 99);
-    u->spectrum_mask = read_number_file("spectrum.txt", u->spectrum_mask, 0, 0xFFFF);
+    u->spectrum_mask = read_number_file("spectrum.txt", u->spectrum_mask, 0, 0xFFFFFF);
     u->brightness = read_number_file("brightness.txt", u->brightness, 0, 9);
     u->view = read_number_file("view.txt", u->view, 0, 99);
     u->spec_style = read_number_file("spectrum_style.txt", u->spec_style, 0, 99);
