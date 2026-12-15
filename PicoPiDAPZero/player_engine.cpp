@@ -109,32 +109,23 @@ static void restart_bus(uint32_t rate)
             tight_loop_contents();
         }
     }
-    // the DAC is muted before its clocks change (a click otherwise when the
-    // next track has another rate, e.g. a change of album); the main loop
-    // sets the volume again once the new stream starts
+    // Rate change without a click: the DAC gets zeros for a while at the old
+    // rate, is muted, the clocks stop cleanly (low) and start again on the
+    // new rate, and the DAC gets zeros again until it has locked; only then
+    // the music and the volume come back.
+    sleep_ms(30); // the output plays zeros (the ring is empty)
     change_volume(0);
     volume_pre = 0;
-    audio_out_stop();
+    audio_out_stop(); // the data line is held low
     dac1->set_bit_freq(32, rate); // the bus always carries 32-bit slots
     set_si5351(rate);
     sleep_ms(50);
     dac1->after_clock_change();
     audio_out_start(prefill_frames);
-    // start with up to 100 ms of silence while the DAC settles on its new
-    // clocks; the volume comes back a little later (volume_hold_until)
-    static const int32_t zeros[256 * 2] = {0};
-    uint32_t left = rate / 10;
-    if (left > AUDIO_OUT_RING_FRAMES / 2)
-    {
-        left = AUDIO_OUT_RING_FRAMES / 2;
-    }
-    while (left > 0)
-    {
-        uint32_t n = left > 256 ? 256 : left;
-        audio_out_write_s32(zeros, n);
-        left -= n;
-    }
-    volume_hold_until = to_ms_since_boot(get_absolute_time()) + 150;
+    // zeros on the new clocks (the DMA plays silence until the prefill is
+    // reached) while the DAC locks; the volume comes back right after
+    sleep_ms(150);
+    volume_hold_until = to_ms_since_boot(get_absolute_time()) + 20;
 }
 
 // drop everything that is queued (skip, stop, seek)

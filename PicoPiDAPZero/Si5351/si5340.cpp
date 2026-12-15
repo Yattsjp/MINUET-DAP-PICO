@@ -188,6 +188,8 @@ bool si5340_set_rate(i2c_inst_t port, uint8_t address, uint32_t sample_rate)
     }
     else if (family != current_family)
     {
+        write16(port, address, 0x0102, 0x00); // outputs off (low) first: a clean stop
+        sleep_ms(40);
         // VCO change: Reference Manual 7.1 sequence
         preamble(port, address);
         set_family(port, address, family);
@@ -197,18 +199,20 @@ bool si5340_set_rate(i2c_inst_t port, uint8_t address, uint32_t sample_rate)
     }
     else if (sample_rate != current_rate)
     {
+        write16(port, address, 0x0102, 0x00); // outputs off while the dividers change
+        sleep_ms(40);
         // same family: only the output R dividers change
         set_lrck_bck(port, address, sample_rate);
         write16(port, address, 0x001E, 0x04); // SYNC: realign the R dividers
     }
 
-    write16(port, address, 0x0102, 0x01); // outputs enabled
     current_rate = sample_rate;
 
-    if (!wait_lock(port, address))
+    bool locked = wait_lock(port, address);
+    if (!locked)
     {
         printf("si5340: PLL not locked\n");
-        return false;
     }
-    return true;
+    write16(port, address, 0x0102, 0x01); // outputs on once the PLL is locked
+    return locked;
 }

@@ -24,6 +24,7 @@
  */
 
 #include "si5351.h"
+#include "pico/stdlib.h"
 #include "pico/binary_info.h"
 #include <stdio.h>
 #include "si5351_config.h"
@@ -203,13 +204,14 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         xtal_cl = 0b11010010;
     }
 
-    // disable output
-    write_i2c(i2c_port, i2c_address, 3, 0xff);
-
-    // power down output drivers
-    write_i2c(i2c_port, i2c_address, 16, 0x80);
-    write_i2c(i2c_port, i2c_address, 17, 0x80);
-    write_i2c(i2c_port, i2c_address, 18, 0x80);
+    // Modified 2026 (bunashimezy): a clean clock stop and start, so the DAC
+    // sees the clocks halt (it mutes) instead of glitches: the used outputs
+    // are disabled to a defined low level (not powered down to floating
+    // pins), kept low for a while, and enabled again only once the PLL has
+    // locked to the new frequency.
+    write_i2c(i2c_port, i2c_address, 24, clock_disable_state); // disabled = low (unused: high-Z)
+    write_i2c(i2c_port, i2c_address, 3, 0xff);                  // disable outputs
+    sleep_ms(40);
 
     // write settings
     write_i2c(i2c_port, i2c_address, 2, 0x53);                                                  // Interrupt Status Mask
@@ -267,6 +269,22 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
 
     // soft reset
     write_i2c(i2c_port, i2c_address, 177, 0xac);
+
+    // wait for the PLL to lock (register 0 bit 5: LOL_A), then a little more
+    if (fastest_out_clock != 0)
+    {
+        absolute_time_t until = make_timeout_time_ms(20);
+        uint8_t st = 0xff;
+        while (!time_reached(until))
+        {
+            if (read_i2c(i2c_port, i2c_address, 0, &st) >= 0 && !(st & 0x20))
+            {
+                break;
+            }
+            sleep_us(200);
+        }
+        sleep_ms(2);
+    }
 
     // enable output
     write_i2c(i2c_port, i2c_address, 3, clock_disable); // Output Enable Control
