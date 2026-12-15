@@ -193,6 +193,7 @@ void apply_dac_settings();
 void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
 void player_state_service(); // core1: save .ppdap settings when it is safe
+void player_state_save_now(); // core1: save while no track is playing
 int usb_volume_load();       // core1: USB-DAC volume (default 50)
 void usb_volume_save(int v); // core1: remember the USB-DAC volume
 

@@ -392,6 +392,44 @@ void usb_volume_save(int v)
     write_number_file(pmp_usb_vol, v);
 }
 
+// last position written to the card (to skip writing the same again)
+static string saved_path;
+static int saved_select = -1;
+
+static void save_position(const string &path, int select)
+{
+    if (path == saved_path && select == saved_select)
+    {
+        return;
+    }
+    write_text_file(pmp_file, path);
+    write_number_file(pmp_file2, select);
+    saved_path = path;
+    saved_select = select;
+}
+
+// core1, between two tracks changed with a key: the previous track is
+// stopped and the next one not started, so the card is free and the write
+// cannot interrupt the music (it only delays the start a little)
+void player_state_save_now()
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    string path = music_path;
+    int select = music_select;
+    recursive_mutex_exit(&track_mutex);
+    save_position(path, select);
+    if (volume_write)
+    {
+        volume_write = false;
+        write_number_file(pmp_vol, volume);
+    }
+    if (playing_mode_write)
+    {
+        playing_mode_write = false;
+        write_number_file(pmp_playing_mode, playing_mode);
+    }
+}
+
 void player_state_service()
 {
     static uint8_t last_volume = 255;
@@ -443,6 +481,10 @@ void player_state_service()
         save_path = music_path;
         save_select = music_select;
         recursive_mutex_exit(&track_mutex);
+        if (save_path == saved_path && save_select == saved_select)
+        {
+            return; // already written when the track was changed
+        }
         write_text_file(pmp_file, save_path);
         file2_pending = true;
         return;
@@ -451,6 +493,8 @@ void player_state_service()
     {
         file2_pending = false;
         write_number_file(pmp_file2, save_select);
+        saved_path = save_path;
+        saved_select = save_select;
         return;
     }
     if (volume_ready)

@@ -1016,6 +1016,10 @@ void explorer_in()
         recursive_mutex_exit(&track_mutex);
 
         load_tag_core1();
+        if (sd_status)
+        {
+            player_state_save_now(); // nothing is playing right now
+        }
         music_playing = 1;
         music_playing_pre = 0;
         player_screen_mode = true;
@@ -1398,8 +1402,12 @@ static void toggle_display()
 }
 
 // a new track was selected with keys 4 / 6 on the player screen
-static void player_track_selected()
+static void player_track_selected(bool save = true)
 {
+    if (save && sd_status)
+    {
+        player_state_save_now(); // the card is free between the two tracks
+    }
     music_playing = 1;
     music_playing_pre = 0;
     player_screen_mode = true;
@@ -1656,7 +1664,7 @@ static void explorer_player_keys()
                 }
 
                 player_screen_update = false; // shown right here
-                player_track_selected();
+                player_track_selected(false); // already playing: saved on pause / stop
             }
             else
             {
