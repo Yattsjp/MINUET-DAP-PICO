@@ -1,0 +1,62 @@
+;
+; I2S data output for an externally clocked bus (BCK / LRCK driven by Si5351
+; or by the DAC).  Each FIFO word is one 32-bit, MSB-first slot; the left
+; channel is sent while LRCK is low, the right channel while it is high.
+;
+; Based on pico_i2s.pio by nzc21489 (MIT License).
+;
+; in pins:  base+0 = LRCK, base+1 = BCK
+; out pin:  DATA
+;
+
+.program audio_i2s_slave
+
+bitloop0:
+    wait 0 pin 0        ; LRCK low  -> left
+    wait 1 pin 1        ; rising edge of BCK
+    out pins, 1
+    wait 0 pin 1        ; falling edge of BCK
+    jmp x-- bitloop0
+
+    mov x, isr
+
+bitloop1:
+    wait 1 pin 0        ; LRCK high -> right
+    wait 1 pin 1
+    out pins, 1
+    wait 0 pin 1
+    jmp x-- bitloop1
+
+    mov x, isr
+    jmp bitloop0
+
+; Synchronise to the start of a left channel slot
+public entry_point:
+    mov x, isr
+    wait 1 pin 0        ; LRCK high (right slot in progress)
+    wait 0 pin 1        ; falling edge of BCK
+    jmp bitloop0
+
+% c-sdk {
+static inline void audio_i2s_slave_program_init(PIO pio, uint sm, uint offset, uint data_pin, uint clock_pin_base)
+{
+    pio_sm_config c = audio_i2s_slave_program_get_default_config(offset);
+
+    sm_config_set_out_pins(&c, data_pin, 1);
+    sm_config_set_in_pins(&c, clock_pin_base);
+    sm_config_set_out_shift(&c, false, true, 32);   // MSB first, autopull 32 bit
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);  // 8 word TX FIFO
+
+    pio_sm_init(pio, sm, offset, &c);
+
+    uint pin_mask = (1u << data_pin);
+    pio_sm_set_pindirs_with_mask(pio, sm, pin_mask, pin_mask);
+    pio_sm_set_pins(pio, sm, 0);
+
+    // ISR holds the bit count per slot - 1 (used as a constant)
+    pio_sm_put_blocking(pio, sm, 32 - 1);
+    pio_sm_exec(pio, sm, pio_encode_pull(false, false));
+    pio_sm_exec(pio, sm, pio_encode_out(pio_isr, 32));
+    pio_sm_exec(pio, sm, pio_encode_jmp(offset + audio_i2s_slave_offset_entry_point));
+}
+%}

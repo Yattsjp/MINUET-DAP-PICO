@@ -24,6 +24,7 @@
  */
 
 #pragma once
+#include <cstdint>
 #include "stdio.h"
 #include <array>
 #include "utf8.h"

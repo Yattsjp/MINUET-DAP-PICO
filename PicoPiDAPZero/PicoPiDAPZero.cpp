@@ -22,14 +22,15 @@
 #include "hardware/pwm.h"
 
 #include "AudioFileSourceSD.h"
-#include "AudioGeneratorFLAC.h"
-// #include "AudioGeneratorWAV.h"
+#include "AudioGeneratorFLACPico.h"
 #include "AudioGeneratorMP3.h"
 #include "AudioGeneratorAAC.h"
 #include "AudioGeneratorOpus.h"
-#include "AudioOutputI2S.h"
+#include "AudioOutputPico.h"
+#include "audio_out.h"
 
 #include "hardware/pll.h"
+#include "hardware/vreg.h"
 #include "hardware/clocks.h"
 #include "hardware/structs/pll.h"
 #include "hardware/structs/clocks.h"
@@ -43,7 +44,30 @@ volatile file_type audio_type_pre = file_start;
 AudioFileSourceSD *source = NULL;
 AudioGenerator *decoder = NULL;
 
-AudioOutputI2S *out = NULL;
+void set_si5351(uint32_t sample_rate);
+
+static AudioOutputPico out_pico;
+AudioOutputPico *out = &out_pico;
+
+// start playing once half of the ring is filled
+#define AUDIO_PREFILL_FRAMES (AUDIO_OUT_RING_FRAMES / 2)
+
+// (re)start the I2S bus for a new sample rate
+static void audio_bus_restart(uint32_t sample_rate)
+{
+    audio_out_stop();
+    dac1->set_bit_freq(32, sample_rate);
+    set_si5351(sample_rate);
+    sleep_ms(50); // let the clocks settle
+    audio_out_start(AUDIO_PREFILL_FRAMES);
+}
+
+// drop queued audio (user skipped / stopped / seeked)
+static void audio_discard()
+{
+    out_pico.discard();
+    audio_out_clear();
+}
 
 uint8_t bit_pre = 0;
 uint32_t sampling_rate_pre = 0;
@@ -61,34 +85,13 @@ void change_volume(uint8_t vol)
     if (dac1->set_volume(vol))
 #endif
     {
-        if (out)
-        {
-            out->SetGain(1.0);
-        }
-        wav_set_gain(1.0);        
+        // the DAC has a hardware volume: keep the data bit-perfect
+        audio_out_set_gain(1.0f);
     }
     else
 #endif
     {
-        if (out)
-        {
-            if (vol == 0)
-            {
-                out->SetGain(0.f);
-            }
-            else
-            {
-                out->SetGain(powf(10.0, (((float)vol - 100.f) / 20.f)));
-            }
-        }
-        if (vol == 0)
-        {
-            wav_set_gain(0.f);
-        }
-        else
-        {
-            wav_set_gain((powf(10.0, (((float)vol - 100.f) / 20.f))));
-        }
+        audio_out_set_volume_step(vol);
     }
 }
 
@@ -247,6 +250,28 @@ bool init_sd()
     return true;
 }
 
+static bool ends_with(const string &name, const char *ext)
+{
+    size_t n = strlen(ext);
+    if (name.size() < n)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        char c = name[name.size() - n + i];
+        if (c >= 'A' && c <= 'Z')
+        {
+            c = c - 'A' + 'a';
+        }
+        if (c != ext[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void music_decoder_start()
 {
     printf("music decoder start\n");
@@ -332,144 +357,102 @@ void music_decoder_start()
 
     audio_start_seek = 0;
 
-    uint16_t buffer_count = (4096 * 4);
-
-    string flac = ".flac";
-    string opus = ".opus";
-    string wav = ".wav";
-    string mp3 = ".mp3";
-    string aac = ".aac";
-
-    file_type audio_type;
-
-    if (file_name.size() >= flac.size() &&
-        file_name.find(flac, file_name.size() - flac.size()) != std::string::npos)
+    file_type audio_type = file_start;
+    if (ends_with(file_name, ".flac"))
     {
-        if (audio_type_pre != flac_file)
-        {
-            if (decoder)
-            {
-                delete decoder;
-                decoder = NULL;
-            }
-            decoder = new AudioGeneratorFLAC();
-        }
         audio_type = flac_file;
     }
-    else if (file_name.size() >= opus.size() &&
-             file_name.find(opus, file_name.size() - opus.size()) != std::string::npos)
+    else if (ends_with(file_name, ".opus"))
     {
-        if (audio_type_pre != opus_file)
-        {
-            if (decoder)
-            {
-                delete decoder;
-                decoder = NULL;
-            }
-
-            if (out)
-            {
-                delete out;
-            }
-
-            decoder = new AudioGeneratorOpus();
-            buffer_count = (1024 * 14);
-            out = new AudioOutputI2S(buffer_count);
-        }
         audio_type = opus_file;
     }
-    else if (file_name.size() >= wav.size() &&
-             file_name.find(wav, file_name.size() - wav.size()) != std::string::npos)
+    else if (ends_with(file_name, ".wav"))
     {
-        if (audio_type_pre != wav_file)
-        {
-            if (decoder)
-            {
-                delete decoder;
-                decoder = NULL;
-            }
-            // decoder = new AudioGeneratorWAV();
-
-            if (out)
-            {
-                delete out;
-                out = NULL;
-            }
-            wav_start(pico_tag1->bits_per_sample);
-        }
-
-        audio_start_seek = pico_tag1->audio_start;
         audio_type = wav_file;
     }
-    else if (file_name.size() >= mp3.size() &&
-             file_name.find(mp3, file_name.size() - mp3.size()) != std::string::npos)
+    else if (ends_with(file_name, ".mp3"))
     {
-        if (audio_type_pre != mp3_file)
-        {
-            if (decoder)
-            {
-                delete decoder;
-                decoder = NULL;
-            }
-            decoder = new AudioGeneratorMP3();
-        }
         audio_type = mp3_file;
-        audio_start_seek = pico_tag1->audio_start - pico_tag1->audio_start % pico_tag1->frame_size;
     }
-    else if (file_name.size() >= aac.size() &&
-             file_name.find(aac, file_name.size() - aac.size()) != std::string::npos)
+    else if (ends_with(file_name, ".aac"))
     {
-        if (audio_type_pre != aac_file)
-        {
-            if (decoder)
-            {
-                delete decoder;
-                decoder = NULL;
-            }
-            decoder = new AudioGeneratorAAC();
-        }
         audio_type = aac_file;
     }
 
-    if (audio_type != wav_file)
+    if (audio_type == file_start)
     {
+        printf("not an audio file\n");
+        return;
+    }
+
+    // (re)create the decoder when the format changes
+    if (audio_type != audio_type_pre)
+    {
+        if (decoder)
+        {
+            delete decoder;
+            decoder = NULL;
+        }
         if (audio_type_pre == wav_file)
         {
             wav_end();
-            out = new AudioOutputI2S(buffer_count);
-            out->SetRate(pico_tag1->sampling_rate);
-            out->SetBitsPerSample(pico_tag1->bits_per_sample);
-            out->SetGain(1.0);
-            out->begin(true);
         }
-
-        if ((pico_tag1->bits_per_sample != bit_pre) || (pico_tag1->sampling_rate != sampling_rate_pre))
+        switch (audio_type)
         {
-            if (out)
-            {
-                delete out;
-                out = NULL;
-            }
-
-            dac1->set_bit_freq(32, pico_tag1->sampling_rate);
-            set_si5351(pico_tag1->sampling_rate);
-
-            sleep_ms(50);
-            out = new AudioOutputI2S(buffer_count);
-            out->SetRate(pico_tag1->sampling_rate);
-            out->SetBitsPerSample(pico_tag1->bits_per_sample);
-            // out->SetGain(1.0);
-            change_volume(volume);
-            out->begin(true);
+        case flac_file:
+            decoder = new AudioGeneratorFLACPico();
+            break;
+        case opus_file:
+            decoder = new AudioGeneratorOpus();
+            break;
+        case mp3_file:
+            decoder = new AudioGeneratorMP3();
+            break;
+        case aac_file:
+            decoder = new AudioGeneratorAAC();
+            break;
+        default:
+            break;
         }
+    }
 
-        bit_pre = pico_tag1->bits_per_sample;
-        sampling_rate_pre = pico_tag1->sampling_rate;
-        audio_type_pre = audio_type;
+    // the I2S clocks only have to be touched when the sample rate changes
+    if ((pico_tag1->sampling_rate != sampling_rate_pre) || !audio_out_running())
+    {
+        audio_bus_restart(pico_tag1->sampling_rate);
+    }
+    else if (pico_tag1->bits_per_sample != bit_pre)
+    {
+        dac1->set_bit_freq(32, pico_tag1->sampling_rate);
+    }
 
-        string music_file_path = music_path + "/" + musics[music_select];
-        printf("file path = %s\n", music_file_path.c_str());
-        if (source->open(music_file_path.c_str()))
+    bit_pre = pico_tag1->bits_per_sample;
+    sampling_rate_pre = pico_tag1->sampling_rate;
+    audio_type_pre = audio_type;
+
+    string music_file_path = music_path + "/" + musics[music_select];
+    printf("file path = %s\n", music_file_path.c_str());
+
+    if (audio_type == wav_file)
+    {
+        audio_start_seek = pico_tag1->audio_start;
+        wav_start(pico_tag1->bits_per_sample);
+        wav_set_channels(pico_tag1->channel);
+        wav_open(music_file_path);
+        wav_seek(audio_start_seek);
+        wav_set_end_byte(pico_tag1->audio_end);
+        wav_playing = true;
+    }
+    else
+    {
+        if (audio_type == mp3_file)
+        {
+            audio_start_seek = pico_tag1->audio_start - pico_tag1->audio_start % pico_tag1->frame_size;
+        }
+        out_pico.SetRate(pico_tag1->sampling_rate);
+        out_pico.SetBitsPerSample(pico_tag1->bits_per_sample);
+
+        if (decoder && source->open(music_file_path.c_str()))
         {
             decoder->begin(source, out);
             if (audio_start_seek > 0)
@@ -482,50 +465,18 @@ void music_decoder_start()
             printf("failed to open music file\n");
         }
     }
-    else
-    {
-        if ((pico_tag1->bits_per_sample != bit_pre) || (pico_tag1->sampling_rate != sampling_rate_pre))
-        {
-            if (out)
-            {
-                delete out;
-                out = NULL;
-            }
-
-            dac1->set_bit_freq(32, pico_tag1->sampling_rate);
-            set_si5351(pico_tag1->sampling_rate);
-
-            sleep_ms(50);
-
-            if (audio_type_pre == wav_file)
-            {
-                wav_end();
-                wav_start(pico_tag1->bits_per_sample);
-            }
-        }
-
-        bit_pre = pico_tag1->bits_per_sample;
-        sampling_rate_pre = pico_tag1->sampling_rate;
-        audio_type_pre = wav_file;
-
-        string music_file_path = music_path + "/" + musics[music_select];
-        printf("file path = %s\n", music_file_path.c_str());
-
-        wav_open(music_file_path);
-        wav_seek(audio_start_seek);
-        wav_set_end_byte(pico_tag1->audio_end);
-        wav_playing = true;
-    }
 
     play_start = to_ms_since_boot(get_absolute_time());
     music_playing = true;
 
+    // start silent, the main loop restores the volume (avoids a pop)
     change_volume(0);
     volume_pre = 0;
 }
 
 void seek_audio()
 {
+    audio_discard();
     uint32_t seek_point = 0;
     uint32_t duration4seek = 300; // set 300 for unknown duration music file
     if (duration != 0)
@@ -734,8 +685,32 @@ void next_music_repeat_all()
     }
 }
 
+// System clock. 200 MHz is within the RP2040's supported range at 1.15 V
+// and gives the decoders (FLAC 192 kHz / 24 bit) enough headroom.
+// The I2S bus is clocked externally, so this does not change any audio clock.
+#ifndef SYS_CLOCK_KHZ
+#define SYS_CLOCK_KHZ 200000
+#endif
+
+static void setup_system_clock()
+{
+#if SYS_CLOCK_KHZ > 200000
+    vreg_set_voltage(VREG_VOLTAGE_1_20);
+    sleep_ms(2);
+#elif SYS_CLOCK_KHZ > 133000
+    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    sleep_ms(2);
+#endif
+    if (!set_sys_clock_khz(SYS_CLOCK_KHZ, false))
+    {
+        set_sys_clock_pll(1596 * MHZ, 6, 2); // 133 MHz (original setting)
+    }
+}
+
 int main()
 {
+    setup_system_clock();
+
 #ifdef ModelB
     i2c_inst_t i2c_port1 = get_i2c_port(sda_pin2, scl_pin2);
     setup_i2c(sda_pin2, scl_pin2, i2c_port1);
@@ -869,8 +844,6 @@ int main()
     }
 #endif
 
-    set_sys_clock_pll(1596 * MHZ, 6, 2); // 133MHz
-
     board_init();
     tusb_init();
     usb_serial_init();
@@ -935,7 +908,7 @@ int main()
                 }
                 if (!wav_loop())
                 {
-                    wav_stop();
+                    wav_end(); // natural end: keep the queued tail playing
                     if (playing_mode == playing_mode_repeat_1)
                     {
                         play_start = to_ms_since_boot(get_absolute_time());
@@ -1138,10 +1111,11 @@ int main()
             {
                 wav_stop();
             }
-            else
+            else if (decoder)
             {
                 decoder->stop();
             }
+            audio_discard();
             pause = false;
             let_music_stop = false;
             music_playing = false;
@@ -1210,15 +1184,11 @@ int main()
                 decoder = NULL;
             }
 
-            if (out)
-            {
-                delete out;
-            }
-
             if (audio_type_pre == wav_file)
             {
                 wav_end();
             }
+            audio_out_stop();
             uac2_main();
         }
 

@@ -10,7 +10,7 @@ add_library(pico_uac2 STATIC
         )
 
 target_link_libraries(pico_uac2 pico_stdlib tinyusb_device
-  tinyusb_board pico_audio_i2s si5351 hardware_i2c)
+  tinyusb_board pico_audio_i2s si5351 hardware_i2c audio_out)
 #-------------------------------------
 
 #-- Pico Pi DAP Zero Model B --
@@ -25,5 +25,5 @@ target_compile_definitions(pico_uac2_ModelB PRIVATE
 )
 
 target_link_libraries(pico_uac2_ModelB pico_stdlib tinyusb_device
-  tinyusb_board pico_audio_i2s si5351 hardware_i2c)
+  tinyusb_board pico_audio_i2s si5351 hardware_i2c audio_out)
 #-------------------------------------

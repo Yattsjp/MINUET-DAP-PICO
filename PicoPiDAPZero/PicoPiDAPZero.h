@@ -252,6 +252,7 @@ extern void wav_stop();
 extern void wav_seek(uint32_t seek_point);
 extern void wav_end();
 extern void wav_set_gain(float gain);
+extern void wav_set_channels(uint8_t channels);
 extern void wav_set_end_byte(uint32_t end_byte);
 
 #endif // PICOPIDAPZERO_H

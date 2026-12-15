@@ -1,0 +1,87 @@
+/*
+ * audio_out : I2S output engine for Pico Pi DAP Zero
+ *
+ * - One statically allocated ring buffer of 32-bit stereo frames
+ *   (no heap allocation -> no fragmentation when switching formats)
+ * - Two chained DMA channels, so the IRQ has a whole period of slack
+ * - On underrun the DMA plays a silent period instead of stale data
+ * - Samples are always sent as 32-bit, MSB aligned (left justified)
+ * - Volume is applied in integer arithmetic on the 32-bit samples
+ *
+ * Everything (write functions and the DMA IRQ) runs on core0.
+ */
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// frames per DMA period (one frame = L + R = 8 bytes)
+#ifndef AUDIO_OUT_PERIOD_FRAMES
+#define AUDIO_OUT_PERIOD_FRAMES 256
+#endif
+
+// number of periods in the ring
+#ifndef AUDIO_OUT_PERIODS
+#define AUDIO_OUT_PERIODS 32
+#endif
+
+#define AUDIO_OUT_RING_FRAMES (AUDIO_OUT_PERIOD_FRAMES * AUDIO_OUT_PERIODS)
+
+// Claim the PIO state machine and DMA channels (call once).
+void audio_out_init(void);
+
+// Stop the bus (DMA + PIO) and drop everything that is buffered.
+// Call before changing the I2S clocks.
+void audio_out_stop(void);
+
+// Re-synchronise to the (new) I2S clocks and start streaming.
+// Output starts with silence until `prefill_frames` frames are buffered
+// (or audio_out_flush() is called).
+void audio_out_start(uint32_t prefill_frames);
+
+// True while the DMA is running.
+bool audio_out_running(void);
+
+// Drop buffered audio, keep the bus running (plays silence).
+void audio_out_clear(void);
+
+// Pad the last partial period with silence so that it gets played.
+void audio_out_flush(void);
+
+// Frames that can be written right now.
+uint32_t audio_out_free_frames(void);
+
+// Frames that are buffered and not yet played.
+uint32_t audio_out_buffered_frames(void);
+
+// Number of silent periods inserted because the ring was empty while
+// audio was expected (for diagnostics).
+uint32_t audio_out_underruns(void);
+
+// Gain: linear, 0.0 .. 1.0
+void audio_out_set_gain(float gain);
+// Gain from a 0..100 volume step (1 step = 1 dB, 100 = 0 dB, 0 = mute)
+void audio_out_set_volume_step(uint8_t vol);
+void audio_out_set_mute(bool mute);
+
+// ---- writers. All return the number of frames actually written ----
+
+// interleaved 32-bit stereo, MSB aligned
+uint32_t audio_out_write_s32(const int32_t *lr, uint32_t frames);
+
+// interleaved 16-bit; channels = 1 or 2
+uint32_t audio_out_write_s16(const int16_t *src, uint32_t frames, uint32_t channels);
+
+// packed little-endian 24-bit (WAV); channels = 1 or 2
+uint32_t audio_out_write_s24le(const uint8_t *src, uint32_t frames, uint32_t channels);
+
+// planar, right justified integers with `bits` valid bits (FLAC decoder output)
+uint32_t audio_out_write_planar(const int32_t *left, const int32_t *right, uint32_t frames, uint32_t bits);
+
+#ifdef __cplusplus
+}
+#endif
