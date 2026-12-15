@@ -180,7 +180,12 @@ namespace ui
         void draw_body();
         void draw_badges();
         void draw_detail_rows();
-        void draw_detail_row(int row);
+        void draw_detail_row(int row, int offset = 0);
+        const Text &detail_text(int row) const;
+        void detail_rows_start(uint32_t now, int from);
+        int dt_row = -1;   // standard view: the row that scrolls
+        int dt_offset = 0;
+        Marquee dt_mq;
         void draw_info_row(uint32_t now, int y_shift_old, int y_shift_new);
         void draw_info_item(Canvas &c, int i, int y, int offset);
         void draw_time(const TimeInfo &tm, uint32_t now);

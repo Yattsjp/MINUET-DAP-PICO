@@ -347,6 +347,11 @@ namespace ui
         {
             text_rows_start(now, 0);
         }
+        dt_row = -1;
+        if (vmode == view_standard)
+        {
+            detail_rows_start(now, 0);
+        }
         time_dirty = true;
         if (has_time_row())
         {
@@ -1417,14 +1422,35 @@ namespace ui
         }
     }
 
-    void Player::draw_detail_row(int row)
+    const Text &Player::detail_text(int row) const
+    {
+        return row == 0 ? t_title : (row == 1 ? t_artist : t_album);
+    }
+
+    void Player::draw_detail_row(int row, int offset)
     {
         int y = detail_row_y[row];
         Canvas c = begin(0, y, screen_w, 24, col::bg);
-        const Text &t = row == 0 ? t_title : (row == 1 ? t_artist : t_album);
         uint16_t cc = row == 0 ? col::text : (row == 1 ? col::accent : col::text2);
-        boxed_text(c, 8, 234, y + 2, t, font_main, cc, 0, col::bg);
+        boxed_text(c, 8, 234, y + 2, detail_text(row), font_main, cc, offset, col::bg);
         end(c);
+    }
+
+    // standard view: scroll the next row (from `from`) that does not fit
+    void Player::detail_rows_start(uint32_t now, int from)
+    {
+        dt_row = -1;
+        dt_offset = 0;
+        for (int k = 0; k < 3; k++)
+        {
+            int r = (from + k) % 3;
+            if (text_width(detail_text(r), font_main) > 234 - 8)
+            {
+                dt_row = r;
+                dt_mq.start(text_width(detail_text(r), font_main), 234 - 8, now);
+                break;
+            }
+        }
     }
 
     void Player::draw_info_item(Canvas &c, int i, int y, int offset)
@@ -1565,7 +1591,7 @@ namespace ui
         }
         else if (vmode == view_standard)
         {
-            draw_detail_row(2);
+            draw_detail_row(2, dt_row == 2 ? dt_offset : 0);
         }
     }
 
@@ -1626,6 +1652,29 @@ namespace ui
         {
             toast_on = false;
             restore_toast_row(now);
+        }
+
+        if (vmode == view_standard && dt_row >= 0)
+        {
+            bool covered = toast_on && dt_row == 2;
+            int off = dt_mq.offset(now);
+            if (dt_mq.finished(now))
+            {
+                int done = dt_row;
+                if (!covered)
+                {
+                    draw_detail_row(done, 0);
+                }
+                detail_rows_start(now, done + 1);
+            }
+            else if (off != dt_offset)
+            {
+                dt_offset = off;
+                if (!covered)
+                {
+                    draw_detail_row(dt_row, off);
+                }
+            }
         }
 
         if (vmode == view_text && tx_row >= 0)
