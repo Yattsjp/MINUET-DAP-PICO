@@ -8,4 +8,5 @@ fatfs/
 ESP8266Audio/
 sd_pico/
 pico_sdio/
-SPI_pico/dist/
+SPI_pico/
+dist/
