@@ -327,6 +327,7 @@ namespace spectrum
     static float lr_pk_v[2] = {0, 0};
     static uint8_t lr_hold[2] = {0, 0};
     static const float lr_floor = -48.0f;
+    static const float lr_offset_db = vu_ref_db - 2.0f; // +2 VU -> 0 dB
 
     static float to_pos(float db)
     {
@@ -340,8 +341,10 @@ namespace spectrum
         uint32_t pk[2] = {pk_l, pk_r};
         for (int ch = 0; ch < 2; ch++)
         {
-            float rdb = ms[ch] ? 10.0f * log10f((float)ms[ch] / (32767.0f * 32767.0f)) + 3.01f + gain_db : -100.0f;
-            float pdb = pk[ch] ? 20.0f * log10f((float)pk[ch] / 32767.0f) + gain_db : -100.0f;
+            // same calibration as the VU meter: the level that pins the VU
+            // needle (+2 VU) reaches 0 dB here
+            float rdb = ms[ch] ? 10.0f * log10f((float)ms[ch] / (32767.0f * 32767.0f)) + 3.01f + gain_db + lr_offset_db : -100.0f;
+            float pdb = pk[ch] ? 20.0f * log10f((float)pk[ch] / 32767.0f) + gain_db + lr_offset_db : -100.0f;
             float rp = to_pos(rdb), pp = to_pos(pdb);
             // RMS: fast up, slow down; peak: instant up, hold, then fall
             lr_rms_v[ch] += (rp - lr_rms_v[ch]) * (rp > lr_rms_v[ch] ? 0.9f : 0.35f);
