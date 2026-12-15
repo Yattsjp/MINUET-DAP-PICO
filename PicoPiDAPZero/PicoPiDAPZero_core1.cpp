@@ -904,6 +904,7 @@ static void spectrum_service()
 {
     static uint32_t last = 0;
     static int16_t buf[spectrum::fft_n];
+    static int16_t side[spectrum::fft_n];
     static bool idle_drawn = false;
     uint32_t now = now_ms();
     // the level meter (style 7) is updated more often: it should be quick
@@ -918,7 +919,7 @@ static void spectrum_service()
     float g = audio_out_get_gain();
     uint32_t ms_l = 0, ms_r = 0, pk_l = 0, pk_r = 0;
     bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
-                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r) == (uint32_t)spectrum::fft_n);
+                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r, side) == (uint32_t)spectrum::fft_n);
     if (have)
     {
         spectrum::configure((int)(rate / step));
@@ -927,6 +928,7 @@ static void spectrum_service()
         spectrum::vu_update(ms_l, ms_r, gain_db);
         spectrum::lr_update(ms_l, ms_r, pk_l, pk_r, gain_db);
         ui::set_wave(buf, spectrum::fft_n);
+        ui::set_stereo(buf, side, spectrum::fft_n);
         idle_drawn = false;
     }
     else
@@ -935,6 +937,7 @@ static void spectrum_service()
         spectrum::lr_decay();
         static const int16_t flat[2] = {0, 0};
         ui::set_wave(flat, 2);
+        ui::set_stereo(flat, flat, 2);
         if (spectrum::idle())
         {
             if (idle_drawn)
@@ -2210,7 +2213,6 @@ enum QuickId
     qm_repeat,
     qm_shuffle,
     qm_bright,
-    qm_spectrum,
     qm_filter,
 };
 static vector<ui::ListItem> qm_items;
@@ -2220,26 +2222,6 @@ static int qm_sel = 1;
 static bool shuffle_mode()
 {
     return (playing_mode == playing_mode_shuffle) || (playing_mode == playing_mode_shuffle_all);
-}
-
-// spectrum choices: -1 = off (standard view), then the styles chosen in System
-static vector<int> spectrum_choices()
-{
-    vector<int> v;
-    v.push_back(-1);
-    for (int i = 0; i < ui::spectrum_styles; i++)
-    {
-        if (spectrum_mask & (1u << i))
-        {
-            v.push_back(i);
-        }
-    }
-    return v;
-}
-
-static int spectrum_current()
-{
-    return g_player.spectrum_on() ? g_player.spectrum_style() : -1;
 }
 
 static void quick_build()
@@ -2271,11 +2253,6 @@ static void quick_build()
     char b[24];
     snprintf(b, sizeof(b), "明るさ %d / %d", brightness_levels - brightness_select, brightness_levels);
     row(qm_bright, ui::icon_sun, b);
-    if (!usb_dac_mode && (spectrum_mask != 0))
-    {
-        int cur = spectrum_current();
-        row(qm_spectrum, ui::icon_wave, cur < 0 ? "スペクトラム オフ" : ui::spectrum_style_name(cur));
-    }
     if (dac1->get_digital_filter_num() > 0)
     {
         row(qm_filter, ui::icon_sliders, trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter)));
@@ -2333,34 +2310,6 @@ static void quick_change(int dir)
         status_draw();
         break;
     }
-    case qm_spectrum:
-    {
-        vector<int> ch = spectrum_choices();
-        int cur = spectrum_current();
-        int at = 0;
-        for (int i = 0; i < (int)ch.size(); i++)
-        {
-            if (ch[i] == cur)
-            {
-                at = i;
-            }
-        }
-        at = (at + dir + (int)ch.size()) % (int)ch.size();
-        g_player.choose_view(ch[at]); // drawn when the menu closes
-        break;
-    }
-    case qm_bright:
-        brightness_select -= dir; // right: brighter
-        if (brightness_select < 0)
-        {
-            brightness_select = 0;
-        }
-        if (brightness_select >= brightness_levels)
-        {
-            brightness_select = brightness_levels - 1;
-        }
-        pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
-        break;
     case qm_filter:
     {
         int num = dac1->get_digital_filter_num();

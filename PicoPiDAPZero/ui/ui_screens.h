@@ -37,7 +37,7 @@ namespace ui
     };
     const char *view_name(ViewMode m);
 
-    constexpr int spectrum_styles = 10;
+    constexpr int spectrum_styles = 13;
     constexpr uint16_t spectrum_default_mask = 0x1F; // the first five
 
     // ---- status bar -----------------------------------------------------
@@ -211,6 +211,7 @@ namespace ui
     // needle positions (0..1024, see spectrum::vu_pos) for the meter style
     void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);
     void set_wave(const int16_t *samples, int n);                // oscilloscope
+    void set_stereo(const int16_t *mid, const int16_t *side, int n); // goniometer
     void set_lr(int rms_l, int rms_r, int peak_l, int peak_r);   // level meter, 0..1024
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style);
 

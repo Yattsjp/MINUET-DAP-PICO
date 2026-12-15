@@ -75,8 +75,9 @@ float audio_out_get_gain(void); // current software gain (0 when muted)
 // averaged per sample; 0 if not enough audio is queued. Safe from core1.
 // ms_l / ms_r (optional): mean square of each channel, pk_l / pk_r: peak
 // (16-bit scale).
+// side (optional): (L-R)/2 of the same samples (goniometer).
 uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l = nullptr, uint32_t *ms_r = nullptr,
-                             uint32_t *pk_l = nullptr, uint32_t *pk_r = nullptr);
+                             uint32_t *pk_l = nullptr, uint32_t *pk_r = nullptr, int16_t *side = nullptr);
 
 // ---- writers. All return the number of frames actually written ----
 

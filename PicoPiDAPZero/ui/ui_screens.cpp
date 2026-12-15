@@ -492,7 +492,8 @@ namespace ui
     const char *spectrum_style_name(int style)
     {
         static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル",
-                                                 "ウォーターフォール", "ドットマトリクス", "レベルメーター", "オシロスコープ", "レインボー"};
+                                                 "ウォーターフォール", "ドットマトリクス", "レベルメーター", "オシロスコープ", "レインボー",
+                                                 "ゴニオメーター", "3Dスペクトラム", "パーティクル"};
         return n[(style >= 0 && style < spectrum_styles) ? style : 0];
     }
 
@@ -983,6 +984,239 @@ namespace ui
         });
     }
 
+
+    // sine table, one turn = 256 steps, Q14 (also used by the vinyl record)
+    static int16_t sin_q14[256];
+    static void trig_init()
+    {
+        static bool done = false;
+        if (done)
+        {
+            return;
+        }
+        done = true;
+        for (int i = 0; i < 256; i++)
+        {
+            sin_q14[i] = (int16_t)lround(16384.0 * sin(i * 2.0 * 3.14159265358979 / 256.0));
+        }
+    }
+
+    // ---- 10: goniometer (stereo vectorscope) ----------------------------------
+    // mid (L+R) up, side (L-R) across: a mono signal is a vertical line, wide
+    // stereo a cloud; the last frames stay visible, fading out
+    static const int gonio_pts = 256, gonio_frames = 4;
+    static int8_t gonio_x[gonio_frames][gonio_pts], gonio_y[gonio_frames][gonio_pts];
+    static int gonio_head = 0;
+
+    void set_stereo(const int16_t *mid, const int16_t *side, int n)
+    {
+        int peak = 1;
+        for (int i = 0; i < n; i++)
+        {
+            int a = mid[i] < 0 ? -mid[i] : mid[i];
+            int b = side[i] < 0 ? -side[i] : side[i];
+            peak = a > peak ? a : peak;
+            peak = b > peak ? b : peak;
+        }
+        // automatic gain (up to x8) so quiet music still fills the scope
+        int g = (int)((int64_t)32767 * 256 * 9 / 10 / peak);
+        g = g > 2048 ? 2048 : (g < 256 ? 256 : g);
+        gonio_head = (gonio_head + 1) % gonio_frames;
+        for (int i = 0; i < gonio_pts; i++)
+        {
+            int k = (n > 0) ? (i * n) / gonio_pts : 0;
+            int m = (n > 0) ? (int)(((int64_t)mid[k] * g / 256) >> 9) : 0;  // +-64
+            int s = (n > 0) ? (int)(((int64_t)side[k] * g / 256) >> 9) : 0;
+            gonio_y[gonio_head][i] = (int8_t)(m > 63 ? 63 : (m < -63 ? -63 : m));
+            gonio_x[gonio_head][i] = (int8_t)(s > 63 ? 63 : (s < -63 ? -63 : s));
+        }
+    }
+
+    static void draw_goniometer()
+    {
+        const int cx = screen_w / 2, cy = (spec_y0 + spec_y1) / 2;
+        const int r = (spec_y1 - spec_y0) / 2 - 4; // 79
+        uint16_t grid = blend(col::bg, col::line, 140);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            // diamond frame (L / R axes at 45 degrees) and the M / S axes
+            for (int i = -r; i <= r; i++)
+            {
+                int d = r - (i < 0 ? -i : i);
+                fill_rect(c, cx + i, cy - d, 1, 1, grid);
+                fill_rect(c, cx + i, cy + d, 1, 1, grid);
+            }
+            fill_rect(c, cx, cy - r, 1, 2 * r + 1, blend(col::bg, col::line, 90));
+            hline(c, cx - r, cy, 2 * r + 1, blend(col::bg, col::line, 90));
+            for (int f = gonio_frames - 1; f >= 0; f--)
+            {
+                int fr = (gonio_head - f + gonio_frames) % gonio_frames;
+                uint16_t cl = blend(col::bg, f == 0 ? blend(col::accent, rgb(255, 255, 255), 100) : col::accent,
+                                    256 - f * 56);
+                for (int i = 0; i < gonio_pts; i++)
+                {
+                    int x = cx + (gonio_x[fr][i] * r) / 64;
+                    int y = cy - (gonio_y[fr][i] * r) / 64;
+                    fill_rect(c, x, y, 2, 2, cl);
+                }
+            }
+        });
+    }
+
+    // ---- 11: 3D spectrum (ridge lines) ---------------------------------------
+    // the last frames as lines one behind the other; the newest in front
+    static const int ridge_rows = 16;
+    static uint8_t ridge[ridge_rows][32];
+    static int ridge_head = 0;
+
+    static void draw_ridges(const uint8_t *levels, int bands)
+    {
+        ridge_head = (ridge_head + 1) % ridge_rows;
+        for (int b = 0; b < 32; b++)
+        {
+            ridge[ridge_head][b] = (b < bands) ? levels[b] : 0;
+        }
+        const int front = spec_y1 - 4, back = spec_y0 + 44;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int k = ridge_rows - 1; k >= 0; k--) // oldest (back) first
+            {
+                const uint8_t *row = ridge[(ridge_head - k + ridge_rows) % ridge_rows];
+                int base = front - (k * (front - back)) / (ridge_rows - 1);
+                int width = 216 - k * 6;                      // narrower further back
+                int x0 = (screen_w - width) / 2;
+                int amp = 70 - k * 3;                         // lower further back
+                uint16_t line = blend(col::bg, blend(col::accent, rgb(255, 255, 255), k == 0 ? 120 : 0),
+                                      256 - k * 13);
+                int prev = -1;
+                for (int x = 0; x < width; x++)
+                {
+                    // smooth interpolation between band centres
+                    int pos = (x * (bands - 1) * 256) / (width - 1);
+                    int b = pos >> 8, f = pos & 255;
+                    int s = (f * f * (768 - 2 * f)) >> 16;
+                    int v = (b + 1 < bands) ? ((row[b] * (256 - s) + row[b + 1] * s) >> 8) : row[b];
+                    // the ends of each line taper to the base line
+                    int edge = width / 8;
+                    int d = x < width - 1 - x ? x : width - 1 - x;
+                    if (d < edge)
+                    {
+                        v = (v * d) / edge;
+                    }
+                    int top = base - (v * amp) / 255;
+                    // hide what is behind, then the line
+                    fill_rect(c, x0 + x, top, 1, base - top + 1, col::bg);
+                    int y0 = prev < 0 ? top : prev;
+                    int lo = y0 < top ? y0 : top, hi = y0 < top ? top : y0;
+                    fill_rect(c, x0 + x, lo, 1, hi - lo + 1, line);
+                    prev = top;
+                }
+            }
+        });
+    }
+
+    // ---- 12: particles ---------------------------------------------------------
+    // bursts from the centre on the beat (low bands); each band shoots its own
+    // colour, louder = faster; a ring breathes with the bass
+    struct Particle
+    {
+        int16_t x, y, vx, vy; // 1/16 px
+        uint8_t life, hue;
+    };
+    static const int max_particles = 96;
+    static Particle parts[max_particles];
+    static uint32_t part_rng = 0x2545F491u;
+    static int bass_avg = 0;
+
+    static uint32_t prand()
+    {
+        part_rng ^= part_rng << 13;
+        part_rng ^= part_rng >> 17;
+        part_rng ^= part_rng << 5;
+        return part_rng;
+    }
+
+    static void draw_particles(const uint8_t *levels, int bands)
+    {
+        trig_init();
+        const int cx = screen_w / 2, cy = (spec_y0 + spec_y1) / 2;
+        int bass = (levels[0] + levels[1] + levels[2] + levels[3]) / 4;
+        int kick = bass - bass_avg;
+        bass_avg = (bass_avg * 7 + bass) / 8;
+        // new particles: each band now and then (more often when loud), and
+        // a burst on a kick
+        auto spawn_one = [&](int b, int level) {
+            for (int i = 0; i < max_particles; i++)
+            {
+                if (parts[i].life == 0)
+                {
+                    int a = (int)(prand() & 255);
+                    int sp = 12 + (level * 48) / 255 + (int)(prand() & 7);
+                    parts[i].x = (int16_t)(cx * 16);
+                    parts[i].y = (int16_t)(cy * 16);
+                    parts[i].vx = (int16_t)((sin_q14[(a + 64) & 255] * sp) >> 14);
+                    parts[i].vy = (int16_t)((sin_q14[a] * sp) >> 14);
+                    parts[i].life = 255;
+                    parts[i].hue = (uint8_t)((b * 255) / (bands > 1 ? bands - 1 : 1));
+                    return;
+                }
+            }
+        };
+        for (int b = 0; b < bands; b += 2)
+        {
+            if ((int)(prand() & 511) < levels[b])
+            {
+                spawn_one(b, levels[b]);
+            }
+        }
+        for (int k = 0; kick > 10 && k < kick / 2; k++)
+        {
+            spawn_one((int)(prand() % 4), 255);
+        }
+        for (int i = 0; i < max_particles; i++)
+        {
+            Particle &p = parts[i];
+            if (p.life == 0)
+            {
+                continue;
+            }
+            p.x = (int16_t)(p.x + p.vx);
+            p.y = (int16_t)(p.y + p.vy);
+            int px = p.x / 16, py = p.y / 16;
+            if (px < -4 || px > screen_w + 4 || py < spec_y0 - 4 || py > spec_y1 + 4 || p.life < 12)
+            {
+                p.life = 0;
+                continue;
+            }
+            p.life = (uint8_t)(p.life - 6);
+        }
+        int ring_r = 10 + (bass * 40) / 255;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            // the ring and a soft core
+            for (int a = 0; a < 256; a += 2)
+            {
+                int x = cx + ((sin_q14[(a + 64) & 255] * ring_r) >> 14);
+                int y = cy + ((sin_q14[a] * ring_r) >> 14);
+                fill_rect(c, x, y, 2, 2, blend(col::bg, col::accent, 120 + bass / 2));
+            }
+            fill_circle8(c, cx * 8, cy * 8, (4 + bass / 32) * 8, blend(col::bg, col::accent, 160));
+            for (int i = 0; i < max_particles; i++)
+            {
+                const Particle &p = parts[i];
+                if (p.life == 0)
+                {
+                    continue;
+                }
+                uint16_t cl = blend(col::bg, hue_color(p.hue * 5), p.life);
+                int px = p.x / 16, py = p.y / 16;
+                // a short tail along the way it came
+                int tx = (p.x - p.vx * 2) / 16, ty = (p.y - p.vy * 2) / 16;
+                fill_rect(c, (px + tx) / 2, (py + ty) / 2, 2, 2, blend(col::bg, cl, 120));
+                fill_rect(c, tx, ty, 1, 1, blend(col::bg, cl, 70));
+                fill_rect(c, px - 1, py - 1, 3, 3, blend(col::bg, cl, 110));
+                fill_rect(c, px, py, 2, 2, cl);
+            }
+        });
+    }
+
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
@@ -1014,6 +1248,18 @@ namespace ui
         else if (style == 9)
         {
             draw_rainbow(levels, peaks, bands);
+        }
+        else if (style == 10)
+        {
+            draw_goniometer();
+        }
+        else if (style == 11)
+        {
+            draw_ridges(levels, bands);
+        }
+        else if (style == 12)
+        {
+            draw_particles(levels, bands);
         }
         else if (style == 2) // mirrored around the centre line
         {
@@ -1203,21 +1449,6 @@ namespace ui
 
     // ---- vinyl record (no artwork) ----------------------------------------------
     // Drawn once; while playing only the label is redrawn, rotated.
-
-    static int16_t sin_q14[256];
-    static void trig_init()
-    {
-        static bool done = false;
-        if (done)
-        {
-            return;
-        }
-        done = true;
-        for (int i = 0; i < 256; i++)
-        {
-            sin_q14[i] = (int16_t)lround(16384.0 * sin(i * 2.0 * 3.14159265358979 / 256.0));
-        }
-    }
 
     struct Disc
     {
