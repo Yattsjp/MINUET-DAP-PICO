@@ -283,11 +283,10 @@ extern volatile bool wait_core1_setup;
 #define scl_pin2 25
 #endif
 
-// Hold switch (all keys locked while it connects the pin to GND):
-//   GPIO 14 on every board (free: the SD card runs with one data line;
-//   GPIO 14 is DAT2 of a 4-bit bus, so a 4-bit build needs another pin).
-//   The Model B slide switch (GPIO 23) works as a hold switch as well.
-#define hold_pin 14
+// Hold switch (all keys locked while it connects the pin to GND): the Model B
+// slide switch (GPIO 23). The SD card runs on a 4-bit bus (GPIO 12-15), so
+// a Raspberry Pi Pico has no free pin for one on the standard board (GPIO 14,
+// used before, is DAT2 of the card: it read the card's data as "hold").
 #define hold_pin_model_b 23
 
 // One firmware for every board: found at start-up, the System screen can

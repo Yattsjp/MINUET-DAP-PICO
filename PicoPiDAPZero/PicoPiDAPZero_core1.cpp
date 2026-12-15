@@ -275,7 +275,7 @@ static uint32_t vol_highlight_until = 0;
 // hold switch on (pin pulled to GND): keys locked
 static bool hold_on()
 {
-    return !gpio_get(hold_pin) || (board_model_b && !gpio_get(hold_pin_model_b));
+    return board_model_b && !gpio_get(hold_pin_model_b);
 }
 
 static void status_draw()
@@ -3070,12 +3070,8 @@ void core1()
     // display brightness
     pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
 
-    // hold switch: input with pull-up, nothing fitted = not held (on a
-    // Raspberry Pi Pico GPIO 23 sets the power supply mode, so the standard
-    // board uses GPIO 14)
-    gpio_init(hold_pin);
-    gpio_set_dir(hold_pin, GPIO_IN);
-    gpio_pull_up(hold_pin);
+    // hold switch: the Model B slide switch, input with pull-up (on a
+    // Raspberry Pi Pico GPIO 23 sets the power supply mode: not touched)
     if (board_model_b)
     {
         gpio_init(hold_pin_model_b); // its slide switch
