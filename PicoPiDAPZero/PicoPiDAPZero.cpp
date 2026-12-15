@@ -26,6 +26,8 @@
 #include "AudioGeneratorMP3.h"
 #include "AudioGeneratorAAC.h"
 #include "AudioGeneratorOpus.h"
+#include "AudioGeneratorM4A.h"
+#include "m4a_tag.h"
 #include "AudioOutputPico.h"
 #include "audio_out.h"
 
@@ -581,6 +583,10 @@ void music_decoder_start()
     {
         audio_type = aac_file;
     }
+    else if (is_m4a_name(file_name))
+    {
+        audio_type = m4a_file;
+    }
 
     if (audio_type == file_start)
     {
@@ -613,6 +619,9 @@ void music_decoder_start()
             break;
         case aac_file:
             decoder = new AudioGeneratorAAC();
+            break;
+        case m4a_file:
+            decoder = new AudioGeneratorM4A();
             break;
         default:
             break;
@@ -704,6 +713,16 @@ void seek_audio()
     else
     {
         playing_time_now = (int)((to_ms_since_boot(get_absolute_time()) - play_start));
+    }
+
+    if (audio_type_pre == m4a_file)
+    {
+        // MP4: the sample table gives the position of a time
+        if (decoder)
+        {
+            static_cast<AudioGeneratorM4A *>(decoder)->seek_ms(playing_time_now > 0 ? (uint32_t)playing_time_now : 0);
+        }
+        return;
     }
 
     if (playing_time_now == 0)
@@ -843,7 +862,7 @@ void apply_dac_settings()
 static bool is_audio_name(const string &name)
 {
     return ends_with(name, ".flac") || ends_with(name, ".wav") || ends_with(name, ".mp3") ||
-           ends_with(name, ".aac") || ends_with(name, ".opus");
+           ends_with(name, ".aac") || ends_with(name, ".opus") || is_m4a_name(name);
 }
 
 static string path_join(const string &dir, const string &name)
@@ -914,7 +933,7 @@ void load_current_tag()
     }
     else
     {
-        pico_tag1 = pico_tag_get_tag(music_filename);
+        pico_tag1 = get_tag_any(music_filename);
     }
     duration = pico_tag1->duration;
     if (old)
@@ -1082,7 +1101,7 @@ static void prefetch_next_tag()
     {
         return;
     }
-    pico_tag *tag = pico_tag_get_tag(name);
+    pico_tag *tag = get_tag_any(name);
     recursive_mutex_enter_blocking(&track_mutex);
     if (prefetch_tag)
     {

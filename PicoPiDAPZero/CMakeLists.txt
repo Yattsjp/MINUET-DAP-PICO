@@ -24,6 +24,7 @@ add_executable(PicoPiDAPZero
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
+        m4a_tag.cpp
         )
 
 target_compile_definitions(PicoPiDAPZero PRIVATE
@@ -51,6 +52,7 @@ add_executable(PicoPiDAPZero_ModelB
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
+        m4a_tag.cpp
         )
 
 target_compile_definitions(PicoPiDAPZero_ModelB PRIVATE
@@ -78,6 +80,7 @@ add_executable(PicoPiDAPZero_EXT_CLK
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
+        m4a_tag.cpp
         )
 
 target_compile_definitions(PicoPiDAPZero_EXT_CLK PRIVATE
@@ -105,6 +108,7 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
+        m4a_tag.cpp
         )
 
 target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma PRIVATE
@@ -132,6 +136,7 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp
+        m4a_tag.cpp
         )
 
 target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK PRIVATE

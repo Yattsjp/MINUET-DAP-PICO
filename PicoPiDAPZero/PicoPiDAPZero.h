@@ -178,6 +178,7 @@ enum file_type
     mp3_file,
     aac_file,
     opus_file,
+    m4a_file, // AAC-LC or ALAC in MP4
     file_start,
 };
 extern volatile file_type audio_type_pre;

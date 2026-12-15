@@ -1802,7 +1802,7 @@ namespace ui
             return entry_dir;
         }
         std::string e = lower_ext(name);
-        if (e == "flac" || e == "wav" || e == "mp3" || e == "aac" || e == "opus" || e == "m4a")
+        if (e == "flac" || e == "wav" || e == "mp3" || e == "aac" || e == "opus" || e == "m4a" || e == "m4b")
         {
             return entry_audio;
         }

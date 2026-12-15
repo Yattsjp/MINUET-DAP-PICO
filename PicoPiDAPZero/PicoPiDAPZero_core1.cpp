@@ -31,6 +31,7 @@
 #include "pico/bootrom.h"
 #include "i2c_devices.h"
 #include "ui/ui_screens.h"
+#include "m4a_tag.h"
 #include "ui/spectrum.h"
 #include "audio_out.h"
 #include <cmath>
@@ -666,6 +667,17 @@ static void player_open()
     {
         info.codec = "Opus";
     }
+    if (is_m4a_name(file))
+    {
+        // AAC or ALAC inside the MP4 container
+        recursive_mutex_enter_blocking(&track_mutex);
+        if (pico_tag1)
+        {
+            string c = static_cast<m4a_tag *>(pico_tag1)->codec;
+            info.codec = c.empty() ? "M4A" : c;
+        }
+        recursive_mutex_exit(&track_mutex);
+    }
     info.index = index;
     info.count = count;
     info.file = file;
@@ -772,7 +784,7 @@ static const char *mode_names[4] = {"通常再生", "1曲リピート", "フォ�
 bool is_audio_file(string file_to_check)
 {
     string e = codec_name(file_to_check);
-    return e == "FLAC" || e == "OPUS" || e == "WAV" || e == "MP3" || e == "AAC";
+    return e == "FLAC" || e == "OPUS" || e == "WAV" || e == "MP3" || e == "AAC" || e == "M4A" || e == "M4B";
 }
 
 uint8_t get_key()

@@ -88,7 +88,13 @@ void getDirectoryList::update()
         string wav = ".wav";
         string mp3 = ".mp3";
         string aac = ".aac";
-        if ((file_not_dir[i].size() >= flac.size() &&
+        string m4a = ".m4a";
+        string m4b = ".m4b";
+        if ((file_not_dir[i].size() >= m4a.size() &&
+             file_not_dir[i].find(m4a, file_not_dir[i].size() - m4a.size()) != std::string::npos) ||
+            (file_not_dir[i].size() >= m4b.size() &&
+             file_not_dir[i].find(m4b, file_not_dir[i].size() - m4b.size()) != std::string::npos) ||
+            (file_not_dir[i].size() >= flac.size() &&
              file_not_dir[i].find(flac, file_not_dir[i].size() - flac.size()) != std::string::npos) ||
             (file_not_dir[i].size() >= opus.size() &&
              file_not_dir[i].find(opus, file_not_dir[i].size() - opus.size()) != std::string::npos) ||
