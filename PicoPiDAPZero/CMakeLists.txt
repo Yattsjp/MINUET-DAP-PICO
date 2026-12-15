@@ -10,8 +10,8 @@ add_subdirectory(uac2)
 add_subdirectory(DAC)
 add_subdirectory(audio)
 
-#-- Pico Pi DAP Zero --
-add_executable(PicoPiDAPZero
+#-- MINUET DAP PICO (Pico Pi DAP Zero hardware) --
+add_executable(MINUET_DAP_PICO
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -30,19 +30,19 @@ add_executable(PicoPiDAPZero
         m4a_tag.cpp
         )
 
-target_compile_definitions(PicoPiDAPZero PRIVATE
+target_compile_definitions(MINUET_DAP_PICO PRIVATE
 
 )
 
-target_link_libraries(PicoPiDAPZero pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(MINUET_DAP_PICO pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
-pico_enable_stdio_usb(PicoPiDAPZero 1)
+pico_enable_stdio_usb(MINUET_DAP_PICO 1)
 
-pico_add_extra_outputs(PicoPiDAPZero)
+pico_add_extra_outputs(MINUET_DAP_PICO)
 #-------------------------------------
 
-#-- Pico Pi DAP Zero Model B --
-add_executable(PicoPiDAPZero_ModelB
+#-- MINUET DAP PICO (Pico Pi DAP Zero hardware) Model B --
+add_executable(MINUET_DAP_PICO_ModelB
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -61,19 +61,19 @@ add_executable(PicoPiDAPZero_ModelB
         m4a_tag.cpp
         )
 
-target_compile_definitions(PicoPiDAPZero_ModelB PRIVATE
+target_compile_definitions(MINUET_DAP_PICO_ModelB PRIVATE
         ModelB=1
 )
 
-target_link_libraries(PicoPiDAPZero_ModelB pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2_ModelB dac audio_out hardware_vreg)
+target_link_libraries(MINUET_DAP_PICO_ModelB pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2_ModelB dac audio_out hardware_vreg)
 
-pico_enable_stdio_usb(PicoPiDAPZero_ModelB 1)
+pico_enable_stdio_usb(MINUET_DAP_PICO_ModelB 1)
 
-pico_add_extra_outputs(PicoPiDAPZero_ModelB)
+pico_add_extra_outputs(MINUET_DAP_PICO_ModelB)
 #-------------------------------------
 
-#-- Pico Pi DAP Zero External clock --
-add_executable(PicoPiDAPZero_EXT_CLK
+#-- MINUET DAP PICO (Pico Pi DAP Zero hardware) External clock --
+add_executable(MINUET_DAP_PICO_EXT_CLK
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -92,19 +92,19 @@ add_executable(PicoPiDAPZero_EXT_CLK
         m4a_tag.cpp
         )
 
-target_compile_definitions(PicoPiDAPZero_EXT_CLK PRIVATE
+target_compile_definitions(MINUET_DAP_PICO_EXT_CLK PRIVATE
         EXT_CLK=1
 )
 
-target_link_libraries(PicoPiDAPZero_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(MINUET_DAP_PICO_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
-pico_enable_stdio_usb(PicoPiDAPZero_EXT_CLK 1)
+pico_enable_stdio_usb(MINUET_DAP_PICO_EXT_CLK 1)
 
-pico_add_extra_outputs(PicoPiDAPZero_EXT_CLK)
+pico_add_extra_outputs(MINUET_DAP_PICO_EXT_CLK)
 #-------------------------------------
 
-#-- Pico Pi DAP Zero + FPGA_DeltaSigma --
-add_executable(PicoPiDAPZero_FPGA_DeltaSigma
+#-- MINUET DAP PICO (Pico Pi DAP Zero hardware) + FPGA_DeltaSigma --
+add_executable(MINUET_DAP_PICO_FPGA_DeltaSigma
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -123,19 +123,19 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma
         m4a_tag.cpp
         )
 
-target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma PRIVATE
+target_compile_definitions(MINUET_DAP_PICO_FPGA_DeltaSigma PRIVATE
     DAC_FPGA_DeltaSigma=1
 )
 
-target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(MINUET_DAP_PICO_FPGA_DeltaSigma pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
-pico_enable_stdio_usb(PicoPiDAPZero_FPGA_DeltaSigma 1)
+pico_enable_stdio_usb(MINUET_DAP_PICO_FPGA_DeltaSigma 1)
 
-pico_add_extra_outputs(PicoPiDAPZero_FPGA_DeltaSigma)
+pico_add_extra_outputs(MINUET_DAP_PICO_FPGA_DeltaSigma)
 #-------------------------------------
 
-#-- Pico Pi DAP Zero + FPGA_DeltaSigma_EXT_CLK --
-add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
+#-- MINUET DAP PICO (Pico Pi DAP Zero hardware) + FPGA_DeltaSigma_EXT_CLK --
+add_executable(MINUET_DAP_PICO_FPGA_DeltaSigma_EXT_CLK
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -154,14 +154,14 @@ add_executable(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK
         m4a_tag.cpp
         )
 
-target_compile_definitions(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK PRIVATE
+target_compile_definitions(MINUET_DAP_PICO_FPGA_DeltaSigma_EXT_CLK PRIVATE
     DAC_FPGA_DeltaSigma=1
     EXT_CLK=1
 )
 
-target_link_libraries(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
+target_link_libraries(MINUET_DAP_PICO_FPGA_DeltaSigma_EXT_CLK pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg)
 
-pico_enable_stdio_usb(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK 1)
+pico_enable_stdio_usb(MINUET_DAP_PICO_FPGA_DeltaSigma_EXT_CLK 1)
 
-pico_add_extra_outputs(PicoPiDAPZero_FPGA_DeltaSigma_EXT_CLK)
+pico_add_extra_outputs(MINUET_DAP_PICO_FPGA_DeltaSigma_EXT_CLK)
 #-------------------------------------

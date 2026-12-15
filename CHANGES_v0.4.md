@@ -568,3 +568,11 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   ビルドの種類の名前はそのままです。
 - Windows は USB 機器の名前を覚えているので、名前が変わらない場合は
   デバイスマネージャーで一度削除してから接続し直してください。
+
+## 29. UF2 のファイル名と、元のプロジェクトの記載
+
+- UF2 のファイル名を MINUET_DAP_PICO*.uf2 にしました
+  （MINUET_DAP_PICO.uf2 / _ModelB / _EXT_CLK / _FPGA_DeltaSigma /
+  _FPGA_DeltaSigma_EXT_CLK）。
+- LICENSE・README・THIRD_PARTY_LICENSES.md に、nzc21489 さんの
+  Pico Pi DAP Zero の思想と設計をベースにしていることを記載しました。

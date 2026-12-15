@@ -1,7 +1,9 @@
 # Third-party components / 同梱ソフトウェアのライセンス
 
 The firmware (UF2) of MINUET DAP PICO is built from the code of this
-repository (MIT, see [LICENSE](LICENSE)) and the components below. Their full
+repository (MIT, see [LICENSE](LICENSE)) and the components below.
+MINUET DAP PICO is based on the ideas and the design of Pico Pi DAP Zero by
+nzc21489 (https://github.com/nzc21489/PicoPiDAPZero). Their full
 license texts are in the [licenses/](licenses) folder. When the firmware is
 distributed, this file and the licenses/ folder should go with it.
 

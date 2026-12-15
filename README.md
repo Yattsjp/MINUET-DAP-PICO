@@ -1,7 +1,12 @@
 # MINUET DAP PICO
 
-Firmware for the **Pico Pi DAP Zero** hardware (RP2040), based on the original
-Pico Pi DAP Zero firmware v0.3.0 by [nzc21489](https://github.com/nzc21489/PicoPiDAPZero).
+Firmware for the **Pico Pi DAP Zero** hardware (RP2040).
+
+MINUET DAP PICO is based on the ideas and the design of
+[Pico Pi DAP Zero](https://github.com/nzc21489/PicoPiDAPZero) by nzc21489,
+and was developed from its firmware v0.3.0.
+MINUET DAP PICO は nzc21489 さんの Pico Pi DAP Zero の思想と設計をベースに、
+そのファームウェア v0.3.0 を元に開発しています。
 
 - FLAC / WAV / ALAC up to 192 kHz / 24 bit, MP3, AAC (.aac / .m4a), Opus
 - gapless playback, USB-DAC (UAC2, 44.1–192 kHz)
@@ -26,7 +31,7 @@ cmake ..          # options: -DSYS_CLOCK_KHZ=200000 -DSD_MULTI_BLOCK_READ=ON
 make -j
 ```
 
-The firmware images are written to `build/PicoPiDAPZero/*.uf2`.
+The firmware images are written to `build/PicoPiDAPZero/MINUET_DAP_PICO*.uf2`.
 
 pico-sdk **1.3.1** is required (newer SDKs clash with `usb_serial.c`).
 Without `setup_deps.sh` the libraries are:

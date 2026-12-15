@@ -26,3 +26,11 @@ This license covers the code of this repository written by the copyright
 holders above. The firmware also contains third-party components under their
 own licenses; see THIRD_PARTY_LICENSES.md and the licenses/ folder.
 
+---------------------------------------------------------------------------
+MINUET DAP PICO is based on the ideas and the design of Pico Pi DAP Zero by
+nzc21489 (https://github.com/nzc21489/PicoPiDAPZero), and its firmware was
+developed from the Pico Pi DAP Zero firmware v0.3.0.
+
+MINUET DAP PICO は、nzc21489 さんの Pico Pi DAP Zero の思想と設計を
+ベースにしています。ファームウェアは Pico Pi DAP Zero のファームウェア
+v0.3.0 を元に開発しました。
