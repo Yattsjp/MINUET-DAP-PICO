@@ -19,7 +19,8 @@ extern "C" {
 
 #include "heap_util.h"
 
-static const size_t heap_reserve = 12 * 1024; // left for the rest of the player
+static const size_t heap_reserve = 8 * 1024; // left for the rest of the player
+volatile bool M4aDecoder::out_of_memory = false;
 
 bool M4aDecoder::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)
 {
@@ -91,6 +92,7 @@ bool M4aDecoder::begin(SdSource *source)
     }
     src = source;
     rd.f = source;
+    out_of_memory = false;
     if (!mp4_parse(rd, trk))
     {
         return false;
@@ -109,6 +111,7 @@ bool M4aDecoder::begin(SdSource *source)
         size_t need = (size_t)frame_len * 4 * 3 + trk.max_sample_size + 16 + sizeof(ALACDecoder);
         if (need + heap_reserve > heap_free())
         {
+            out_of_memory = true;
             printf("m4a: not enough memory for ALAC (%u bytes)\n", (unsigned)need);
             return false;
         }
@@ -132,6 +135,7 @@ bool M4aDecoder::begin(SdSource *source)
         // Helix AAC decoder state is about 25 kB
         if ((size_t)(30 * 1024) + 4096 + trk.max_sample_size + heap_reserve > heap_free())
         {
+            out_of_memory = true;
             printf("m4a: not enough memory for AAC\n");
             return false;
         }

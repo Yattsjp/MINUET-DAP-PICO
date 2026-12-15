@@ -39,6 +39,7 @@
 #include "pngle.h"
 #include "heap_util.h"
 #include "flac_decoder.h"
+#include "m4a_decoder.h"
 #include <cmath>
 
 FATFS FatFs;
@@ -1596,7 +1597,8 @@ static void system_build()
         info("出力", u);
         snprintf(u, sizeof(u), "%lu%%", (unsigned long)(audio_out_buffered_frames() * 100 / AUDIO_OUT_RING_FRAMES));
         info("バッファ", u);
-        snprintf(u, sizeof(u), "%s / 誤り%lu", decoder_begin_ok ? (FlacDecoder::out_of_memory ? "メモリ不足" : "OK") : "失敗",
+        snprintf(u, sizeof(u), "%s / 誤り%lu",
+                 (FlacDecoder::out_of_memory || M4aDecoder::out_of_memory) ? "メモリ不足" : (decoder_begin_ok ? "OK" : "失敗"),
                  (unsigned long)FlacDecoder::errors);
         info("デコード", u);
         for (int k = 0; k < play_log_size; k++)
@@ -1617,6 +1619,16 @@ static void system_build()
         info("空きメモリ", u);
         snprintf(u, sizeof(u), "%lu回", (unsigned long)sd_recoveries);
         info("SD復帰", u);
+        {
+            uint32_t untouched = 0; // the stack grows down from the end
+            while (untouched < stack_core1_size && stack_core1[untouched] == 0xC0DE5AFEu)
+            {
+                untouched++;
+            }
+            snprintf(u, sizeof(u), "%lu / %luKB", (unsigned long)((stack_core1_size - untouched) * 4 / 1024),
+                     (unsigned long)(stack_core1_size * 4 / 1024));
+            info("core1スタック", u);
+        }
     }
     info("License", "MIT");
     info("Authors", "nzc21489 / bunashimezy");
@@ -3108,11 +3120,18 @@ void core1()
         // a FLAC whose blocks do not fit in the memory: say so
         {
             static bool oom_shown = false;
-            bool oom = FlacDecoder::out_of_memory;
+            bool oom = FlacDecoder::out_of_memory || M4aDecoder::out_of_memory;
             if (oom && !oom_shown && player_screen_mode && display_on)
             {
                 char t[48];
-                snprintf(t, sizeof(t), "ブロック%luは大きすぎて再生不可", (unsigned long)FlacDecoder::max_block);
+                if (FlacDecoder::out_of_memory)
+                {
+                    snprintf(t, sizeof(t), "ブロック%luは大きすぎて再生不可", (unsigned long)FlacDecoder::max_block);
+                }
+                else
+                {
+                    snprintf(t, sizeof(t), "メモリ不足で再生できません");
+                }
                 g_player.toast_message(ui::icon_note, t, ui::col::red, now_ms());
             }
             oom_shown = oom;

@@ -392,6 +392,11 @@ int main()
     change_volume(volume);
 
     // stack size in bytes
+    // paint the stack of core1: the System screen shows how much was used
+    for (uint32_t i = 0; i < stack_core1_size; i++)
+    {
+        stack_core1[i] = 0xC0DE5AFEu;
+    }
     multicore_launch_core1_with_stack(core1, stack_core1, sizeof(stack_core1));
     while (wait_core1_setup)
     {

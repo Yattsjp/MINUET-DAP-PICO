@@ -19,6 +19,8 @@ class ALACDecoder;
 class M4aDecoder : public AudioDecoder
 {
 public:
+    static volatile bool out_of_memory; // the last track did not fit in the memory
+
     M4aDecoder();
     virtual ~M4aDecoder() override;
     bool begin(SdSource *source) override;

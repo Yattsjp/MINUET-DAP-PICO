@@ -93,7 +93,7 @@ extern vector<string> files;
 extern vector<string> dirs;
 
 // core1 stack: 24 kB, statically allocated
-#define stack_core1_size (24 * 1024 / 4)
+#define stack_core1_size (16 * 1024 / 4) // its peak use is shown on the System screen
 extern uint32_t stack_core1[stack_core1_size];
 
 #include "pico/mutex.h"
