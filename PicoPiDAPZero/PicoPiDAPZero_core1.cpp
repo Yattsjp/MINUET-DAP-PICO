@@ -2432,6 +2432,18 @@ static void quick_change(int dir)
         status_draw();
         break;
     }
+    case qm_bright:
+        brightness_select -= dir; // right: brighter
+        if (brightness_select < 0)
+        {
+            brightness_select = 0;
+        }
+        if (brightness_select >= brightness_levels)
+        {
+            brightness_select = brightness_levels - 1;
+        }
+        pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
+        break;
     case qm_filter:
     {
         int num = dac1->get_digital_filter_num();
