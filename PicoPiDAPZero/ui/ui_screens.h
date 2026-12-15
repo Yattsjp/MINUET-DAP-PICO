@@ -51,7 +51,8 @@ namespace ui
     struct Status
     {
         PlayState play = st_stop;
-        int mode = 0; // 0 normal, 1 repeat one, 2 repeat folder, 3 repeat all
+        int mode = 0; // 0 normal, 1 repeat one, 2 repeat folder, 3 repeat all,
+                      // 4 shuffle folder, 5 shuffle all
         bool sd_error = false;
         bool usb = false;
         int volume = 0;
@@ -106,6 +107,9 @@ namespace ui
         void redraw(uint32_t now, const TimeInfo &tm);
         void next_view(uint32_t now, const TimeInfo &tm); // cycle the ViewMode
         void set_spectrum_styles(uint16_t mask);            // styles shown in the spectrum view
+        // view chosen elsewhere (quick menu): spectrum `style`, or -1 for the
+        // standard view; drawn by the next redraw()
+        void choose_view(int style);
         ViewMode view() const { return vmode; }
         bool spectrum_on() const { return vmode == view_spectrum; }
         int spectrum_style() const { return spec_style; }
@@ -263,6 +267,7 @@ namespace ui
         ListKind kind = list_info;
         uint16_t swatch = 0; // list_value: colour dot when not 0
         bool checked = false;
+        int icon = -1;       // list_value: an icon in place of the label (Icon)
     };
     constexpr int list_rows = 8;
     void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint);

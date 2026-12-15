@@ -636,6 +636,10 @@ namespace ui
         case icon_image:
             return (rrect(u, v, 10, 20, 118, 108, 10) && !rrect(u, v, 20, 30, 108, 98, 4)) ||
                    tri(u, v, 24, 96, 56, 54, 84, 96) || tri(u, v, 64, 96, 84, 70, 104, 96) || in_circle(u, v, 88, 48, 9);
+        case icon_shuffle: // two crossing arrows
+            return seg(u, v, 14, 36, 42, 36, 7) || seg(u, v, 42, 36, 80, 92, 7) || seg(u, v, 80, 92, 96, 92, 7) ||
+                   seg(u, v, 14, 92, 42, 92, 7) || seg(u, v, 42, 92, 80, 36, 7) || seg(u, v, 80, 36, 96, 36, 7) ||
+                   tri(u, v, 94, 18, 94, 54, 120, 36) || tri(u, v, 94, 74, 94, 110, 120, 92);
         case icon_sd:
         {
             if (!rrect(u, v, 26, 8, 102, 120, 8))

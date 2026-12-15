@@ -470,7 +470,7 @@ void playback_finished()
 
 void prefetch_next_tag()
 {
-    if ((playing_mode == playing_mode_repeat_1) || musics.empty())
+    if ((playing_mode == playing_mode_repeat_1) || (playing_mode == playing_mode_shuffle_all) || musics.empty())
     {
         return;
     }
@@ -503,6 +503,9 @@ void track_finished()
         break;
     case playing_mode_repeat_all:
         play_next_repeat_all();
+        break;
+    case playing_mode_shuffle_all:
+        play_shuffle_all();
         break;
     default:
     {
@@ -754,6 +757,185 @@ void play_album_step(int dir)
         }
     }
     printf("album: no playable folder found\n");
+    playback_finished();
+}
+
+// ---- shuffle over the whole card -------------------------------------------
+// An index of the folders that hold music (path + number of files) is built
+// one folder at a time while the output buffer is well filled, so the
+// choice becomes uniform over all files. Until it is complete, files of the
+// folders found so far are used, or a random walk down from the top folder.
+static const size_t shuffle_pool_max = 24 * 1024; // bytes of folder paths
+static const size_t shuffle_folders_max = 1500;
+struct ShuffleFolder
+{
+    uint32_t path_off;
+    uint16_t files;
+};
+static vector<ShuffleFolder> sh_folders;
+static string sh_pool;           // folder paths, each ended by a NUL
+static vector<string> sh_pending; // folders still to read
+static uint32_t sh_files = 0;
+static bool sh_started = false, sh_done = false;
+
+static void shuffle_all_reset()
+{
+    vector<ShuffleFolder>().swap(sh_folders);
+    string().swap(sh_pool);
+    vector<string>().swap(sh_pending);
+    sh_files = 0;
+    sh_started = false;
+    sh_done = false;
+}
+
+static int audio_count(const getDirectoryList &w)
+{
+    int n = 0;
+    for (size_t i = 0; i < w.name_list.size(); i++)
+    {
+        n += w.is_dir[i] ? 0 : 1;
+    }
+    return n;
+}
+
+// read one folder into the index
+static void shuffle_index_step()
+{
+    if (!sh_started)
+    {
+        sh_started = true;
+        sh_pending.push_back("/");
+    }
+    if (sh_pending.empty())
+    {
+        sh_done = true;
+        vector<string>().swap(sh_pending);
+        return;
+    }
+    getDirectoryList w;
+    w.path = sh_pending.back();
+    sh_pending.pop_back();
+    w.update();
+    int files = audio_count(w);
+    if (files > 0)
+    {
+        if ((sh_folders.size() >= shuffle_folders_max) || (sh_pool.size() + w.path.size() + 1 > shuffle_pool_max))
+        {
+            sh_done = true; // full: the folders found so far are used
+            vector<string>().swap(sh_pending);
+            return;
+        }
+        sh_folders.push_back({(uint32_t)sh_pool.size(), (uint16_t)(files > 65535 ? 65535 : files)});
+        sh_pool += w.path;
+        sh_pool.push_back('\0');
+        sh_files += files;
+    }
+    for (int i = (int)w.name_list.size() - 1; i >= 0; i--)
+    {
+        if (w.is_dir[i] && sh_pending.size() < 512)
+        {
+            sh_pending.push_back(path_join(w.path, w.name_list[i]));
+        }
+    }
+}
+
+void shuffle_all_service(bool may_read)
+{
+    if (playing_mode != playing_mode_shuffle_all)
+    {
+        if (sh_started)
+        {
+            shuffle_all_reset(); // the memory is given back
+        }
+        return;
+    }
+    if (may_read && !sh_done)
+    {
+        shuffle_index_step();
+    }
+}
+
+// file `k` (0 based) among the audio files of folder `path`
+static bool play_nth_file(const string &path, int k)
+{
+    getDirectoryList w;
+    w.path = path;
+    w.update();
+    for (int i = 0; i < (int)w.name_list.size(); i++)
+    {
+        if (!w.is_dir[i] && (k-- == 0))
+        {
+            play_from_walker(w, i);
+            return true;
+        }
+    }
+    return false;
+}
+
+// random walk from the top folder: any entry (file or folder) at each level
+static bool play_random_walk()
+{
+    getDirectoryList w;
+    w.path = "/";
+    for (int step = 0; step < 64; step++)
+    {
+        w.update();
+        int n = (int)w.name_list.size();
+        if (n == 0)
+        {
+            if (w.path == "/")
+            {
+                return false;
+            }
+            w.path = "/"; // dead end: start again
+            continue;
+        }
+        int i = (int)(rng_next() % (uint32_t)n);
+        if (!w.is_dir[i])
+        {
+            play_from_walker(w, i);
+            return true;
+        }
+        w.path = path_join(w.path, w.name_list[i]);
+    }
+    return false;
+}
+
+void play_shuffle_all()
+{
+    string cur_path = path_clean(music_path);
+    int cur = music_select;
+    for (int tries = 0; tries < 4; tries++)
+    {
+        bool played = false;
+        if (sh_files > 0)
+        {
+            uint32_t k = rng_next() % sh_files;
+            for (size_t f = 0; f < sh_folders.size(); f++)
+            {
+                if (k < sh_folders[f].files)
+                {
+                    played = play_nth_file(string(&sh_pool[sh_folders[f].path_off]), (int)k);
+                    break;
+                }
+                k -= sh_folders[f].files;
+            }
+        }
+        else
+        {
+            played = play_random_walk();
+        }
+        if (!played)
+        {
+            continue;
+        }
+        bool same = (path_clean(music_path) == cur_path) && (music_select == cur);
+        if (!same || tries == 3)
+        {
+            return;
+        }
+    }
+    printf("shuffle all: no playable file found\n");
     playback_finished();
 }
 

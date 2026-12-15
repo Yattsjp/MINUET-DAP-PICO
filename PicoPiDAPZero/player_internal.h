@@ -26,6 +26,8 @@ void track_finished();           // decoder reached the end of the track
 void playback_finished();        // nothing more to play
 void play_next_repeat_all();     // repeat-all: next file in the tree
 void play_album_step(int dir);   // first track of the next / previous folder
+void play_shuffle_all();         // a random file of the whole card
+void shuffle_all_service(bool may_read); // builds the folder index bit by bit
 void prefetch_next_tag();
 void release_decoder();          // before the USB-DAC mode
 dac *create_dac(uint8_t type, uint8_t address);

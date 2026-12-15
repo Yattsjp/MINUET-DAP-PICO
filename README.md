@@ -31,9 +31,9 @@ form of the same key.
 | press | display off / on | play / pause | open |
 | long press | home (music keeps playing) | quick menu | quick menu |
 
-The quick menu holds the play mode (incl. shuffle), brightness and the DAC
-filter. With the display off only volume, track / seek, play / pause and the
-display key work. See CHANGES_v0.4.md section 31.
+The quick menu holds repeat, shuffle (folder / whole card), brightness, the
+spectrum style and the DAC filter. With the display off only volume, track / seek, play / pause and the
+display key work. See CHANGES_v0.4.md sections 31 and 32.
 
 ## Building
 

@@ -776,7 +776,7 @@ static void player_volume_changed()
     }
 }
 
-static const char *mode_names[playing_mode_num] = {"通常再生", "1曲リピート", "フォルダリピート", "全曲リピート", "シャッフル"};
+static const char *mode_names[playing_mode_num] = {"通常再生", "1曲リピート", "フォルダリピート", "全曲リピート", "フォルダシャッフル", "全曲シャッフル"};
 
 bool is_audio_file(string file_to_check)
 {
@@ -1965,13 +1965,40 @@ static void explorer_back()
 // ---- quick menu -----------------------------------------------------------
 enum QuickId
 {
-    qm_mode,
+    qm_repeat,
+    qm_shuffle,
     qm_bright,
+    qm_spectrum,
     qm_filter,
 };
 static vector<ui::ListItem> qm_items;
 static vector<int> qm_ids; // QuickId per row (-1: header)
 static int qm_sel = 1;
+
+static bool shuffle_mode()
+{
+    return (playing_mode == playing_mode_shuffle) || (playing_mode == playing_mode_shuffle_all);
+}
+
+// spectrum choices: -1 = off (standard view), then the styles chosen in System
+static vector<int> spectrum_choices()
+{
+    vector<int> v;
+    v.push_back(-1);
+    for (int i = 0; i < ui::spectrum_styles; i++)
+    {
+        if (spectrum_mask & (1u << i))
+        {
+            v.push_back(i);
+        }
+    }
+    return v;
+}
+
+static int spectrum_current()
+{
+    return g_player.spectrum_on() ? g_player.spectrum_style() : -1;
+}
 
 static void quick_build()
 {
@@ -1982,31 +2009,34 @@ static void quick_build()
     it.label = "クイックメニュー";
     qm_items.push_back(it);
     qm_ids.push_back(-1);
+    auto row = [&](int id, ui::Icon ic, const string &value) {
+        ui::ListItem r;
+        r.kind = ui::list_value;
+        r.icon = ic;
+        r.value = value;
+        qm_items.push_back(r);
+        qm_ids.push_back(id);
+    };
     if (!usb_dac_mode)
     {
-        it = ui::ListItem();
-        it.kind = ui::list_value;
-        it.label = "再生モード";
-        it.value = mode_names[playing_mode % playing_mode_num];
-        qm_items.push_back(it);
-        qm_ids.push_back(qm_mode);
+        static const char *repeat_names[4] = {"リピート オフ", "1曲リピート", "フォルダリピート", "全曲リピート"};
+        row(qm_repeat, ui::icon_repeat, shuffle_mode() ? "リピート －" : repeat_names[playing_mode]);
+        const char *sh = (playing_mode == playing_mode_shuffle)       ? "フォルダシャッフル"
+                         : (playing_mode == playing_mode_shuffle_all) ? "全曲シャッフル"
+                                                                       : "シャッフル オフ";
+        row(qm_shuffle, ui::icon_shuffle, sh);
     }
-    it = ui::ListItem();
-    it.kind = ui::list_value;
-    it.label = "明るさ";
-    char b[8];
-    snprintf(b, sizeof(b), "%d / %d", brightness_levels - brightness_select, brightness_levels);
-    it.value = b;
-    qm_items.push_back(it);
-    qm_ids.push_back(qm_bright);
+    char b[24];
+    snprintf(b, sizeof(b), "明るさ %d / %d", brightness_levels - brightness_select, brightness_levels);
+    row(qm_bright, ui::icon_sun, b);
+    if (!usb_dac_mode && (spectrum_mask != 0))
+    {
+        int cur = spectrum_current();
+        row(qm_spectrum, ui::icon_wave, cur < 0 ? "スペクトラム オフ" : ui::spectrum_style_name(cur));
+    }
     if (dac1->get_digital_filter_num() > 0)
     {
-        it = ui::ListItem();
-        it.kind = ui::list_value;
-        it.label = "フィルター";
-        it.value = trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter));
-        qm_items.push_back(it);
-        qm_ids.push_back(qm_filter);
+        row(qm_filter, ui::icon_sliders, trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter)));
     }
     if (qm_sel < 1 || qm_sel >= (int)qm_items.size())
     {
@@ -2041,12 +2071,41 @@ static void quick_change(int dir)
 {
     switch (qm_ids[qm_sel])
     {
-    case qm_mode:
-        playing_mode = (playing_mode + dir + playing_mode_num) % playing_mode_num;
+    case qm_repeat:
+    {
+        // off, repeat one, repeat folder, repeat all (shuffle goes off)
+        int r = shuffle_mode() ? (dir > 0 ? 0 : 3) : (playing_mode + dir + 4) % 4;
+        playing_mode = r;
         playing_mode_write = true;
-        g_status.mode = playing_mode;
         status_draw();
         break;
+    }
+    case qm_shuffle:
+    {
+        // off, folder, whole card
+        int cur = (playing_mode == playing_mode_shuffle) ? 1 : (playing_mode == playing_mode_shuffle_all) ? 2 : 0;
+        int n = (cur + dir + 3) % 3;
+        playing_mode = (n == 1) ? playing_mode_shuffle : (n == 2) ? playing_mode_shuffle_all : playing_mode_normal;
+        playing_mode_write = true;
+        status_draw();
+        break;
+    }
+    case qm_spectrum:
+    {
+        vector<int> ch = spectrum_choices();
+        int cur = spectrum_current();
+        int at = 0;
+        for (int i = 0; i < (int)ch.size(); i++)
+        {
+            if (ch[i] == cur)
+            {
+                at = i;
+            }
+        }
+        at = (at + dir + (int)ch.size()) % (int)ch.size();
+        g_player.choose_view(ch[at]); // drawn when the menu closes
+        break;
+    }
     case qm_bright:
         brightness_select -= dir; // right: brighter
         if (brightness_select < 0)
@@ -2216,9 +2275,10 @@ static void prev_track()
 
 static void next_track()
 {
-    if (playing_mode == playing_mode_repeat_all)
+    if ((playing_mode == playing_mode_repeat_all) || (playing_mode == playing_mode_shuffle_all))
     {
-        // core0 walks to the next folder when this one is done
+        // core0 chooses: the next folder when this one is done (repeat all),
+        // a random file of the card (shuffle all)
         repeat_next = true;
         music_playing = 0;
         music_playing_pre = 1;

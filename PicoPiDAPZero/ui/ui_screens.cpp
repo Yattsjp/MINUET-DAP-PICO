@@ -111,13 +111,13 @@ namespace ui
             x += 20;
         }
 
-        if (s.mode > 0 && s.mode <= 4)
+        if (s.mode > 0 && s.mode <= 5)
         {
-            static const char *names[5] = {"", "1", "DIR", "ALL", "RND"};
+            static const char *names[6] = {"", "1", "DIR", "ALL", "DIR", "ALL"};
             int tw = str_width(names[s.mode], 16);
             int w = 6 + 12 + 3 + tw + 7;
             fill_rrect(c, x, 2, w, 18, 9, col::panel2);
-            icon(c, icon_repeat, x + 6, 5, 12, col::accent);
+            icon(c, s.mode >= 4 ? icon_shuffle : icon_repeat, x + 6, 5, 12, col::accent);
             draw_str(c, x + 21, 3, names[s.mode], 16, col::text);
             x += w + 4;
         }
@@ -273,6 +273,22 @@ namespace ui
             }
         }
         return -1;
+    }
+
+    void Player::choose_view(int style)
+    {
+        toast_on = false;
+        large = false;
+        auto_switch_done = false;
+        if (style >= 0 && style < spectrum_styles)
+        {
+            vmode = view_spectrum;
+            spec_style = style;
+        }
+        else
+        {
+            vmode = view_standard;
+        }
     }
 
     void Player::set_spectrum_styles(uint16_t mask)
@@ -2165,6 +2181,20 @@ namespace ui
                         });
                     }
                     draw_str(c, 38, y + 3, it.label, font_main, s ? col::text : col::text2);
+                    continue;
+                }
+                if ((it.kind == list_value) && (it.icon >= 0))
+                {
+                    // icon in place of the label, the value beside it
+                    icon(c, (Icon)it.icon, 14, y + 4, 16, s ? col::accent : col::text3);
+                    int avail = (s ? 200 : 226) - 40;
+                    int size = (str_width(it.value, font_main) <= avail) ? font_main : 16;
+                    draw_str(c, 40, y + (size == 16 ? 5 : 3), it.value, size, s ? col::text : col::text2);
+                    if (s)
+                    {
+                        icon(c, icon_left, 204, y + 6, 12, col::accent);
+                        icon(c, icon_right, 218, y + 6, 12, col::accent);
+                    }
                     continue;
                 }
                 if (it.kind == list_value)

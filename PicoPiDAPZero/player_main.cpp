@@ -260,6 +260,12 @@ static void service_playback()
         album_step = 0;
         return;
     }
+    if (repeat_next && (playing_mode == playing_mode_shuffle_all))
+    {
+        play_shuffle_all();
+        repeat_next = false;
+        return;
+    }
     if ((playing_mode == playing_mode_repeat_all) && repeat_next)
     {
         play_next_repeat_all();
@@ -297,6 +303,18 @@ static void service_requests()
     {
         prefetch_checked = now;
         prefetch_next_tag();
+    }
+
+    // shuffle over the card: read one more folder while there is time
+    // (a full buffer, at most 96 kHz) or while nothing plays
+    static uint32_t index_checked = 0;
+    bool idle = !music_playing || pause;
+    bool buffer_ok = music_playing && !pause && (sampling_rate_pre <= 96000) &&
+                     (audio_out_buffered_frames() >= (AUDIO_OUT_RING_FRAMES * 3) / 4);
+    if ((now - index_checked) > 40)
+    {
+        index_checked = now;
+        shuffle_all_service(idle || buffer_ok);
     }
 
     if (get_dir_name_list)

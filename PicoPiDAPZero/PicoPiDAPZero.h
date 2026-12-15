@@ -213,10 +213,11 @@ enum playing_mode_type
     playing_mode_repeat_1,
     playing_mode_repeat_directory,
     playing_mode_repeat_all,
-    playing_mode_shuffle, // random order in the folder, endless
+    playing_mode_shuffle,     // random order in the folder, endless
+    playing_mode_shuffle_all, // random order over the whole card, endless
 };
 
-#define playing_mode_num 5
+#define playing_mode_num 6
 
 // next / previous album (folder) asked by core1: +1 / -1, cleared by core0
 extern volatile int8_t album_step;
