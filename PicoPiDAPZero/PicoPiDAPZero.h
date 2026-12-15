@@ -162,6 +162,7 @@ extern volatile bool audio_decoder_pre;
 
 extern uint8_t bit_pre;
 extern uint32_t sampling_rate_pre;
+extern volatile bool decoder_begin_ok; // the last track's decoder started
 
 #define sd_init_skip_button1 6
 #define sd_init_skip_button2 3

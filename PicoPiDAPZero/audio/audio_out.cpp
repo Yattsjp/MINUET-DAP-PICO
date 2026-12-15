@@ -228,6 +228,11 @@ bool audio_out_running(void)
     return running;
 }
 
+bool audio_out_started(void)
+{
+    return running && started;
+}
+
 void audio_out_clear(void)
 {
     uint32_t save = save_and_disable_interrupts();

@@ -53,5 +53,8 @@ private:
     static FLAC__StreamDecoderWriteStatus on_write(const FLAC__StreamDecoder *, const FLAC__Frame *frame,
                                                    const FLAC__int32 *const data[], void *self);
     static void on_meta(const FLAC__StreamDecoder *, const FLAC__StreamMetadata *, void *) {}
-    static void on_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, void *) {}
+    static void on_error(const FLAC__StreamDecoder *, FLAC__StreamDecoderErrorStatus, void *) { errors++; }
+
+public:
+    static volatile uint32_t errors; // decoding errors (lost sync, CRC), for the System screen
 };

@@ -61,6 +61,9 @@ void change_volume(uint8_t vol)
     }
 }
 
+// result of the last decoder start (System screen)
+volatile bool decoder_begin_ok = false;
+
 // the volume is not restored before this time (after a clock change)
 uint32_t volume_hold_until = 0;
 
@@ -251,7 +254,7 @@ void start_current_track()
             static_cast<WavDecoder *>(decoder)->set_format(pico_tag1->bits_per_sample, pico_tag1->channel,
                                                            pico_tag1->audio_start, pico_tag1->audio_end);
         }
-        decoder->begin(source);
+        decoder_begin_ok = decoder->begin(source);
         if (audio_start_seek > 0)
         {
             decoder->seek_bytes(audio_start_seek);

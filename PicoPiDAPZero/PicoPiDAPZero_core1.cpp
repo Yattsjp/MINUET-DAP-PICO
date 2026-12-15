@@ -38,6 +38,7 @@
 #include "playlist.h"
 #include "pngle.h"
 #include "heap_util.h"
+#include "flac_decoder.h"
 #include <cmath>
 
 FATFS FatFs;
@@ -1585,9 +1586,19 @@ static void system_build()
     get_v_bat();
     info("Battery", v_bat_string);
     {
-        char u[24];
+        char u[40];
         snprintf(u, sizeof(u), "%lu回", (unsigned long)dropouts);
         info("音切れ", u);
+        // diagnosis of the playback (for reports)
+        snprintf(u, sizeof(u), "%luHz %s", (unsigned long)sampling_rate_pre,
+                 audio_out_started() ? "出力中" : (audio_out_running() ? "準備中" : "停止"));
+        info("出力", u);
+        snprintf(u, sizeof(u), "%lu%%", (unsigned long)(audio_out_buffered_frames() * 100 / AUDIO_OUT_RING_FRAMES));
+        info("バッファ", u);
+        snprintf(u, sizeof(u), "%s / 誤り%lu", decoder_begin_ok ? "OK" : "失敗", (unsigned long)FlacDecoder::errors);
+        info("デコード", u);
+        snprintf(u, sizeof(u), "%luKB", (unsigned long)(heap_free() / 1024));
+        info("空きメモリ", u);
     }
     info("License", "MIT");
     info("Authors", "nzc21489 / bunashimezy");

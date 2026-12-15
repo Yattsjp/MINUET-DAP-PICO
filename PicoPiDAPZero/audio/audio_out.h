@@ -47,6 +47,7 @@ void audio_out_start(uint32_t prefill_frames);
 
 // True while the DMA is running.
 bool audio_out_running(void);
+bool audio_out_started(void); // prefill reached: the ring is being played
 
 // Drop buffered audio, keep the bus running (plays silence).
 void audio_out_clear(void);

@@ -6,6 +6,8 @@
 
 #include <cstring>
 
+volatile uint32_t FlacDecoder::errors = 0;
+
 FlacDecoder::~FlacDecoder()
 {
     free_decoder();
