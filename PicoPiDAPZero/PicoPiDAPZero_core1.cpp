@@ -589,6 +589,7 @@ static ui::TimeInfo time_info()
     t.duration_s = (int)duration;
     t.paused = pause && music_playing;
     t.seeking = seeking;
+    t.stopped = !music_playing;
     return t;
 }
 
@@ -1396,7 +1397,8 @@ static void player_track_selected()
 //   key7 : back
 //   key8 : down (explorer) / volume down (player)      long press repeats
 //   key9 : player screen; on the player screen: next view (standard /
-//          large artwork / artwork only / text only / spectrum);
+//          large artwork / artwork only / text only / spectrum, which
+//          steps through its 5 styles first);
 //          long press: home screen
 //   key10: playing mode
 // ---------------------------------------------------------------------------

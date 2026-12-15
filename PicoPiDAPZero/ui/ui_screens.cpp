@@ -1,5 +1,6 @@
 #include "ui_screens.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace ui
@@ -261,12 +262,31 @@ namespace ui
 
     void Player::next_view(uint32_t now, const TimeInfo &tm)
     {
+        if (vmode == view_spectrum && spec_style + 1 < spectrum_styles)
+        {
+            // the spectrum view steps through its styles first
+            spec_style++;
+            layout(now, tm);
+            toast_message(icon_wave, std::string("スペクトラム ") + std::to_string(spec_style + 1) + "/" +
+                                         std::to_string(spectrum_styles) + " " + spectrum_style_name(spec_style),
+                          col::text, now);
+            return;
+        }
+        if (vmode == view_spectrum)
+        {
+            spec_style = 0;
+        }
         vmode = (ViewMode)((vmode + 1) % view_modes);
         toast_on = false;
         large = false;
         auto_switch_done = false;
         layout(now, tm);
-        if (vmode != view_art)
+        if (vmode == view_spectrum)
+        {
+            toast_message(icon_wave, std::string("スペクトラム 1/") + std::to_string(spectrum_styles) + " " + spectrum_style_name(0),
+                          col::text, now);
+        }
+        else if (vmode != view_art)
         {
             toast_message(icon_right, view_name(vmode), col::text, now);
         }
@@ -282,6 +302,7 @@ namespace ui
     {
         view_t = now;
         large = (vmode == view_large);
+        disc_on = false;
         art_wanted = (vmode == view_standard) || (vmode == view_large) || (vmode == view_art);
         item = 0;
         tx_row = -1;
@@ -374,48 +395,439 @@ namespace ui
         return blend(col::amber, col::red, ((t - 180) * 256) / 76);
     }
 
-    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands)
+    // colour at height t (0 bottom .. 256 top)
+    static uint16_t height_color(int t)
+    {
+        if (t < 180)
+        {
+            return blend(col::accent, col::amber, (t * 256) / 180);
+        }
+        return blend(col::amber, col::red, ((t - 180) * 256) / 76);
+    }
+
+    const char *spectrum_style_name(int style)
+    {
+        static const char *n[spectrum_styles] = {"LED", "バー", "ミラー", "ライン", "サークル"};
+        return n[(style >= 0 && style < spectrum_styles) ? style : 0];
+    }
+
+    // integer atan2: 0..1023 for a full turn, 0 = up, clockwise
+    static int angle1024(int dx, int dy)
+    {
+        static uint8_t tab[129];
+        static bool init = false;
+        if (!init)
+        {
+            init = true;
+            for (int i = 0; i <= 128; i++)
+            {
+                tab[i] = (uint8_t)lround(atan(i / 128.0) * 512.0 / 3.14159265358979);
+            }
+        }
+        // angle measured from "up" clockwise: x = dx, y = -dy
+        int x = dx, y = -dy;
+        int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+        int a; // angle from the +y axis towards +x in 0..128 (one octant) units
+        if (ax == 0 && ay == 0)
+        {
+            return 0;
+        }
+        if (ax <= ay)
+        {
+            a = tab[(ax * 128) / ay]; // 0..128
+        }
+        else
+        {
+            a = 256 - tab[(ay * 128) / ax];
+        }
+        // quadrant
+        if (x >= 0 && y >= 0)
+        {
+            return a;
+        }
+        if (x >= 0 && y < 0)
+        {
+            return 512 - a;
+        }
+        if (x < 0 && y < 0)
+        {
+            return 512 + a;
+        }
+        return (1024 - a) & 1023;
+    }
+
+    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
         int bw = pitch - 2;
         int x0 = (screen_w - pitch * bands) / 2 + 1;
         const uint16_t off = rgb(20, 25, 32);
-        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
-            for (int b = 0; b < bands; b++)
-            {
-                int x = x0 + b * pitch;
-                int lit = (levels[b] * spec_segs + 127) / 255;
-                int pk = (peaks[b] * spec_segs + 127) / 255;
-                for (int j = 0; j < spec_segs; j++)
+        const int max_h = spec_base - spec_y0 - 2;
+
+        if (style == 1) // solid gradient bars with peak caps
+        {
+            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+                for (int b = 0; b < bands; b++)
                 {
-                    int y = spec_base - (j + 1) * spec_seg + 1;
-                    uint16_t cl = j < lit ? seg_color(j) : off;
-                    if (j == pk - 1 && pk > lit)
+                    int x = x0 + b * pitch;
+                    int h = (levels[b] * max_h) / 255;
+                    for (int i = 0; i < h; i++)
                     {
-                        cl = col::text;
-                    }
-                    fill_rect(c, x, y, bw, 4, cl);
-                    // reflection, fading out
-                    int ry = spec_base + 2 + j * spec_seg;
-                    if (ry + 4 <= spec_y1 && j < lit)
-                    {
-                        int a = 90 - j * 22;
-                        if (a > 0)
+                        int y = spec_base - 1 - i;
+                        if (y >= c.cy0 && y < c.cy1)
                         {
-                            fill_rect(c, x, ry, bw, 4, blend(col::bg, seg_color(j), a));
+                            fill_rect(c, x, y, bw, 1, height_color((i * 256) / max_h));
+                        }
+                    }
+                    int ph = (peaks[b] * max_h) / 255;
+                    if (ph > h + 2)
+                    {
+                        fill_rect(c, x, spec_base - 1 - ph, bw, 2, col::text);
+                    }
+                    // soft reflection
+                    for (int i = 0; i < 18 && i < h; i++)
+                    {
+                        fill_rect(c, x, spec_base + 2 + i, bw, 1,
+                                  blend(col::bg, height_color((i * 256) / max_h), 70 - i * 4));
+                    }
+                }
+                hline(c, 10, spec_base + 1, 220, col::line);
+            });
+        }
+        else if (style == 2) // mirrored around the centre line
+        {
+            const int mid = (spec_y0 + spec_y1) / 2;
+            const int half = (spec_y1 - spec_y0) / 2 - 2;
+            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+                for (int b = 0; b < bands; b++)
+                {
+                    int x = x0 + b * pitch;
+                    int h = (levels[b] * half) / 255;
+                    for (int i = 0; i < h; i++)
+                    {
+                        uint16_t cl = blend(col::accent, col::violet, (i * 256) / half);
+                        fill_rect(c, x, mid - 1 - i, bw, 1, cl);
+                        fill_rect(c, x, mid + 1 + i, bw, 1, blend(col::bg, cl, 200));
+                    }
+                    int ph = (peaks[b] * half) / 255;
+                    if (ph > h + 1)
+                    {
+                        fill_rect(c, x, mid - 1 - ph, bw, 1, col::text);
+                        fill_rect(c, x, mid + 1 + ph, bw, 1, col::text2);
+                    }
+                }
+                hline(c, 10, mid, 220, col::line);
+            });
+        }
+        else if (style == 3) // line with a filled area
+        {
+            // height per column, interpolated between the band centres
+            static int16_t hcol[screen_w];
+            int xa = x0 + bw / 2, xb = x0 + (bands - 1) * pitch + bw / 2;
+            for (int x = 0; x < screen_w; x++)
+            {
+                int h;
+                if (x <= xa)
+                {
+                    h = levels[0];
+                }
+                else if (x >= xb)
+                {
+                    h = levels[bands - 1];
+                }
+                else
+                {
+                    int k = (x - xa) / pitch;
+                    int f = ((x - xa) % pitch) * 256 / pitch;
+                    // smoothstep between the two bands
+                    int s = (f * f * (768 - 2 * f)) >> 16;
+                    h = (levels[k] * (256 - s) + levels[k + 1] * s) >> 8;
+                }
+                hcol[x] = (int16_t)((h * max_h) / 255);
+            }
+            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+                // grid
+                for (int g = 1; g < 4; g++)
+                {
+                    hline(c, 10, spec_base - (max_h * g) / 4, 220, rgb(18, 22, 28));
+                }
+                for (int x = 10; x < 230; x++)
+                {
+                    int h = hcol[x];
+                    int top = spec_base - 1 - h;
+                    for (int y = top + 2; y < spec_base; y++)
+                    {
+                        if (y >= c.cy0 && y < c.cy1)
+                        {
+                            int t = ((spec_base - y) * 256) / (max_h + 1);
+                            c.buf[(y - c.y) * c.w + (x - c.x)] = blend(col::bg, col::accent, 40 + t / 2);
+                        }
+                    }
+                    // the line itself, thick where it is steep
+                    int hn = hcol[x + 1 < screen_w ? x + 1 : x];
+                    int y0 = spec_base - 1 - (h > hn ? h : hn);
+                    int y1 = spec_base - 1 - (h < hn ? h : hn);
+                    fill_rect(c, x, y0 - 1, 1, y1 - y0 + 3, col::text);
+                    blend_px(c, x, y0 - 2, col::accent, 128);
+                    blend_px(c, x, y1 + 2, col::accent, 128);
+                }
+                for (int b = 0; b < bands; b++)
+                {
+                    int ph = (peaks[b] * max_h) / 255;
+                    if (ph > 2)
+                    {
+                        fill_circle8(c, (x0 + b * pitch + bw / 2) * 8 + 4, (spec_base - 1 - ph) * 8, 14, col::amber);
+                    }
+                }
+                hline(c, 10, spec_base + 1, 220, col::line);
+            });
+        }
+        else if (style == 4) // radial bars around a circle
+        {
+            const int cx = 120, cy = (spec_y0 + spec_y1) / 2;
+            const int r0 = 30, len = 50;
+            const int spokes = bands * 2; // mirrored left / right
+            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+                for (int y = c.cy0; y < c.cy1; y++)
+                {
+                    int dy = y - cy;
+                    if (dy < -(r0 + len + 2) || dy > (r0 + len + 2))
+                    {
+                        continue;
+                    }
+                    uint16_t *row = c.buf + (y - c.y) * c.w - c.x;
+                    for (int x = cx - r0 - len - 2; x <= cx + r0 + len + 2; x++)
+                    {
+                        int dx = x - cx;
+                        int d2 = dx * dx + dy * dy;
+                        if (d2 < (r0 - 3) * (r0 - 3) || d2 > (r0 + len + 2) * (r0 + len + 2))
+                        {
+                            continue;
+                        }
+                        if (d2 < r0 * r0)
+                        {
+                            if (d2 >= (r0 - 2) * (r0 - 2))
+                            {
+                                row[x] = col::line; // inner ring
+                            }
+                            continue;
+                        }
+                        int a = angle1024(dx, dy);
+                        int pos = (a * spokes) >> 10;      // spoke
+                        int in = ((a * spokes) & 1023);    // position inside it, 0..1023
+                        if (in < 200 || in > 824)
+                        {
+                            continue; // gap between spokes
+                        }
+                        int band = pos < bands ? pos : (spokes - 1 - pos);
+                        // radius (integer sqrt is avoided: compare squares)
+                        int h = (levels[band] * len) / 255;
+                        int ph = (peaks[band] * len) / 255;
+                        int rl = r0 + h, rp = r0 + ph;
+                        if (d2 <= rl * rl)
+                        {
+                            int t = h > 0 ? ((d2 - r0 * r0) * 256) / (rl * rl - r0 * r0 + 1) : 0;
+                            row[x] = blend(col::accent, col::violet, (t * h) / len);
+                        }
+                        else if (ph > h + 1 && d2 >= (rp - 1) * (rp - 1) && d2 <= (rp + 1) * (rp + 1))
+                        {
+                            row[x] = col::text2;
                         }
                     }
                 }
-            }
-            hline(c, 10, spec_base + 1, 220, col::line);
-        });
+                icon(c, icon_note, cx - 10, cy - 10, 20, col::text3);
+            });
+        }
+        else // 0: LED segments
+        {
+            compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+                for (int b = 0; b < bands; b++)
+                {
+                    int x = x0 + b * pitch;
+                    int lit = (levels[b] * spec_segs + 127) / 255;
+                    int pk = (peaks[b] * spec_segs + 127) / 255;
+                    for (int j = 0; j < spec_segs; j++)
+                    {
+                        int y = spec_base - (j + 1) * spec_seg + 1;
+                        uint16_t cl = j < lit ? seg_color(j) : off;
+                        if (j == pk - 1 && pk > lit)
+                        {
+                            cl = col::text;
+                        }
+                        fill_rect(c, x, y, bw, 4, cl);
+                        // reflection, fading out
+                        int ry = spec_base + 2 + j * spec_seg;
+                        if (ry + 4 <= spec_y1 && j < lit)
+                        {
+                            int a = 90 - j * 22;
+                            if (a > 0)
+                            {
+                                fill_rect(c, x, ry, bw, 4, blend(col::bg, seg_color(j), a));
+                            }
+                        }
+                    }
+                }
+                hline(c, 10, spec_base + 1, 220, col::line);
+            });
+        }
     }
 
     void Player::spectrum_frame(const uint8_t *levels, const uint8_t *peaks, int bands)
     {
         if (vmode == view_spectrum)
         {
-            draw_spectrum(levels, peaks, bands);
+            draw_spectrum(levels, peaks, bands, spec_style);
+        }
+    }
+
+    // ---- vinyl record (no artwork) ----------------------------------------------
+    // Drawn once; while playing only the label is redrawn, rotated.
+
+    static int16_t sin_q14[256];
+    static void trig_init()
+    {
+        static bool done = false;
+        if (done)
+        {
+            return;
+        }
+        done = true;
+        for (int i = 0; i < 256; i++)
+        {
+            sin_q14[i] = (int16_t)lround(16384.0 * sin(i * 2.0 * 3.14159265358979 / 256.0));
+        }
+    }
+
+    struct Disc
+    {
+        int cx2, cy2; // centre in half pixels
+        int R2, L2;   // radius / label radius in half pixels
+        int s, c;     // rotation, Q14
+    };
+
+    // colour of one sample (half pixel coordinates relative to the centre)
+    static void disc_sample(const Disc &d, int x, int y, int &r, int &g, int &b)
+    {
+        int d2 = x * x + y * y;
+        if (d2 > d.R2 * d.R2)
+        {
+            r = 9; // col::bg
+            g = 11;
+            b = 15;
+            return;
+        }
+        if (d2 > d.L2 * d.L2)
+        {
+            // vinyl: dark, fine grooves, a lighter rim, a static sheen
+            int base = 16;
+            int rr = d2 > (d.R2 - 4) * (d.R2 - 4) ? 34 : base;
+            int rad = 0;
+            // groove pattern from the squared radius (cheap, looks concentric)
+            int q = d2 >> 5;
+            if (rr == base && d2 < (d.R2 - 6) * (d.R2 - 6) && d2 > (d.L2 + 8) * (d.L2 + 8))
+            {
+                rad = ((q * 37) >> 4) & 7;
+                rr += (rad < 2) ? 5 : 0;
+            }
+            int xy = -x * y; // > 0: top-right / bottom-left
+            if (xy > 0)
+            {
+                int sh = (xy * 512) / (d2 + 1); // 0..256 (fits in 32 bits)
+                sh = (sh * sh) >> 8;
+                rr += (sh * 46) >> 8;
+            }
+            r = rr;
+            g = rr + 2;
+            b = rr + 6;
+            return;
+        }
+        // label, rotated
+        int u = (x * d.c + y * d.s) >> 14;
+        int v = (-x * d.s + y * d.c) >> 14;
+        int hole = d.L2 / 7 + 2;
+        if (d2 < hole * hole)
+        {
+            r = 9;
+            g = 11;
+            b = 15;
+            return;
+        }
+        // teal label, darker half, a ring and two "text" lines that show the
+        // rotation
+        r = 54;
+        g = 216;
+        b = 196;
+        if (v > 0)
+        {
+            r = 28;
+            g = 150;
+            b = 138;
+        }
+        int l2 = d.L2 * d.L2;
+        if (d2 > (l2 * 3) / 4 && d2 < (l2 * 17) / 20)
+        {
+            r = 230;
+            g = 240;
+            b = 238;
+        }
+        int lw = d.L2 / 9 + 1;
+        if (((v > -d.L2 * 6 / 10 - lw && v < -d.L2 * 6 / 10 + lw) && u > -d.L2 / 3 && u < d.L2 / 3) ||
+            ((v > -d.L2 * 4 / 10 - lw && v < -d.L2 * 4 / 10 + lw) && u > -d.L2 / 5 && u < d.L2 / 5))
+        {
+            r = 245;
+            g = 250;
+            b = 250;
+        }
+    }
+
+    // draw the disc (label_only: just the label square)
+    static void disc_render(const Rect &rc, int angle, bool label_only)
+    {
+        trig_init();
+        Disc d;
+        d.cx2 = rc.x * 2 + rc.w;
+        d.cy2 = rc.y * 2 + rc.h;
+        d.R2 = rc.w - 2;
+        d.L2 = (d.R2 * 36) / 100;
+        int a = (angle >> 2) & 255;
+        d.s = sin_q14[a];
+        d.c = sin_q14[(a + 64) & 255];
+        int x0 = rc.x, y0 = rc.y, x1 = rc.x + rc.w, y1 = rc.y + rc.h;
+        if (label_only)
+        {
+            int lr = d.L2 / 2 + 2;
+            x0 = d.cx2 / 2 - lr;
+            x1 = d.cx2 / 2 + lr;
+            y0 = d.cy2 / 2 - lr;
+            y1 = d.cy2 / 2 + lr;
+        }
+        int w = x1 - x0;
+        int rows = strip_pixels / w;
+        for (int y = y0; y < y1; y += rows)
+        {
+            int h = (y1 - y) < rows ? (y1 - y) : rows;
+            Canvas c = begin(x0, y, w, h, col::bg);
+            for (int py = y; py < y + h; py++)
+            {
+                uint16_t *row = c.buf + (py - y) * w;
+                for (int px = x0; px < x1; px++)
+                {
+                    int R = 0, G = 0, B = 0;
+                    for (int sy = 0; sy < 2; sy++)
+                    {
+                        for (int sx = 0; sx < 2; sx++)
+                        {
+                            int r, g, b;
+                            disc_sample(d, px * 2 + sx - d.cx2, py * 2 + sy - d.cy2, r, g, b);
+                            R += r;
+                            G += g;
+                            B += b;
+                        }
+                    }
+                    row[px - x0] = rgb((uint8_t)(R >> 2), (uint8_t)(G >> 2), (uint8_t)(B >> 2));
+                }
+            }
+            end(c);
         }
     }
 
@@ -477,7 +889,7 @@ namespace ui
         else if (vmode == view_spectrum)
         {
             static const uint8_t zero[64] = {0};
-            draw_spectrum(zero, zero, 24);
+            draw_spectrum(zero, zero, 24, spec_style);
         }
     }
 
@@ -716,7 +1128,19 @@ namespace ui
 
     void Player::tick(uint32_t now, const TimeInfo &tm, bool light)
     {
-        (void)light; // the view changes only with the key (next_view)
+        // the view changes only with the key (next_view)
+        if (disc_on && !light && !tm.paused && !tm.stopped && (now - disc_t) >= 50)
+        {
+            uint32_t dt = now - disc_t;
+            disc_t = now;
+            if (dt > 200)
+            {
+                dt = 50;
+            }
+            // 33 1/3 rpm = 0.5556 turns / s; 1024 units per turn
+            disc_angle = (disc_angle + (int)(dt * 569 / 1000)) & 1023;
+            disc_render(art_rect(), disc_angle, true);
+        }
 
         if (toast_on && (int32_t)(now - toast_end) >= 0)
         {
@@ -816,7 +1240,9 @@ namespace ui
         art_wanted = false;
         if (!drawn)
         {
-            draw_art_placeholder(art_rect());
+            // no picture: a vinyl record that turns while the music plays
+            disc_on = true;
+            disc_render(art_rect(), disc_angle, false);
         }
     }
 

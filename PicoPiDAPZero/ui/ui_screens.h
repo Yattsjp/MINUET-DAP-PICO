@@ -85,6 +85,7 @@ namespace ui
         int duration_s = 0;
         bool paused = false;
         bool seeking = false;
+        bool stopped = false;
     };
 
     std::string rate_string(int rate);
@@ -123,6 +124,11 @@ namespace ui
         TrackInfo info;
         Text t_title, t_album, t_artist, t_format, t_track, t_file;
         ViewMode vmode = view_standard;
+        int spec_style = 0;
+        // vinyl record shown when there is no artwork
+        bool disc_on = false;
+        int disc_angle = 0;
+        uint32_t disc_t = 0;
         bool large = false;
 
         // text view: one long row scrolls at a time
@@ -181,7 +187,9 @@ namespace ui
     };
 
     void draw_art_placeholder(const Rect &r);
-    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands);
+    constexpr int spectrum_styles = 5; // LED / bars / mirror / line / circle
+    const char *spectrum_style_name(int style);
+    void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style);
 
     // ---- explorer -----------------------------------------------------------
     enum EntryKind
