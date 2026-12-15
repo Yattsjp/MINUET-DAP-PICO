@@ -277,8 +277,13 @@ extern volatile bool wait_core1_setup;
 #define scl_pin2 25
 #endif
 
-// Model B slide switch: hold (all keys locked while it is on)
-#define hold_pin 23
+// Hold switch (all keys locked while it connects the pin to GND):
+//   Model B: its slide switch (GPIO 23)
+//   standard board: GPIO 14, free there (the SD card runs with one data
+//   line; GPIO 14 is DAT2 of a 4-bit bus, so a 4-bit build needs another pin)
+#define hold_pin_model_b 23
+#define hold_pin_standard 14
+#define hold_pin (board_model_b ? hold_pin_model_b : hold_pin_standard)
 
 // One firmware for every board: found at start-up, the System screen can
 // override it (hardware settings, 0 = automatic, used after a restart).

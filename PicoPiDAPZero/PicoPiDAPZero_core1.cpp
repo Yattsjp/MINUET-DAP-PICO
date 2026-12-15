@@ -268,10 +268,10 @@ static int vbat_mv()
 static ui::Status g_status;
 static uint32_t vol_highlight_until = 0;
 
-// Model B slide switch on: keys locked
+// hold switch on (pin pulled to GND): keys locked
 static bool hold_on()
 {
-    return board_model_b && !gpio_get(hold_pin);
+    return !gpio_get(hold_pin);
 }
 
 static void status_draw()
@@ -3024,14 +3024,12 @@ void core1()
     // display brightness
     pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
 
-    // Model B: the slide switch is the hold switch (on a Raspberry Pi Pico
-    // GPIO 23 drives the power supply mode: not touched there)
-    if (board_model_b)
-    {
-        gpio_init(hold_pin);
-        gpio_set_dir(hold_pin, GPIO_IN);
-        gpio_pull_up(hold_pin);
-    }
+    // hold switch: input with pull-up, nothing fitted = not held (on a
+    // Raspberry Pi Pico GPIO 23 sets the power supply mode, so the standard
+    // board uses GPIO 14)
+    gpio_init(hold_pin);
+    gpio_set_dir(hold_pin, GPIO_IN);
+    gpio_pull_up(hold_pin);
     last_activity_ms = now_ms();
 
     get_v_bat();
