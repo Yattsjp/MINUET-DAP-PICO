@@ -17,7 +17,7 @@
  * 
  * @APPLE_APACHE_LICENSE_HEADER_END@
  *
- * Modified for Pico Pi DAP Zero (2026, ブナシメジ): GetSamples() and the
+ * Modified for Pico Pi DAP Zero (2026, bunashimezy): GetSamples() and the
  * deferred output members.
  */
 

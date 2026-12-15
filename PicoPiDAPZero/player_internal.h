@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Shared declarations of the core0 modules:
  *   player_main.cpp      start-up, hardware bring-up, main loop

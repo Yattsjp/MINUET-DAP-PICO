@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * M4aDecoder: .m4a / .m4b (MP4) playback
  *   - AAC-LC (Helix decoder, raw blocks from the MP4 sample table)

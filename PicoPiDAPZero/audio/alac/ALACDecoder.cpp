@@ -17,7 +17,7 @@
  * 
  * @APPLE_APACHE_LICENSE_HEADER_END@
  *
- * Modified for Pico Pi DAP Zero (2026, ブナシメジ): decoding without an output
+ * Modified for Pico Pi DAP Zero (2026, bunashimezy): decoding without an output
  * buffer (Decode( bits, nil, ... ) + GetSamples), see "Pico" comments.
  */
 

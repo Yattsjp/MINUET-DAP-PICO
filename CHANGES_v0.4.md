@@ -523,7 +523,7 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   - .m4a: M4aDecoder（ALAC / AAC）を新しい仕組みに移行。
   - 使っていなかったフォント（NotoSans15.h）とアイコン（icons.h）を削除。
 - ライセンス
-  - LICENSE: MIT（Copyright (c) 2022 nzc21489 / (c) 2026 ブナシメジ (@bushes0)）。
+  - LICENSE: MIT（Copyright (c) 2022 nzc21489 / (c) 2026 bunashimezy (@bushes0)）。
   - THIRD_PARTY_LICENSES.md と licenses/: 同梱部品のライセンス一覧と全文。
   - 新しく書いたファイルに SPDX（MIT）表記、改変した Apache 2.0 / RPSL の
     ファイルに改変の記載。

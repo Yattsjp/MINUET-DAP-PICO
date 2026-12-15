@@ -2,7 +2,7 @@
  * The MIT License (MIT)
  *
  * Copyright (c) 2022 nzc21489
- * Copyright (c) 2026 ブナシメジ (@bushes0)
+ * Copyright (c) 2026 bunashimezy (@bushes0)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal

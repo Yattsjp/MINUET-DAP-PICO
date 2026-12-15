@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Settings on the SD card, folder .ppdap/:
  *   file.txt / file2.txt   folder and index of the last track

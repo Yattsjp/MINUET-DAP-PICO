@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Start-up and main loop of core0 (audio). The user interface runs on core1
  * (PicoPiDAPZero_core1.cpp) and asks core0 for work through the volatile

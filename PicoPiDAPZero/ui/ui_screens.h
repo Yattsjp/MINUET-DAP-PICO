@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Screens of the player, drawn with ui_gfx. Portable (no Pico SDK), so the
  * same code renders previews on a PC.

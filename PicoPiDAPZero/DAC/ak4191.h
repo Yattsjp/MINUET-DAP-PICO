@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * AKM AK4191 (digital delta-sigma modulator) driver for Pico Pi DAP Zero
  * Drives an AK4499EX / AK4498EX (multi-bit DAC) through the MBD7-1 lines.

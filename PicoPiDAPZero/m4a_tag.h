@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Tag reader for .m4a / .m4b (iTunes 'ilst' tags, cover picture, format)
  * on top of the MP4 demuxer.

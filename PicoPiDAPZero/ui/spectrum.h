@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 ブナシメジ (@bushes0)
+// Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Spectrum analyser: 512 point fixed point FFT (Hann window) of the audio
  * being played, grouped into logarithmically spaced bands with a peak hold.
