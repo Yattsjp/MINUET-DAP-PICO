@@ -314,13 +314,26 @@ static bool ends_with(const string &name, const char *ext)
 // ---------------------------------------------------------------------------
 static volatile bool state_save_pending = false;
 
+// Text is written as one whole 512 byte sector over the existing file (the
+// rest is filled with NUL, which ends the string when it is read back with
+// f_gets). Recreating the file (FA_CREATE_ALWAYS) freed and allocated a
+// cluster on every save: several FAT / directory writes during which the
+// card cannot serve the decoder, long enough to empty the output buffer.
 static void write_text_file(const string &name, const string &text)
 {
     FIL f;
     UINT bw = 0;
-    if (f_open(&f, (pmp_path + "/" + name).c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+    static char sector[512];
+    memset(sector, 0, sizeof(sector));
+    size_t n = text.size() < sizeof(sector) - 1 ? text.size() : sizeof(sector) - 1;
+    memcpy(sector, text.data(), n);
+    if (f_open(&f, (pmp_path + "/" + name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
     {
-        f_write(&f, text.c_str(), text.size(), &bw);
+        f_write(&f, sector, sizeof(sector), &bw);
+        if (f_size(&f) > sizeof(sector))
+        {
+            f_truncate(&f);
+        }
         f_close(&f);
     }
 }
@@ -383,6 +396,9 @@ void player_state_service()
 {
     static uint8_t last_volume = 255;
     static uint32_t volume_changed_ms = 0;
+    static bool file2_pending = false;
+    static string save_path;
+    static int save_select = 0;
     uint32_t now = to_ms_since_boot(get_absolute_time());
     if (volume != last_volume)
     {
@@ -390,31 +406,49 @@ void player_state_service()
         volume_changed_ms = now;
     }
     bool volume_ready = volume_write && ((now - volume_changed_ms) > 3000);
-    if (!(volume_ready || state_save_pending || playing_mode_write))
+    if (!(volume_ready || state_save_pending || file2_pending || playing_mode_write))
     {
         return;
     }
-    // only with enough audio queued (the card is shared with the decoder)
-    if (music_playing && !pause && audio_out_running() &&
-        (audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 3) / 4))
+    // The card is shared with the decoder: while music plays, write only
+    // with the output buffer (nearly) full, one file per call so that the
+    // decoder can refill in between. Above 96 kHz the buffer lasts less
+    // than 45 ms, which a card write can exceed: wait for a pause / stop.
+    bool playing = music_playing && !pause && audio_out_running();
+    if (playing)
     {
-        return;
+        if (sampling_rate_pre > 96000)
+        {
+            return;
+        }
+        if (audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 7) / 8)
+        {
+            return;
+        }
     }
 
     if (state_save_pending)
     {
         state_save_pending = false;
         recursive_mutex_enter_blocking(&track_mutex);
-        string path = music_path;
-        int select = music_select;
+        save_path = music_path;
+        save_select = music_select;
         recursive_mutex_exit(&track_mutex);
-        write_text_file(pmp_file, path);
-        write_number_file(pmp_file2, select);
+        write_text_file(pmp_file, save_path);
+        file2_pending = true;
+        return;
+    }
+    if (file2_pending)
+    {
+        file2_pending = false;
+        write_number_file(pmp_file2, save_select);
+        return;
     }
     if (volume_ready)
     {
         volume_write = false;
         write_number_file(pmp_vol, volume);
+        return;
     }
     if (playing_mode_write)
     {
