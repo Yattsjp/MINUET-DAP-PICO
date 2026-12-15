@@ -24,6 +24,8 @@
  */
 
 #include "i2c_devices.h"
+#include "es9038q2m.h"
+#include "es9039.h"
 #include "pico_i2c.h"
 #include "version_picopidap_zero.h"
 #include "pico/stdlib.h"
@@ -67,7 +69,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
     uint8_t devices = 0;
 
     bool device_other = false;
-    char str_addr_hex[10];
+    char str_addr_hex[24];
 
     for (int i = 0; i < i2c_devices.size(); i++)
     {
@@ -154,6 +156,46 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
                 }
             }
             
+        }
+        else if (i2c_devices[i] >= 0x48 && i2c_devices[i] <= 0x4B) // ESS SABRE
+        {
+            uint8_t reg64 = 0;
+            read_i2c(i2c_port, i2c_devices[i], 64, &reg64);
+#if ES9039_EXPERIMENTAL
+            es9039::variant es9039_found;
+#endif
+            if (((reg64 >> 2) == ES9038Q2M_CHIP_ID) && (i2c_devices[i] <= 0x49))
+            {
+                i2c_device_data[1] = dac_es9038q2m;
+                i2c_device_data[2] = i2c_devices[i];
+                dac_data_string[2] = "           ES9038Q2M";
+                dac_data_string[8] = "       ES9038Q2M : ";
+                sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                dac_data_string[8] += str_addr_hex;
+            }
+#if ES9039_EXPERIMENTAL
+            else if (es9039::detect(i2c_port, i2c_devices[i], &es9039_found))
+            {
+                bool spro = (es9039_found == es9039::es9039spro_variant);
+                i2c_device_data[1] = spro ? dac_es9039spro : dac_es9039q2m;
+                i2c_device_data[2] = i2c_devices[i];
+                dac_data_string[2] = spro ? "           ES9039SPRO" : "           ES9039Q2M";
+                dac_data_string[8] = spro ? "      ES9039SPRO : " : "       ES9039Q2M : ";
+                sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+                dac_data_string[8] += str_addr_hex;
+            }
+#endif
+            else
+            {
+                // unknown ESS chip: show the id register so it can be identified
+                if (!device_other)
+                {
+                    device_other = true;
+                    dac_data_string[11] = "     Other :";
+                }
+                sprintf(str_addr_hex, " 0x%x(id%02x)", i2c_devices[i], reg64);
+                dac_data_string[11] += str_addr_hex;
+            }
         }
         else if (i2c_devices[i] == 0x40 || i2c_devices[i] == 0x41 || i2c_devices[i] == 0x43) // MachXO2
         {

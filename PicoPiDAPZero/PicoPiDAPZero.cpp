@@ -959,6 +959,18 @@ int main()
         {
             dac1 = new bd34352();
         }
+        else if (i2c_dac_clk[1] == dac_es9038q2m)
+        {
+            dac1 = new es9038q2m();
+        }
+        else if (i2c_dac_clk[1] == dac_es9039q2m)
+        {
+            dac1 = new es9039(es9039::es9039q2m_variant);
+        }
+        else if (i2c_dac_clk[1] == dac_es9039spro)
+        {
+            dac1 = new es9039(es9039::es9039spro_variant);
+        }
         else
         {
             dac1 = new general_i2s();

@@ -7,6 +7,8 @@ add_library(dac STATIC
     ak449x.cpp
     bd34352.cpp
     general_i2s.cpp
+    es9038q2m.cpp
+    es9039.cpp
 )
 
 target_link_libraries(dac pico_stdlib hardware_i2c)

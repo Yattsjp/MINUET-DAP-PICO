@@ -38,6 +38,9 @@ enum dac_type
     dac_pcm1795,
     dac_ak449x,
     dac_bd34352,
+    dac_es9038q2m,
+    dac_es9039q2m,
+    dac_es9039spro,
 };
 
 class dac
