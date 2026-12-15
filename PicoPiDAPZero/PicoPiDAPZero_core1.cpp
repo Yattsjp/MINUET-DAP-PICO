@@ -2526,6 +2526,31 @@ void core1()
                     pwm_set_gpio_level(TFT_BL, 0);
                 }
             }
+            else if ((key_num == 2) || (key_num == 8)) // volume up / down (long press repeats)
+            {
+                bool step = (key_count == 0);
+                if (!step && ((to_ms_since_boot(get_absolute_time()) - time_hold) > time_long) &&
+                    (time_hold_multi < to_ms_since_boot(get_absolute_time())))
+                {
+                    step = true;
+                    time_hold_multi += time_long_interval;
+                }
+                if (step)
+                {
+                    if ((key_num == 2) && (volume < 100))
+                    {
+                        volume++;
+                    }
+                    else if ((key_num == 8) && (volume > 0))
+                    {
+                        volume--;
+                    }
+                    if (display_on)
+                    {
+                        status_bar_right_update();
+                    }
+                }
+            }
 
             if (key_num < 11)
             {

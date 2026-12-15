@@ -35,7 +35,7 @@
 
 #include "uac2_main.h"
 
-#include "pico_i2s.h"
+#include "usb_serial.h"
 
 //--------------------------------------------------------------------+
 // MACRO CONSTANT TYPEDEF PROTOTYPES
@@ -116,7 +116,9 @@ int uac2_main(void)
 
   // TU_LOG1("Headset running\r\n");
 
-  deinit_i2s();
+  // From here on tud_task() runs only in this loop. The 1 ms stdio worker
+  // interrupt also calls tud_task(), and TinyUSB is not reentrant.
+  usb_serial_background_task(false);
   pico_uac2_init();
 
   while (1)

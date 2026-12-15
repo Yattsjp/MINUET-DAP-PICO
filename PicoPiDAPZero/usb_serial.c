@@ -126,6 +126,12 @@ bool usb_serial_init(void) {
     return rc;
 }
 
+// Enable / disable the 1 ms interrupt that runs tud_task() in the background.
+// Must be disabled when the application calls tud_task() itself.
+void usb_serial_background_task(bool enable) {
+    irq_set_enabled(PICO_STDIO_USB_LOW_PRIORITY_IRQ, enable);
+}
+
 bool stdio_usb_connected(void) {
     return tud_cdc_connected();
 }
