@@ -26,7 +26,8 @@ namespace ui
     // player screen layouts, cycled with a key
     enum ViewMode
     {
-        view_standard, // details, then large artwork with a scrolling info line
+        view_standard, // artwork with format details and title / artist / album
+        view_large,    // large artwork with a scrolling info line
         view_art,      // artwork only
         view_text,     // text information only
         view_spectrum, // spectrum analyser with the info line
@@ -132,7 +133,7 @@ namespace ui
         void draw_text_row(int r, int offset);
         void text_rows_start(uint32_t now, int from);
         bool has_time_row() const { return vmode != view_art; }
-        bool has_info_row() const { return (vmode == view_standard && large) || vmode == view_spectrum; }
+        bool has_info_row() const { return vmode == view_large || vmode == view_spectrum; }
         uint32_t view_t = 0;
         bool auto_switch_done = false;
 
@@ -190,8 +191,8 @@ namespace ui
         entry_image,
         entry_other,
     };
-    constexpr int explorer_rows = 8;
-    constexpr int explorer_row_h = 24;
+    constexpr int explorer_rows = 9;
+    constexpr int explorer_row_h = 21;
     constexpr int explorer_y = 46;
     EntryKind entry_kind(const std::string &name, bool is_dir);
     void explorer_header(const std::string &path, int sel, int total);

@@ -221,7 +221,7 @@ namespace ui
 
     const char *view_name(ViewMode m)
     {
-        static const char *n[view_modes] = {"標準表示", "ジャケット", "文字情報", "スペクトラム"};
+        static const char *n[view_modes] = {"標準表示", "ジャケット拡大", "ジャケットのみ", "文字情報", "スペクトラム"};
         return n[m < view_modes ? m : 0];
     }
 
@@ -281,7 +281,8 @@ namespace ui
     void Player::layout(uint32_t now, const TimeInfo &tm)
     {
         view_t = now;
-        art_wanted = (vmode == view_standard) || (vmode == view_art);
+        large = (vmode == view_large);
+        art_wanted = (vmode == view_standard) || (vmode == view_large) || (vmode == view_art);
         item = 0;
         tx_row = -1;
         draw_body();
@@ -331,7 +332,7 @@ namespace ui
         int y = text_row_y0 + r * text_row_pitch;
         Canvas c = begin(0, y, screen_w, 24, col::bg);
         icon(c, ic[r], 8, y + 4, 16, r == 0 ? col::accent : col::text3);
-        boxed_text(c, info_text_x, info_text_x1, y + 1, text_row_text(r), 22, cc[r], offset, col::bg);
+        boxed_text(c, info_text_x, info_text_x1, y + 2, text_row_text(r), font_main, cc[r], offset, col::bg);
         end(c);
     }
 
@@ -342,7 +343,7 @@ namespace ui
         for (int k = 0; k < text_rows; k++)
         {
             int r = (from + k) % text_rows;
-            if (text_width(text_row_text(r), 22) > info_text_x1 - info_text_x)
+            if (text_width(text_row_text(r), font_main) > info_text_x1 - info_text_x)
             {
                 tx_row = r;
                 break;
@@ -351,7 +352,7 @@ namespace ui
         tx_offset = 0;
         if (tx_row >= 0)
         {
-            tx_mq.start(text_width(text_row_text(tx_row), 22), info_text_x1 - info_text_x, now);
+            tx_mq.start(text_width(text_row_text(tx_row), font_main), info_text_x1 - info_text_x, now);
         }
     }
 
@@ -494,11 +495,11 @@ namespace ui
             }
             if (info.bits > 0)
             {
-                draw_str(c, x0 + 2, 56, std::to_string(info.bits) + "bit", 22, col::text);
+                draw_str(c, x0 + 2, 56, std::to_string(info.bits) + "bit", font_main, col::text);
             }
             if (info.rate > 0)
             {
-                draw_str(c, x0 + 2, 79, rate_string(info.rate), 22, col::text2);
+                draw_str(c, x0 + 2, 79, rate_string(info.rate), font_main, col::text2);
             }
             if (info.bits >= 24 || info.rate > 48000)
             {
@@ -530,14 +531,14 @@ namespace ui
         Canvas c = begin(0, y, screen_w, 24, col::bg);
         const Text &t = row == 0 ? t_title : (row == 1 ? t_artist : t_album);
         uint16_t cc = row == 0 ? col::text : (row == 1 ? col::accent : col::text2);
-        boxed_text(c, 8, 234, y + 1, t, 22, cc, 0, col::bg);
+        boxed_text(c, 8, 234, y + 2, t, font_main, cc, 0, col::bg);
         end(c);
     }
 
     void Player::draw_info_item(Canvas &c, int i, int y, int offset)
     {
         icon(c, item_icon(i), 8, y + 4, 16, i == 0 ? col::accent : col::text3);
-        boxed_text(c, info_text_x, info_text_x1, y + 1, item_text(i), 22, item_color(i), offset, col::bg);
+        boxed_text(c, info_text_x, info_text_x1, y + 2, item_text(i), font_main, item_color(i), offset, col::bg);
     }
 
     void Player::draw_info_row(uint32_t now, int y_old, int y_new)
@@ -564,7 +565,7 @@ namespace ui
             item = (item + 1) % item_count();
         }
         istate = 0;
-        mq.start(text_width(item_text(item), 22), info_text_x1 - info_text_x, now);
+        mq.start(text_width(item_text(item), font_main), info_text_x1 - info_text_x, now);
         last_offset = mq.offset(now);
         if (!toast_on)
         {
@@ -715,13 +716,7 @@ namespace ui
 
     void Player::tick(uint32_t now, const TimeInfo &tm, bool light)
     {
-        if (!light && vmode == view_standard && !large && !auto_switch_done && (now - view_t) > 5000)
-        {
-            auto_switch_done = true;
-            toast_on = false;
-            set_view(true, now, tm);
-            return;
-        }
+        (void)light; // the view changes only with the key (next_view)
 
         if (toast_on && (int32_t)(now - toast_end) >= 0)
         {
@@ -905,7 +900,7 @@ namespace ui
 
     int explorer_text_width(const std::string &name)
     {
-        return str_width(name, 22);
+        return str_width(name, font_main);
     }
 
     static void explorer_scrollbar(Canvas &c, int top, int total)
@@ -933,15 +928,15 @@ namespace ui
         if (selected)
         {
             rowbg = col::panel2;
-            fill_rrect(c, 4, y + 1, 228, 22, 6, rowbg);
-            fill_rrect(c, 4, y + 5, 3, 14, 1, col::accent);
+            fill_rrect(c, 4, y + 1, 228, explorer_row_h - 2, 6, rowbg);
+            fill_rrect(c, 4, y + 4, 3, explorer_row_h - 8, 1, col::accent);
         }
         static const uint16_t kc[4] = {col::amber, col::accent, col::blue, col::text3};
         static const Icon ki[4] = {icon_folder, icon_note, icon_image, icon_file};
-        icon(c, ki[kind], 12, y + 4, 16, kc[kind]);
+        icon(c, ki[kind], 12, y + 3, 15, kc[kind]);
         Text t;
         t.set(name);
-        boxed_text(c, 34, 34 + explorer_text_box, y + 1, t, 22, selected ? col::text : rgb(200, 206, 214), scroll_px, rowbg);
+        boxed_text(c, 34, 34 + explorer_text_box, y + 1, t, font_main, selected ? col::text : rgb(200, 206, 214), scroll_px, rowbg);
         explorer_scrollbar(c, top, total);
         end(c);
     }
@@ -989,7 +984,7 @@ namespace ui
             fill_rrect(c, 8, y, 224, 46, 10, col::panel);
         }
         icon(c, home_entries[i].ic, 20, y + 10, 26, selected ? col::accent : col::text2);
-        draw_str(c, 60, y + 2, home_entries[i].label, 22, col::text);
+        draw_str(c, 60, y + 2, home_entries[i].label, font_main, col::text);
         draw_str(c, 60, y + 26, home_entries[i].sub, 16, selected ? col::text2 : col::text3);
         icon(c, icon_right, 208, y + 16, 14, selected ? col::accent : col::line);
         end(c);
@@ -1019,7 +1014,7 @@ namespace ui
     {
         int panel_h = 10 + (int)(sys_rows.size() + 1) * 24;
         compose(y0, y1, col::bg, [&](Canvas &c) {
-            draw_str_center(c, 120, 28, sys_model, 22, col::text);
+            draw_str_center(c, 120, 28, sys_model, font_main, col::text);
             draw_str_center(c, 120, 52, sys_version, 16, col::text3);
             fill_rrect(c, 6, sys_panel_y, 228, panel_h, 10, col::panel);
             int y = sys_panel_y + 6;
@@ -1064,18 +1059,18 @@ namespace ui
     {
         compose(y0, y1, col::bg, [&](Canvas &c) {
             icon(c, icon_usb, 100, 30, 40, col::accent);
-            draw_str_center(c, 120, 76, "USB-DAC", 22, col::text);
+            draw_str_center(c, 120, 76, "USB-DAC", font_main, col::text);
             std::string d = usb_dac + (usb_mode.empty() ? "" : "  " + usb_mode);
             draw_str_center(c, 120, 100, d, 16, col::text2);
             fill_rrect(c, 10, 124, 220, 52, 12, col::panel);
             if (usb_nomem)
             {
-                draw_str_center(c, 120, 140, "メモリ不足", 22, col::red);
+                draw_str_center(c, 120, 140, "メモリ不足", font_main, col::red);
             }
             else if (usb_bits > 0 && usb_rate > 0)
             {
                 std::string f = std::to_string(usb_bits) + "bit / " + rate_string(usb_rate);
-                int size = str_width(f, 26) > 200 ? 22 : 26;
+                int size = str_width(f, 24) > 200 ? font_main : 24;
                 draw_str_center(c, 120, 150 - size / 2, f, size, col::accent);
             }
             else
@@ -1090,7 +1085,7 @@ namespace ui
             {
                 fill_rrect(c, 40, 200, fw < 6 ? 6 : fw, 6, 3, col::accent);
             }
-            draw_str_right(c, 228, 192, std::to_string(usb_vol), 22, col::text);
+            draw_str_right(c, 228, 192, std::to_string(usb_vol), font_main, col::text);
         });
     }
 
@@ -1131,7 +1126,7 @@ namespace ui
         }
         compose(status_h, screen_h, col::bg, [&](Canvas &c) {
             icon(c, icon_sliders, 8, 26, 18, col::accent);
-            draw_str(c, 32, 24, "DAC", 22, col::text);
+            draw_str(c, 32, 24, "DAC", font_main, col::text);
             Text t;
             t.set(dac_name);
             int w = text_width(t, 16);
@@ -1168,7 +1163,7 @@ namespace ui
     {
         compose(status_h, screen_h, col::bg, [&](Canvas &c) {
             icon(c, ic, 96, 64, 48, color);
-            draw_str_center(c, 120, 128, title, 22, col::text);
+            draw_str_center(c, 120, 128, title, font_main, col::text);
             draw_str_center(c, 120, 156, sub, 16, col::text3);
         });
     }

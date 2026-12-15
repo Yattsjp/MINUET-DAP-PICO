@@ -1396,7 +1396,8 @@ static void player_track_selected()
 //   key7 : back
 //   key8 : down (explorer) / volume down (player)      long press repeats
 //   key9 : player screen; on the player screen: next view (standard /
-//          artwork only / text only / spectrum); long press: home screen
+//          large artwork / artwork only / text only / spectrum);
+//          long press: home screen
 //   key10: playing mode
 // ---------------------------------------------------------------------------
 static void explorer_player_keys()

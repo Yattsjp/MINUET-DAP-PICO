@@ -44,6 +44,7 @@ namespace ui
         constexpr uint16_t violet = rgb(176, 132, 255);
     }
 
+    constexpr int font_main = 19; // main text size (shinonome 16 px x 1.2)
     constexpr int screen_w = 240;
     constexpr int screen_h = 240;
     constexpr int strip_pixels = 240 * 44; // shared composition buffer
@@ -81,6 +82,7 @@ namespace ui
     {
         std::vector<uint16_t> glyph; // font index, bit 15 = full width
         int units = 0;               // width in half-width cells
+        int wides = 0;               // full-width glyphs among them
         void set(const std::string &utf8);
         bool empty() const { return glyph.empty(); }
     };

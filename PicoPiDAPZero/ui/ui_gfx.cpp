@@ -219,6 +219,7 @@ namespace ui
     {
         glyph.clear();
         units = 0;
+        wides = 0;
         size_t i = 0;
         while (i < utf8.size())
         {
@@ -243,12 +244,14 @@ namespace ui
             bool wide = shinonome16_wide(idx);
             glyph.push_back((uint16_t)(idx | (wide ? 0x8000 : 0)));
             units += wide ? 2 : 1;
+            wides += wide ? 1 : 0;
         }
     }
 
     int text_width(const Text &t, int size)
     {
-        return t.units * (size / 2);
+        // a half-width glyph is rounded up to whole pixels (odd sizes)
+        return (t.units - 2 * t.wides) * ((size + 1) / 2) + t.wides * size;
     }
 
     int str_width(const std::string &s, int size)
@@ -301,9 +304,8 @@ namespace ui
         {
             size = 32;
         }
-        size &= ~1;
         const Axis &ax = axis_for(size);
-        int half = size / 2;
+        int half = (size + 1) / 2;
         int oy0 = c.cy0 - y, oy1 = c.cy1 - y;
         if (oy0 < 0)
         {
