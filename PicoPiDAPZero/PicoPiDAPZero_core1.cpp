@@ -2728,6 +2728,8 @@ void core1()
 
         }
 
+        player_state_service(); // settings are written from this core, not the audio core
+
         if (status_bar_left_request >= 0)
         {
             int8_t req = status_bar_left_request;

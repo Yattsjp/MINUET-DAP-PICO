@@ -196,6 +196,7 @@ void write_digital_filter();
 void apply_dac_settings();
 void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
+void player_state_service(); // core1: save .ppdap settings when it is safe
 
 extern int playing_mode;
 

@@ -307,8 +307,10 @@ static bool ends_with(const string &name, const char *ext)
 }
 
 // ---------------------------------------------------------------------------
-// Player state on the card (.ppdap/). Written from the main loop once the
-// new track is buffered, so saving never delays the start of a track.
+// Player state on the card (.ppdap/).
+// Saved from core1 (player_state_service), never on the audio core, and only
+// while the output ring is well filled. The volume is saved 3 s after the
+// last change, so pressing the volume keys does not write the card each time.
 // ---------------------------------------------------------------------------
 static volatile bool state_save_pending = false;
 
@@ -323,33 +325,68 @@ static void write_text_file(const string &name, const string &text)
     }
 }
 
-static void save_player_state()
+// Numbers are written as a fixed 8 byte record over the existing file:
+// no truncation / cluster allocation, so only the data sector and the
+// directory entry are written.
+static void write_number_file(const string &name, int value)
 {
+    FIL f;
+    UINT bw = 0;
+    char text[16];
+    snprintf(text, sizeof(text), "%-7d\n", value);
+    if (f_open(&f, (pmp_path + "/" + name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
+    {
+        f_write(&f, text, 8, &bw);
+        if (f_size(&f) > 8)
+        {
+            f_truncate(&f);
+        }
+        f_close(&f);
+    }
+}
+
+void player_state_service()
+{
+    static uint8_t last_volume = 255;
+    static uint32_t volume_changed_ms = 0;
+    uint32_t now = to_ms_since_boot(get_absolute_time());
+    if (volume != last_volume)
+    {
+        last_volume = volume;
+        volume_changed_ms = now;
+    }
+    bool volume_ready = volume_write && ((now - volume_changed_ms) > 3000);
+    if (!(volume_ready || state_save_pending || playing_mode_write))
+    {
+        return;
+    }
+    // only with enough audio queued (the card is shared with the decoder)
+    if (music_playing && !pause && audio_out_running() &&
+        (audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 3) / 4))
+    {
+        return;
+    }
+
     if (state_save_pending)
     {
         state_save_pending = false;
         recursive_mutex_enter_blocking(&track_mutex);
         string path = music_path;
-        string select = to_string(music_select);
+        int select = music_select;
         recursive_mutex_exit(&track_mutex);
         write_text_file(pmp_file, path);
-        write_text_file(pmp_file2, select);
+        write_number_file(pmp_file2, select);
     }
-    if (volume_write)
+    if (volume_ready)
     {
         volume_write = false;
-        write_text_file(pmp_vol, to_string(volume));
+        write_number_file(pmp_vol, volume);
     }
     if (playing_mode_write)
     {
         playing_mode_write = false;
-        write_text_file(pmp_playing_mode, to_string(playing_mode));
+        write_number_file(pmp_playing_mode, playing_mode);
     }
-}
-
-static bool player_state_dirty()
-{
-    return state_save_pending || volume_write || playing_mode_write;
 }
 
 void music_decoder_start()
@@ -1280,12 +1317,6 @@ int main()
         {
             prefetch_check_ms = to_ms_since_boot(get_absolute_time());
             prefetch_next_tag();
-        }
-
-        if (player_state_dirty() &&
-            ((audio_out_buffered_frames() >= (AUDIO_OUT_RING_FRAMES * 3) / 4) || !music_playing || pause))
-        {
-            save_player_state();
         }
 
         if (get_dir_name_list)
