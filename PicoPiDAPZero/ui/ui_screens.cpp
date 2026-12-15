@@ -121,6 +121,12 @@ namespace ui
             draw_str(c, x + 21, 3, names[s.mode], 16, col::text);
             x += w + 4;
         }
+        if (s.hold)
+        {
+            fill_rrect(c, x, 2, 22, 18, 9, col::panel2);
+            icon(c, icon_lock, x + 5, 4, 13, col::amber);
+            x += 26;
+        }
         if (s.sd_error)
         {
             int w = str_width("SD ERR", 16) + 14;

@@ -643,6 +643,8 @@ namespace ui
         case icon_playlist: // three lines and a note
             return seg(u, v, 10, 24, 82, 24, 7) || seg(u, v, 10, 52, 82, 52, 7) || seg(u, v, 10, 80, 54, 80, 7) ||
                    in_circle(u, v, 82, 104, 15) || seg(u, v, 94, 104, 94, 46, 6) || seg(u, v, 94, 46, 118, 58, 6);
+        case icon_lock: // padlock
+            return rrect(u, v, 22, 56, 106, 120, 10) || (ring(u, v, 64, 56, 22, 34) && v < 60);
         case icon_sd:
         {
             if (!rrect(u, v, 26, 8, 102, 120, 8))

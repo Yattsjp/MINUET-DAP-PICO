@@ -54,6 +54,7 @@ namespace ui
         int mode = 0; // 0 normal, 1 repeat one, 2 repeat folder, 3 repeat all,
                       // 4 shuffle folder, 5 shuffle all
         bool sd_error = false;
+        bool hold = false; // keys locked (Model B slide switch)
         bool usb = false;
         int volume = 0;
         int vbat_mv = 0;

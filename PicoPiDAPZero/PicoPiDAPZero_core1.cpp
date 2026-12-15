@@ -268,8 +268,15 @@ static int vbat_mv()
 static ui::Status g_status;
 static uint32_t vol_highlight_until = 0;
 
+// Model B slide switch on: keys locked
+static bool hold_on()
+{
+    return board_model_b && !gpio_get(hold_pin);
+}
+
 static void status_draw()
 {
+    g_status.hold = hold_on();
     g_status.mode = usb_dac_mode ? 0 : playing_mode;
     g_status.sd_error = !sd_status;
     g_status.usb = usb_dac_mode;
@@ -2847,6 +2854,35 @@ static void keys_service()
     Screen s = quick_open ? scr_quick : screen_base();
     int r;
 
+    // hold switch: every key is ignored, a press only says so
+    bool hold = hold_on();
+    if (hold != g_status.hold)
+    {
+        status_draw();
+    }
+    if (hold)
+    {
+        if ((key_num < k_none) && (key_count == 0) && display_on)
+        {
+            if (s == scr_player)
+            {
+                g_player.toast_message(ui::icon_lock, "ホールド中", ui::col::amber, now_ms());
+            }
+            else
+            {
+                ui::guide_draw("ホールド中");
+                guide_screen = s;
+                guide_until = now_ms() + 1500;
+            }
+        }
+        key_num_pre = k_none; // no release actions afterwards
+        if (key_num < k_none)
+        {
+            key_count++;
+        }
+        return;
+    }
+
     if (k_repeat(k_lu))
     {
         volume_step(1);
@@ -2987,6 +3023,15 @@ void core1()
 
     // display brightness
     pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
+
+    // Model B: the slide switch is the hold switch (on a Raspberry Pi Pico
+    // GPIO 23 drives the power supply mode: not touched there)
+    if (board_model_b)
+    {
+        gpio_init(hold_pin);
+        gpio_set_dir(hold_pin, GPIO_IN);
+        gpio_pull_up(hold_pin);
+    }
     last_activity_ms = now_ms();
 
     get_v_bat();

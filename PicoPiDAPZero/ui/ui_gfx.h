@@ -117,6 +117,7 @@ namespace ui
         icon_sd,
         icon_shuffle,
         icon_playlist,
+        icon_lock,
     };
     // icon in an s x s box
     void icon(Canvas &c, Icon id, int x, int y, int s, uint16_t color);

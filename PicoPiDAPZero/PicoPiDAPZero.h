@@ -277,6 +277,9 @@ extern volatile bool wait_core1_setup;
 #define scl_pin2 25
 #endif
 
+// Model B slide switch: hold (all keys locked while it is on)
+#define hold_pin 23
+
 // One firmware for every board: found at start-up, the System screen can
 // override it (hardware settings, 0 = automatic, used after a restart).
 extern bool board_model_b;     // Pico Pi DAP Zero Model B
