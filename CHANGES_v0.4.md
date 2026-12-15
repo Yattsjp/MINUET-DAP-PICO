@@ -1043,4 +1043,5 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   audio/audio_out.cpp の自前のもの）、utfcpp（文字コードは自前で処理）、
   pico-extras（何も使っていなかった）。setup_deps.sh・README・
   THIRD_PARTY_LICENSES.md も合わせて更新。きれいな clone から
-  ビルドして、整理前とまったく同じバイナリになることを確認しました。
+  ビルドできることと、フラッシュ上のプログラムが整理前と同じになることを
+  確認しました（違いはリンカが置く分岐用スタブの位置だけ）。
