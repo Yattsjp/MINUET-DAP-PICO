@@ -90,8 +90,15 @@ extern FIL Fil;
 extern vector<string> files;
 extern vector<string> dirs;
 
-extern uint32_t *stack_core1;
-#define stack_core1_size 1024 * 10 / 4 // 10kB
+// core1 stack: 24 kB, statically allocated
+#define stack_core1_size (24 * 1024 / 4)
+extern uint32_t stack_core1[stack_core1_size];
+
+#include "pico/mutex.h"
+// protects musics / music_path / music_select / pico_tag1 / jpeg_file_name
+extern recursive_mutex_t track_mutex;
+// status bar redraw request from core0 (-1: none, 0: pause icon, 1: play icon)
+extern volatile int8_t status_bar_left_request;
 
 extern getDirectoryList *get_directory_list;
 

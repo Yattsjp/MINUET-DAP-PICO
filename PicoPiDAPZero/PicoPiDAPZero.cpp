@@ -565,123 +565,255 @@ void write_digital_filter()
     }
 }
 
-void next_music_repeat_all()
+// ---------------------------------------------------------------------------
+// Track navigation (core0). The shared track state (musics, music_path,
+// music_select, pico_tag1, jpeg_file_name) is only changed under track_mutex
+// because core1 reads it while drawing.
+// ---------------------------------------------------------------------------
+
+static bool is_audio_name(const string &name)
 {
-    if (music_select < (musics.size() - 1))
+    return ends_with(name, ".flac") || ends_with(name, ".wav") || ends_with(name, ".mp3") ||
+           ends_with(name, ".aac") || ends_with(name, ".opus");
+}
+
+static string path_join(const string &dir, const string &name)
+{
+    if (dir.empty() || dir == "/")
     {
-        music_select++;
-        if (!get_directory_list->is_dir[music_select])
+        return "/" + name;
+    }
+    return dir + "/" + name;
+}
+
+static string path_normalize(const string &p)
+{
+    string out;
+    for (char c : p)
+    {
+        if (c == '/' && !out.empty() && out.back() == '/')
         {
-            string music_filename = music_path + "/" + musics[music_select];
-            if (pico_tag1)
-            {
-                delete pico_tag1;
-            }
-            pico_tag1 = pico_tag_get_tag(music_filename);
-            duration = pico_tag1->duration;
-            pico_tag_wait = false;
+            continue;
+        }
+        out.push_back(c);
+    }
+    if (out.size() > 1 && out.back() == '/')
+    {
+        out.pop_back();
+    }
+    if (out.empty())
+    {
+        out = "/";
+    }
+    return out;
+}
 
-            repeat_next = false;
+static string path_parent(const string &p)
+{
+    string n = path_normalize(p);
+    size_t pos = n.find_last_of('/');
+    if (pos == string::npos || pos == 0)
+    {
+        return "/";
+    }
+    return n.substr(0, pos);
+}
 
-            if (album_art_write)
-            {
-                draw_album_art();
-                album_art_write = false;
-            }
+static string path_last(const string &p)
+{
+    string n = path_normalize(p);
+    size_t pos = n.find_last_of('/');
+    return (pos == string::npos) ? n : n.substr(pos + 1);
+}
 
-            player_screen_update = true;
+// load the tag of musics[music_select]; caller holds track_mutex
+static void load_current_tag()
+{
+    string music_filename = music_path + "/" + musics[music_select];
+    pico_tag *old = pico_tag1;
+    pico_tag1 = pico_tag_get_tag(music_filename);
+    duration = pico_tag1->duration;
+    if (old)
+    {
+        delete old;
+    }
+}
 
-            music_decoder_start();
-            return;
+static void select_track(int index)
+{
+    recursive_mutex_enter_blocking(&track_mutex);
+    music_select = index;
+    player_screen_rotate_num = 1;
+    rotate_count = 0xffff - 1;
+    play_start = to_ms_since_boot(get_absolute_time());
+    load_current_tag();
+    recursive_mutex_exit(&track_mutex);
+
+    player_screen_update = true;
+    music_decoder_start();
+}
+
+// next playable file in `musics` after `current`, optionally wrapping
+static int next_file_index(int current, bool wrap)
+{
+    int n = (int)musics.size();
+    for (int i = current + 1; i < n; i++)
+    {
+        if (is_audio_name(musics[i]))
+        {
+            return i;
         }
     }
-    int count = 0;
-    string dir = get_directory_list->path;
-    while (1)
+    if (wrap)
     {
-        while (count < get_directory_list->name_list.size())
+        for (int i = 0; i <= current && i < n; i++)
         {
-            if (get_directory_list->is_dir[count])
+            if (is_audio_name(musics[i]))
             {
-                get_directory_list->path = get_directory_list->path + "/" + get_directory_list->name_list[count];
-                get_directory_list->update();
-                int count2 = 0;
-                while (count2 < get_directory_list->name_list.size())
-                {
-                    if (!get_directory_list->is_dir[count2])
-                    {
-                        music_path = get_directory_list->path;
-                        music_select = count2;
-                        musics = get_directory_list->name_list;
-
-                        string music_filename = music_path + "/" + musics[music_select];
-                        printf("%s\n", music_filename.c_str());
-                        if (pico_tag1)
-                        {
-                            delete pico_tag1;
-                        }
-                        pico_tag1 = pico_tag_get_tag(music_filename);
-                        duration = pico_tag1->duration;
-                        pico_tag_wait = false;
-                        repeat_next = false;
-
-                        printf("album art\n");
-                        if (get_directory_list->jpeg_file != "")
-                        {
-                            jpeg_file_name = music_path + "/" + get_directory_list->jpeg_file;
-                        }
-                        else
-                        {
-                            jpeg_file_name = "";
-                        }
-                        draw_album_art();
-                        album_art_write = false;
-
-                        player_screen_update = true;
-                        
-                        music_decoder_start();
-                        return;
-                    }
-                    count2++;
-                }
-                count = 0;
-            }
-            else
-            {
-                count++;
+                return i;
             }
         }
-        string path_string = "";
-        vector<string> path_splitted = split(get_directory_list->path, "/");
-        if (path_splitted.size() == 2)
+    }
+    return -1;
+}
+
+static void playback_finished()
+{
+    if (music_playing)
+    {
+        pause_time = to_ms_since_boot(get_absolute_time());
+        status_bar_left_request = 0; // drawn by core1
+    }
+    music_playing = false;
+    pause = false;
+    wav_playing = false; // a later "play" restarts through music_decoder_start()
+}
+
+// Walk the directory tree (depth first, in name order) from the current
+// directory and play the first file found. Uses its own directory list so
+// the explorer shown on core1 is not modified underneath it.
+void next_music_repeat_all()
+{
+    repeat_next = false;
+
+    int next = next_file_index(music_select, false);
+    if (next >= 0)
+    {
+        select_track(next);
+        return;
+    }
+
+    getDirectoryList walker;
+    walker.path = path_normalize(music_path);
+    walker.update();
+    int count = 0;
+
+    // bounded: a card without any playable file must not hang the player
+    for (int guard = 0; guard < 4096; guard++)
+    {
+        bool descended = false;
+        for (int i = count; i < (int)walker.name_list.size(); i++)
         {
-            path_string = "/";
+            if (walker.is_dir[i])
+            {
+                walker.path = path_join(walker.path, walker.name_list[i]);
+                walker.update();
+                for (int j = 0; j < (int)walker.name_list.size(); j++)
+                {
+                    if (!walker.is_dir[j])
+                    {
+                        recursive_mutex_enter_blocking(&track_mutex);
+                        music_path = walker.path;
+                        musics = walker.name_list;
+                        jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
+                        recursive_mutex_exit(&track_mutex);
+                        select_track(j);
+                        return;
+                    }
+                }
+                count = 0;
+                descended = true;
+                break;
+            }
+        }
+        if (descended)
+        {
+            continue;
+        }
+
+        if (walker.path == "/")
+        {
+            // wrapped around: files in the root directory come next
+            for (int j = 0; j < (int)walker.name_list.size(); j++)
+            {
+                if (!walker.is_dir[j])
+                {
+                    recursive_mutex_enter_blocking(&track_mutex);
+                    music_path = walker.path;
+                    musics = walker.name_list;
+                    jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
+                    recursive_mutex_exit(&track_mutex);
+                    select_track(j);
+                    return;
+                }
+            }
+            count = 0;
+            continue;
+        }
+
+        string child = path_last(walker.path);
+        walker.path = path_parent(walker.path);
+        walker.update();
+        count = 0;
+        for (int i = 0; i < (int)walker.name_list.size(); i++)
+        {
+            if (walker.name_list[i] == child)
+            {
+                count = i + 1;
+                break;
+            }
+        }
+    }
+
+    printf("repeat all: no playable file found\n");
+    playback_finished();
+}
+
+// called on core0 when a track has played to its end
+static void handle_track_end()
+{
+    if (playing_mode == playing_mode_repeat_1)
+    {
+        play_start = to_ms_since_boot(get_absolute_time());
+        music_decoder_start();
+    }
+    else if (playing_mode == playing_mode_normal)
+    {
+        int next = next_file_index(music_select, false);
+        if (next >= 0)
+        {
+            select_track(next);
         }
         else
         {
-            for (int i = 1; i < (path_splitted.size() - 1); i++)
-            {
-                path_string += "/" + path_splitted[i];
-            }
+            playback_finished();
         }
-        get_directory_list->path = path_string;
-        get_directory_list->update();
-
-        for (int i = 0; i < get_directory_list->name_list.size(); i++)
+    }
+    else if (playing_mode == playing_mode_repeat_directory)
+    {
+        int next = next_file_index(music_select, true);
+        if (next >= 0)
         {
-            if (get_directory_list->name_list[i] == path_splitted[path_splitted.size() - 1])
-            {
-                count = i + 1;
-            }
+            select_track(next);
         }
-
-        if (get_directory_list->path == "/")
+        else
         {
-            if (count == get_directory_list->name_list.size())
-            {
-                count = 0;
-            }
+            playback_finished();
         }
+    }
+    else if (playing_mode == playing_mode_repeat_all)
+    {
+        next_music_repeat_all();
     }
 }
 
@@ -710,6 +842,7 @@ static void setup_system_clock()
 int main()
 {
     setup_system_clock();
+    recursive_mutex_init(&track_mutex);
 
 #ifdef ModelB
     i2c_inst_t i2c_port1 = get_i2c_port(sda_pin2, scl_pin2);
@@ -859,7 +992,15 @@ int main()
     // sleep_ms(2000);
     // printf("Pico Pi DAP Zero\n");
 
-    init_key();
+    // buttons as inputs only; the key interrupt is enabled on core1, which
+    // handles the keys (keeps button IRQs away from the audio core)
+    for (int i = 0; i < 10; i++)
+    {
+        gpio_init(buttons_pin[i]);
+        gpio_set_dir(buttons_pin[i], GPIO_IN);
+        gpio_pull_up(buttons_pin[i]);
+    }
+    sleep_ms(1);
 
     int status = f_mount(&FatFs, "", 0); /* Give a work area to the default drive */
 
@@ -873,8 +1014,9 @@ int main()
     }
     change_volume(volume);
 
-    stack_core1 = new uint32_t[stack_core1_size];
-    multicore_launch_core1_with_stack(core1, stack_core1, stack_core1_size);
+    // the stack size argument is in bytes (the old code passed a word count,
+    // leaving core1 with 2.5 kB of a 10 kB allocation)
+    multicore_launch_core1_with_stack(core1, stack_core1, sizeof(stack_core1));
 
     while(wait_core1_setup)
     {
@@ -895,99 +1037,10 @@ int main()
         {
             if (!pause)
             {
-                if (music_playing && !wav_playing)
-                {
-                    if ((playing_mode == playing_mode_repeat_all) && (repeat_next))
-                    {
-                        next_music_repeat_all();
-                        repeat_next = false;
-                    }
-                    else{
-                        music_decoder_start();
-                    }
-                }
                 if (!wav_loop())
                 {
                     wav_end(); // natural end: keep the queued tail playing
-                    if (playing_mode == playing_mode_repeat_1)
-                    {
-                        play_start = to_ms_since_boot(get_absolute_time());
-                        music_decoder_start();
-                    }
-                    else if (playing_mode == playing_mode_normal)
-                    {
-                        if (music_select < (musics.size() - 1))
-                        {
-                            music_select++;
-                            player_screen_rotate_num = 1;
-                            rotate_count = 0xffff - 1;
-                            play_start = to_ms_since_boot(get_absolute_time());
-                            string music_filename = music_path + "/" + musics[music_select];
-                            if (pico_tag1)
-                            {
-                                delete pico_tag1;
-                                pico_tag1 = NULL;
-                            }
-                            pico_tag1 = pico_tag_get_tag(music_filename);
-                            duration = pico_tag1->duration;
-                            player_screen_update = true;
-                            music_decoder_start();
-                        }
-                        else
-                        {
-                            if (music_playing){
-                                pause_time = to_ms_since_boot(get_absolute_time());
-                                status_bar_left_update(0);
-                            }
-                            music_playing = false;
-                            pause = false;
-                        }
-                    }
-                    else if (playing_mode == playing_mode_repeat_directory)
-                    {
-                        if (music_select < (musics.size() - 1))
-                        {
-                            music_select++;
-                            player_screen_rotate_num = 1;
-                            rotate_count = 0xffff - 1;
-                            play_start = to_ms_since_boot(get_absolute_time());
-                            string music_filename = music_path + "/" + musics[music_select];
-                            if (pico_tag1)
-                            {
-                                delete pico_tag1;
-                                pico_tag1 = NULL;
-                            }
-                            pico_tag1 = pico_tag_get_tag(music_filename);
-                            duration = pico_tag1->duration;
-                            player_screen_update = true;
-                            music_decoder_start();
-                        }
-                        else
-                        {
-                            music_select = 0;
-                            player_screen_rotate_num = 1;
-                            rotate_count = 0xffff - 1;
-                            play_start = to_ms_since_boot(get_absolute_time());
-                            string music_filename = music_path + "/" + musics[music_select];
-                            if (pico_tag1)
-                            {
-                                delete pico_tag1;
-                                pico_tag1 = NULL;
-                            }
-                            pico_tag1 = pico_tag_get_tag(music_filename);
-                            duration = pico_tag1->duration;
-                            player_screen_update = true;
-                            music_decoder_start();
-                        }
-                    }
-                    else if(playing_mode == playing_mode_repeat_all)
-                    {
-                        next_music_repeat_all();
-                    }
-                }
-                else
-                {
-                    wav_playing = true;
+                    handle_track_end();
                 }
             }
         }
@@ -1001,82 +1054,8 @@ int main()
                     {
                         if (!seeking)
                         {
-                            decoder->stop();
-                            if (playing_mode == playing_mode_repeat_1)
-                            {
-                                play_start = to_ms_since_boot(get_absolute_time());
-                                music_decoder_start();
-                            }
-                            else if (playing_mode == playing_mode_normal)
-                            {
-                                if (music_select < (musics.size() - 1))
-                                {
-                                    music_select++;
-                                    player_screen_rotate_num = 1;
-                                    rotate_count = 0xffff - 1;
-                                    play_start = to_ms_since_boot(get_absolute_time());
-                                    string music_filename = music_path + "/" + musics[music_select];
-                                    if (pico_tag1)
-                                    {
-                                        delete pico_tag1;
-                                        pico_tag1 = NULL;
-                                    }
-                                    pico_tag1 = pico_tag_get_tag(music_filename);
-                                    duration = pico_tag1->duration;
-                                    player_screen_update = true;
-                                    music_decoder_start();
-                                }
-                                else
-                                {
-                                    if (music_playing){
-                                        pause_time = to_ms_since_boot(get_absolute_time());
-                                        status_bar_left_update(0);
-                                    }
-                                    music_playing = false;
-                                    pause = false;
-                                }
-                            }
-                            else if (playing_mode == playing_mode_repeat_directory)
-                            {
-                                if (music_select < (musics.size() - 1))
-                                {
-                                    music_select++;
-                                    player_screen_rotate_num = 1;
-                                    rotate_count = 0xffff - 1;
-                                    play_start = to_ms_since_boot(get_absolute_time());
-                                    string music_filename = music_path + "/" + musics[music_select];
-                                    if (pico_tag1)
-                                    {
-                                        delete pico_tag1;
-                                        pico_tag1 = NULL;
-                                    }
-                                    pico_tag1 = pico_tag_get_tag(music_filename);
-                                    duration = pico_tag1->duration;
-                                    player_screen_update = true;
-                                    music_decoder_start();
-                                }
-                                else
-                                {
-                                    music_select = 0;
-                                    player_screen_rotate_num = 1;
-                                    rotate_count = 0xffff - 1;
-                                    play_start = to_ms_since_boot(get_absolute_time());
-                                    string music_filename = music_path + "/" + musics[music_select];
-                                    if (pico_tag1)
-                                    {
-                                        delete pico_tag1;
-                                        pico_tag1 = NULL;
-                                    }
-                                    pico_tag1 = pico_tag_get_tag(music_filename);
-                                    duration = pico_tag1->duration;
-                                    player_screen_update = true;
-                                    music_decoder_start();
-                                }
-                            }
-                            else if(playing_mode == playing_mode_repeat_all)
-                            {
-                                next_music_repeat_all();
-                            }
+                            decoder->stop(); // flushes, keeps the queued tail
+                            handle_track_end();
                         }
                     }
                 }
@@ -1092,8 +1071,15 @@ int main()
                             next_music_repeat_all();
                             repeat_next = false;
                         }
-                        else{
+                        else
+                        {
                             music_decoder_start();
+                            if ((audio_type_pre != wav_file) && !(decoder && decoder->isRunning()))
+                            {
+                                // could not start (missing / broken file): do not retry forever
+                                printf("decoder did not start\n");
+                                playback_finished();
+                            }
                         }
                     }
                     else
@@ -1157,22 +1143,10 @@ int main()
 
         if (pico_tag_wait)
         {
-            printf("pico_tag_wait\n");
-            string music_filename = music_path + "/" + musics[music_select];
-            if (pico_tag1)
-            {
-                delete pico_tag1;
-            }
-            pico_tag1 = pico_tag_get_tag(music_filename);
-            duration = pico_tag1->duration;
+            recursive_mutex_enter_blocking(&track_mutex);
+            load_current_tag();
+            recursive_mutex_exit(&track_mutex);
             pico_tag_wait = false;
-        }
-
-        if (album_art_write)
-        {
-            printf("album art\n");
-            draw_album_art();
-            album_art_write = false;
         }
 
         if (usb_dac_mode)

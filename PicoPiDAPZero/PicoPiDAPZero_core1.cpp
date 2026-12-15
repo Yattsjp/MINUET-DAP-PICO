@@ -36,7 +36,10 @@ FIL Fil;
 vector<string> files;
 vector<string> dirs;
 
-uint32_t *stack_core1;
+uint32_t stack_core1[stack_core1_size];
+
+recursive_mutex_t track_mutex; // initialised at the top of main()
+volatile int8_t status_bar_left_request = -1;
 
 dac *dac1 = NULL;
 
@@ -604,7 +607,9 @@ void player_tft(int num, TFT_eSprite *sprite_player_tft)
 
 void get_music_file_data()
 {
+    recursive_mutex_enter_blocking(&track_mutex);
     music_file_data = to_string(pico_tag1->bits_per_sample) + "/" + to_string(pico_tag1->sampling_rate) + " ";
+    recursive_mutex_exit(&track_mutex);
     switch (audio_type_pre)
     {
     case file_start:
@@ -682,6 +687,7 @@ void playerScreen()
 {
     get_v_bat();
 
+    recursive_mutex_enter_blocking(&track_mutex);
     string title = pico_tag1->title;
     string album = pico_tag1->album;
     string artist = pico_tag1->artist;
@@ -690,6 +696,7 @@ void playerScreen()
     {
         title = musics[music_select];
     }
+    recursive_mutex_exit(&track_mutex);
 
     player_screen.fill("");
     player_screen[0] = "";
@@ -1310,9 +1317,11 @@ void explorer_in()
 
         status_bar_left_update(1);
 
+        recursive_mutex_enter_blocking(&track_mutex);
         music_path = get_directory_list->path;
         musics = get_directory_list->name_list;
         music_select = player_select;
+        recursive_mutex_exit(&track_mutex);
         string file_name = get_directory_list->name_list[dir_selected];
         if (get_directory_list->jpeg_file != "")
         {
@@ -1330,10 +1339,7 @@ void explorer_in()
             {
             }
             jpeg_file_size_pre = 0;
-            album_art_write = true;
-            while (album_art_write)
-            {
-            }
+            draw_album_art(); // runs on core1 now (was handed to core0)
             music_playing = 1;
             music_playing_pre = 0;
             player_screen_mode = true;
@@ -1714,10 +1720,7 @@ void core1()
         {
             jpeg_file_name = "";
         }
-        album_art_write = true;
-        while (album_art_write)
-        {
-        }
+        draw_album_art(); // runs on core1 now (was handed to core0)
 
         music_playing = 1;
         music_playing_pre = 0;
@@ -1984,10 +1987,7 @@ void core1()
                         status_bar_left_update(1);
                         if (player_screen_mode)
                         {
-                            album_art_write = true;
-                            while (album_art_write)
-                            {
-                            }
+                            draw_album_art(); // runs on core1 now (was handed to core0)
 
                             playerScreen();
                         }
@@ -2118,15 +2118,11 @@ void core1()
                         {
                         }
 
-                        album_art_write = true;
-                        
                         while(repeat_next)
                         {
                         }
 
-                        while(album_art_write)
-                        {
-                        }
+                        draw_album_art();
                         playerScreen();
 
                         player_screen_mode = true;
@@ -2174,10 +2170,7 @@ void core1()
                             status_bar_left_update(1);
                             if (player_screen_mode)
                             {
-                                album_art_write = true;
-                                while (album_art_write)
-                                {
-                                }
+                                draw_album_art(); // runs on core1 now (was handed to core0)
 
                                 playerScreen();
                             }
@@ -2564,14 +2557,17 @@ void core1()
 
         }
 
+        if (status_bar_left_request >= 0)
+        {
+            int8_t req = status_bar_left_request;
+            status_bar_left_request = -1;
+            status_bar_left_update(req);
+        }
+
         if (player_screen_mode && player_screen_update)
         {
-            album_art_write = true;
-            while (album_art_write)
-            {
-            }
-
             player_screen_update = false;
+            draw_album_art();
             playerScreen();
         }
     }
@@ -2579,7 +2575,25 @@ void core1()
 
 void draw_album_art()
 {
-    volatile uint32_t jpeg_file_size = 0;
+    // take a consistent snapshot of the track state; core0 may switch
+    // tracks while we are decoding the picture
+    recursive_mutex_enter_blocking(&track_mutex);
+    string jpeg_name = jpeg_file_name;
+    string music_filename = "";
+    uint32_t cover_offset = 0;
+    uint32_t cover_size = 0;
+    if (!musics.empty() && music_select < musics.size())
+    {
+        music_filename = music_path + "/" + musics[music_select];
+    }
+    if (pico_tag1)
+    {
+        cover_offset = pico_tag1->cover_art_offset;
+        cover_size = pico_tag1->cover_art_size;
+    }
+    recursive_mutex_exit(&track_mutex);
+
+    uint32_t jpeg_file_size = 0;
 
     if (!TJpgDec)
     {
@@ -2588,13 +2602,12 @@ void draw_album_art()
     TJpgDec->setJpgScale(8);
     TJpgDec->setCallback(tft_output);
 
-    if (jpeg_file_name != "")
+    if (jpeg_name != "")
     {
         uint16_t w = 0, h = 0;
 
         FIL file_jpeg;
-        fr = f_open(&file_jpeg, jpeg_file_name.c_str(), FA_READ | FA_OPEN_EXISTING);
-        if (fr == FR_OK)
+        if (f_open(&file_jpeg, jpeg_name.c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
         {
             jpeg_file_size = f_size(&file_jpeg);
             f_close(&file_jpeg);
@@ -2602,28 +2615,43 @@ void draw_album_art()
 
         if (jpeg_file_size != jpeg_file_size_pre)
         {
-            TJpgDec->getSdJpgSize(&w, &h, jpeg_file_name.c_str());
+            TJpgDec->getSdJpgSize(&w, &h, jpeg_name.c_str());
 
             w_jpeg = w;
             h_jpeg = h;
 
             if (w != 0)
             {
-                album_art(jpeg_file_name, false);
+                album_art(jpeg_name, false);
+            }
+        }
+    }
+    else if ((music_filename != "") && (cover_size > 0))
+    {
+        uint16_t w = 0, h = 0;
+        uint32_t art_offset = get_cover_offset(music_filename, cover_offset);
+        if (art_offset >= cover_offset)
+        {
+            jpeg_file_size = cover_size - (art_offset - cover_offset);
+
+            if (jpeg_file_size != jpeg_file_size_pre)
+            {
+                TJpgDec->getSdAudioJpgSize(&w, &h, music_filename.c_str(), art_offset, jpeg_file_size);
+                w_jpeg = w;
+                h_jpeg = h;
+                if (w != 0)
+                {
+                    album_art(music_filename, true, art_offset, jpeg_file_size);
+                }
             }
         }
     }
     else
     {
-        uint16_t w = 0, h = 0;
-        string music_filename = music_path + "/" + musics[music_select];
-        uint32_t art_offset = get_cover_offset(music_filename, pico_tag1->cover_art_offset);
-        jpeg_file_size = pico_tag1->cover_art_size - (art_offset - pico_tag1->cover_art_offset);
-
-        if (jpeg_file_size != jpeg_file_size_pre)
+        // no picture: clear the art area once
+        if (jpeg_file_size_pre != 0)
         {
-            TJpgDec->getSdAudioJpgSize(&w, &h, music_filename.c_str(), art_offset, jpeg_file_size);
-            album_art(music_filename, true, art_offset, jpeg_file_size);
+            tft.fillRect(0, status_bar_height, tft.width(), album_art_height, TFT_BLACK);
         }
     }
 

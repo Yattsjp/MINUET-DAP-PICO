@@ -41,7 +41,7 @@ void getDirectoryList::update()
     FRESULT res;
     DIR dir;
     UINT i;
-    static FILINFO fno;
+    FILINFO fno; // not static: both cores may list directories
 
     res = f_opendir(&dir, path.c_str());
 
