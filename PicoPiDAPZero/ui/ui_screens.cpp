@@ -544,7 +544,7 @@ namespace ui
     // needle angle in degrees for a VU value (scale linear in voltage)
     static float vu_angle_of(float vu)
     {
-        float p = (powf(10.0f, vu / 20.0f) - 0.1f) / (1.4125f - 0.1f);
+        float p = (powf(10.0f, vu / 20.0f) - 0.1f) / (1.2589f - 0.1f); // -20 .. +2 VU
         return -40.0f + 80.0f * p;
     }
 
@@ -559,7 +559,7 @@ namespace ui
         vgradient(c, fx + 3, fy + 3, fw - 6, fh - 6, rgb(252, 232, 172), rgb(226, 184, 104));
 
         // scale: arc, red zone, ticks (per pixel in the band around the arc)
-        static const float marks[] = {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3};
+        static const float marks[] = {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2};
         const int nmarks = sizeof(marks) / sizeof(marks[0]);
         int mark_a[nmarks];
         for (int i = 0; i < nmarks; i++)
@@ -592,13 +592,13 @@ namespace ui
                     continue;
                 }
                 bool on_arc = d2 <= (R + 1) * (R + 1);
-                bool in_red = a >= a_zero && d2 <= (R + 5) * (R + 5);
+                bool in_red = a >= a_zero && d2 <= (R + 3) * (R + 3);
                 bool tick = false;
                 for (int i = 0; i < nmarks; i++)
                 {
                     int da = a - mark_a[i];
                     da = da < 0 ? -da : da;
-                    bool major = (i == 0 || i == 1 || i == 3 || i == 4 || i == 7 || i == 10);
+                    bool major = (i == 0 || i == 1 || i == 3 || i == 4 || i == 7 || i == 9);
                     int len = major ? 11 : 7;
                     if (da * R <= (major ? 190 : 120) && d2 <= (R + len) * (R + len))
                     {
@@ -617,8 +617,8 @@ namespace ui
             }
         }
         // numbers above the arc
-        static const char *labels[] = {"20", "10", "7", "5", "3", "0", "3"};
-        static const int label_mark[] = {0, 1, 2, 3, 4, 7, 10};
+        static const char *labels[] = {"20", "10", "7", "5", "3", "0", "2"};
+        static const int label_mark[] = {0, 1, 2, 3, 4, 7, 9};
         for (int i = 0; i < 7; i++)
         {
             float a = vu_angle_of(marks[label_mark[i]]) * 3.14159265f / 180.0f;

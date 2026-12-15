@@ -29,7 +29,7 @@ namespace spectrum
     // scale), 0 VU = -14 dBFS (sine RMS), VU ballistics
     void vu_update(uint32_t ms_l, uint32_t ms_r, int gain_db);
     void vu_decay();
-    int vu_pos(int ch);   // needle position, 0 (-20 VU) .. 1024 (+3 VU), may exceed slightly
+    int vu_pos(int ch);   // needle position, 0 (-20 VU) .. 1024 (+2 VU), may exceed slightly
     bool vu_peak(int ch); // peak lamp
 
     // digital level meter: RMS and peak (with hold), 0 (-48 dBFS) .. 1024 (0 dBFS)

@@ -239,9 +239,9 @@ namespace spectrum
     // ---- VU meters ---------------------------------------------------------
     static float vu_now[2] = {0, 0};
     static float vu_ms[2] = {0, 0};          // smoothed mean square
-    static const float vu_ref_db = 4.0f;     // 0 VU = -4 dBFS (sine), i.e. RMS -7 dBFS
-    static const float vu_power_k = 0.30f;   // power averaging per update (25 / s)
-    static const float vu_needle_k = 0.22f;  // needle movement per update
+    static const float vu_ref_db = 5.2f;     // 0 VU = -5.2 dBFS (sine), i.e. RMS -8.2 dBFS
+    static const float vu_power_k = 0.45f;   // power averaging per update (25 / s)
+    static const float vu_needle_k = 0.34f;  // needle movement per update
     static uint8_t vu_lamp[2] = {0, 0};
 
     static float vu_target(uint32_t ms, int gain_db)
@@ -256,7 +256,7 @@ namespace spectrum
         float vu = db + vu_ref_db;
         // a VU meter scale is linear in voltage: -20 VU at 0, +3 VU at 1
         float a = powf(10.0f, vu / 20.0f);
-        float p = (a - 0.1f) / (1.4125f - 0.1f);
+        float p = (a - 0.1f) / (1.2589f - 0.1f); // scale -20 .. +2 VU
         if (p < 0.0f)
         {
             p = 0.0f;
@@ -278,8 +278,8 @@ namespace spectrum
             vu_ms[ch] += ((float)ms[ch] - vu_ms[ch]) * vu_power_k;
             float t = vu_target((uint32_t)vu_ms[ch], gain_db);
             vu_now[ch] += (t - vu_now[ch]) * vu_needle_k;
-            // lamp above +2 VU
-            if (t > 0.92f)
+            // lamp above +1.5 VU
+            if (t > 0.94f)
             {
                 vu_lamp[ch] = 15;
             }
