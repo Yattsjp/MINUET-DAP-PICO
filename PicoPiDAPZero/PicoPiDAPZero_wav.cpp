@@ -102,7 +102,6 @@ bool wav_loop()
     uint32_t end = (wav_end_byte != 0) ? wav_end_byte : f_size(&f_wav);
     if (pos >= end)
     {
-        audio_out_flush();
         return false;
     }
     if (pos + bytes_to_read > end)
@@ -110,7 +109,6 @@ bool wav_loop()
         bytes_to_read = ((end - pos) / fb) * fb;
         if (bytes_to_read == 0)
         {
-            audio_out_flush();
             return false;
         }
     }
@@ -118,7 +116,6 @@ bool wav_loop()
     UINT byte_read = 0;
     if (f_read(&f_wav, wav_chunk, bytes_to_read, &byte_read) != FR_OK)
     {
-        audio_out_flush();
         return false;
     }
     frames = byte_read / fb;
@@ -162,7 +159,6 @@ bool wav_loop()
 
     if (byte_read < bytes_to_read)
     {
-        audio_out_flush();
         return false;
     }
     return true;

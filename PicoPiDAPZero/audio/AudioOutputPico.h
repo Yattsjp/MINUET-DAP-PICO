@@ -43,12 +43,19 @@ public:
 
     virtual bool loop() override { push(); return true; }
 
-    // natural end / stop: keep what is already queued, push the rest
+    // natural end / stop: keep what is already queued, push the rest. The
+    // last partial period stays in the ring so the next track continues it
+    // without a gap (audio_out_flush() is called when playback really ends).
     virtual bool stop() override
     {
+        // the ring drains at the playback rate, 64 frames take < 2 ms
+        absolute_time_t until = make_timeout_time_ms(50);
         push();
+        while (count && !time_reached(until))
+        {
+            push();
+        }
         count = 0;
-        audio_out_flush();
         return true;
     }
 

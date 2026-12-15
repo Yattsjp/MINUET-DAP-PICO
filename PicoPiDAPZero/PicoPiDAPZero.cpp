@@ -55,6 +55,16 @@ AudioOutputPico *out = &out_pico;
 // (re)start the I2S bus for a new sample rate
 static void audio_bus_restart(uint32_t sample_rate)
 {
+    // let the end of the previous track play out before the clocks change
+    if (audio_out_running())
+    {
+        audio_out_flush();
+        absolute_time_t until = make_timeout_time_ms(400);
+        while ((audio_out_buffered_frames() > 0) && !time_reached(until))
+        {
+            tight_loop_contents();
+        }
+    }
     audio_out_stop();
     dac1->set_bit_freq(32, sample_rate);
     set_si5351(sample_rate);
@@ -281,81 +291,65 @@ static bool ends_with(const string &name, const char *ext)
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Player state on the card (.ppdap/). Written from the main loop once the
+// new track is buffered, so saving never delays the start of a track.
+// ---------------------------------------------------------------------------
+static volatile bool state_save_pending = false;
+
+static void write_text_file(const string &name, const string &text)
+{
+    FIL f;
+    UINT bw = 0;
+    if (f_open(&f, (pmp_path + "/" + name).c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+    {
+        f_write(&f, text.c_str(), text.size(), &bw);
+        f_close(&f);
+    }
+}
+
+static void save_player_state()
+{
+    if (state_save_pending)
+    {
+        state_save_pending = false;
+        recursive_mutex_enter_blocking(&track_mutex);
+        string path = music_path;
+        string select = to_string(music_select);
+        recursive_mutex_exit(&track_mutex);
+        write_text_file(pmp_file, path);
+        write_text_file(pmp_file2, select);
+    }
+    if (volume_write)
+    {
+        volume_write = false;
+        write_text_file(pmp_vol, to_string(volume));
+    }
+    if (playing_mode_write)
+    {
+        playing_mode_write = false;
+        write_text_file(pmp_playing_mode, to_string(playing_mode));
+    }
+}
+
+static bool player_state_dirty()
+{
+    return state_save_pending || volume_write || playing_mode_write;
+}
+
 void music_decoder_start()
 {
-    printf("music decoder start\n");
     music_playing = false;
 
+    // remember the track on the card, but not right now: writing the card
+    // delays the start of the track (see save_player_state())
     if (!file_exist)
     {
-        char buff;
-        UINT bw = 0;
-        fr = f_open(&fil, (pmp_path + "/" + pmp_file).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-        if (fr == FR_OK)
-        {
-            f_write(&fil, music_path.c_str(), strlen(music_path.c_str()), &bw);
-            f_close(&fil);
-        }
-
-        // write again
-        // work around for not writing file well
-        if (bw < strlen(music_path.c_str()))
-        {
-            fr = f_open(&fil, (pmp_path + "/" + pmp_file).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-            if (fr == FR_OK)
-            {
-                f_write(&fil, music_path.c_str(), strlen(music_path.c_str()), &bw);
-                f_close(&fil);
-            }
-        }
-
-        fr = f_open(&fil, (pmp_path + "/" + pmp_file2).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-        if (fr == FR_OK)
-        {
-            f_write(&fil, (to_string(music_select)).c_str(), strlen(to_string(music_select).c_str()), &bw);
-            f_close(&fil);
-        }
-
-        // write again
-        if (bw < strlen(to_string(music_select).c_str()))
-        {
-            fr = f_open(&fil, (pmp_path + "/" + pmp_file2).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-            if (fr == FR_OK)
-            {
-                f_write(&fil, (to_string(music_select)).c_str(), strlen(to_string(music_select).c_str()), &bw);
-                f_close(&fil);
-            }
-        }
+        state_save_pending = true;
     }
     else
     {
         file_exist = false;
-    }
-
-    if (volume_write)
-    {
-        fr = f_open(&fil, (pmp_path + "/" + pmp_vol).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-        if (fr == FR_OK)
-        {
-            char buff;
-            UINT bw;
-            f_write(&fil, (to_string(volume)).c_str(), strlen((to_string(volume)).c_str()), &bw);
-            f_close(&fil);
-        }
-        volume_write = false;
-    }
-
-    if (playing_mode_write)
-    {
-        fr = f_open(&fil, (pmp_path + "/" + pmp_playing_mode).c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-        if (fr == FR_OK)
-        {
-            char buff;
-            UINT bw;
-            f_write(&fil, (to_string(playing_mode)).c_str(), strlen((to_string(playing_mode)).c_str()), &bw);
-            f_close(&fil);
-        }
-        playing_mode_write = false;
     }
 
     string file_name = musics[music_select];
@@ -421,10 +415,14 @@ void music_decoder_start()
         }
     }
 
-    // the I2S clocks only have to be touched when the sample rate changes
+    // the I2S clocks only have to be touched when the sample rate changes;
+    // otherwise the new track continues right after the queued end of the
+    // previous one (gapless)
+    bool bus_restarted = false;
     if ((pico_tag1->sampling_rate != sampling_rate_pre) || !audio_out_running())
     {
         audio_bus_restart(pico_tag1->sampling_rate);
+        bus_restarted = true;
     }
     else if (pico_tag1->bits_per_sample != bit_pre)
     {
@@ -459,6 +457,10 @@ void music_decoder_start()
 
         if (decoder && source->open(music_file_path.c_str()))
         {
+            if (audio_type == flac_file)
+            {
+                static_cast<AudioGeneratorFLACPico *>(decoder)->setAudioStart(pico_tag1->audio_start);
+            }
             decoder->begin(source, out);
             if (audio_start_seek > 0)
             {
@@ -474,9 +476,13 @@ void music_decoder_start()
     play_start = to_ms_since_boot(get_absolute_time());
     music_playing = true;
 
-    // start silent, the main loop restores the volume (avoids a pop)
-    change_volume(0);
-    volume_pre = 0;
+    if (bus_restarted)
+    {
+        // start silent after a clock change, the main loop restores the
+        // volume (avoids a pop)
+        change_volume(0);
+        volume_pre = 0;
+    }
 }
 
 void seek_audio()
@@ -687,12 +693,27 @@ static string path_last(const string &p)
     return (pos == string::npos) ? n : n.substr(pos + 1);
 }
 
+// Tag of the track that will most likely play next, read while the current
+// one plays (the ring is full then), so the next track starts without
+// waiting for the card (gapless playback).
+static pico_tag *prefetch_tag = nullptr;
+static string prefetch_name = "";
+
 // load the tag of musics[music_select]; caller holds track_mutex
-static void load_current_tag()
+void load_current_tag()
 {
     string music_filename = music_path + "/" + musics[music_select];
     pico_tag *old = pico_tag1;
-    pico_tag1 = pico_tag_get_tag(music_filename);
+    if (prefetch_tag && (prefetch_name == music_filename))
+    {
+        pico_tag1 = prefetch_tag;
+        prefetch_tag = nullptr;
+        prefetch_name = "";
+    }
+    else
+    {
+        pico_tag1 = pico_tag_get_tag(music_filename);
+    }
     duration = pico_tag1->duration;
     if (old)
     {
@@ -740,6 +761,7 @@ static int next_file_index(int current, bool wrap)
 
 static void playback_finished()
 {
+    audio_out_flush(); // play the last partial period of the last track
     if (music_playing)
     {
         pause_time = to_ms_since_boot(get_absolute_time());
@@ -842,6 +864,31 @@ void next_music_repeat_all()
     printf("repeat all: no playable file found\n");
     playback_finished();
     repeat_next = false;
+}
+
+static void prefetch_next_tag()
+{
+    if ((playing_mode == playing_mode_repeat_1) || musics.empty())
+    {
+        return;
+    }
+    recursive_mutex_enter_blocking(&track_mutex);
+    int next = next_file_index(music_select, playing_mode == playing_mode_repeat_directory);
+    string name = (next >= 0) ? (music_path + "/" + musics[next]) : "";
+    recursive_mutex_exit(&track_mutex);
+    if ((name == "") || (name == prefetch_name))
+    {
+        return;
+    }
+    pico_tag *tag = pico_tag_get_tag(name);
+    recursive_mutex_enter_blocking(&track_mutex);
+    if (prefetch_tag)
+    {
+        delete prefetch_tag;
+    }
+    prefetch_tag = tag;
+    prefetch_name = name;
+    recursive_mutex_exit(&track_mutex);
 }
 
 // called on core0 when a track has played to its end
@@ -1208,6 +1255,22 @@ int main()
         if (!audio_decoder_pre)
         {
             seek_audio();
+        }
+
+        // read the next tag while the ring is well filled
+        static uint32_t prefetch_check_ms = 0;
+        if (music_playing && !pause &&
+            (audio_out_buffered_frames() >= (AUDIO_OUT_RING_FRAMES * 3) / 4) &&
+            ((to_ms_since_boot(get_absolute_time()) - prefetch_check_ms) > 500))
+        {
+            prefetch_check_ms = to_ms_since_boot(get_absolute_time());
+            prefetch_next_tag();
+        }
+
+        if (player_state_dirty() &&
+            ((audio_out_buffered_frames() >= (AUDIO_OUT_RING_FRAMES * 3) / 4) || !music_playing || pause))
+        {
+            save_player_state();
         }
 
         if (get_dir_name_list)

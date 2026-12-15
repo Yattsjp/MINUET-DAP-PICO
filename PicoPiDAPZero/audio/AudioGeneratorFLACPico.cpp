@@ -10,6 +10,7 @@
 #pragma GCC optimize("O2")
 
 #include "AudioGeneratorFLACPico.h"
+#include <string.h>
 
 AudioGeneratorFLACPico::AudioGeneratorFLACPico()
 {
@@ -41,6 +42,28 @@ bool AudioGeneratorFLACPico::begin(AudioFileSource *source, AudioOutput *out)
         FLAC__stream_decoder_delete(flac);
         flac = nullptr;
     }
+
+    headerLen = 0;
+    headerPos = 0;
+    if (audioStart > sizeof(header))
+    {
+        // "fLaC", then a STREAMINFO block header (type 0, length 34)
+        file->seek(0, SEEK_SET);
+        if ((file->read(header, sizeof(header)) == sizeof(header)) &&
+            (header[0] == 'f') && (header[1] == 'L') && (header[2] == 'a') && (header[3] == 'C') &&
+            ((header[4] & 0x7F) == 0) && (header[5] == 0) && (header[6] == 0) && (header[7] == 34))
+        {
+            header[4] |= 0x80; // last metadata block
+            headerLen = sizeof(header);
+            file->seek(audioStart, SEEK_SET);
+        }
+        else
+        {
+            file->seek(0, SEEK_SET);
+        }
+    }
+    audioStart = 0; // one shot, set again for the next track
+
     flac = FLAC__stream_decoder_new();
     if (!flac)
     {
@@ -124,6 +147,18 @@ FLAC__StreamDecoderReadStatus AudioGeneratorFLACPico::read_cb(const FLAC__Stream
     if (*bytes == 0)
     {
         return FLAC__STREAM_DECODER_READ_STATUS_ABORT;
+    }
+    if (self->headerPos < self->headerLen)
+    {
+        size_t n = self->headerLen - self->headerPos;
+        if (n > *bytes)
+        {
+            n = *bytes;
+        }
+        memcpy(buffer, self->header + self->headerPos, n);
+        self->headerPos += n;
+        *bytes = n;
+        return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
     }
     *bytes = self->file->read(buffer, *bytes);
     if (*bytes == 0)

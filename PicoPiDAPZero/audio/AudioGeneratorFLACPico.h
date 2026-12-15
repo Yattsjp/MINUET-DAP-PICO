@@ -26,6 +26,12 @@ public:
     virtual bool isRunning() override { return running; }
 
     uint32_t getSampleRate() const { return sampleRate; }
+
+    // Offset of the first audio frame (from the tag reader). When set, the
+    // decoder is given only the STREAMINFO block and then the audio frames:
+    // other metadata (e.g. a 1 MB embedded picture) is not read at all, so
+    // the track starts without a delay (gapless playback).
+    void setAudioStart(uint32_t offset) { audioStart = offset; }
     uint32_t getBitsPerSample() const { return bitsPerSample; }
 
 private:
@@ -37,6 +43,11 @@ private:
     const FLAC__int32 *buff[2] = {nullptr, nullptr};
     uint32_t buffPtr = 0;
     uint32_t buffLen = 0;
+
+    uint32_t audioStart = 0;
+    uint8_t header[42];       // "fLaC" + STREAMINFO block (flagged as last)
+    uint32_t headerLen = 0;
+    uint32_t headerPos = 0;
 
     static FLAC__StreamDecoderReadStatus read_cb(const FLAC__StreamDecoder *, FLAC__byte buffer[], size_t *bytes, void *ctx);
     static FLAC__StreamDecoderSeekStatus seek_cb(const FLAC__StreamDecoder *, FLAC__uint64 offset, void *ctx);
