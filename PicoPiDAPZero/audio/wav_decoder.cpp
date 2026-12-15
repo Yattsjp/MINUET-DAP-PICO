@@ -5,8 +5,8 @@
 #include "wav_decoder.h"
 #include "audio_out.h"
 
-// 6144 bytes = 1024 frames of 24-bit stereo, 1536 frames of 16-bit stereo
-static const uint32_t chunk_bytes = 6144;
+// 3072 bytes = 512 frames of 24-bit stereo, 768 frames of 16-bit stereo
+static const uint32_t chunk_bytes = 3072;
 static uint8_t chunk[chunk_bytes] __attribute__((aligned(4)));
 
 void WavDecoder::set_format(uint32_t bits_, uint32_t channels_, uint32_t start_, uint32_t end_)

@@ -57,4 +57,6 @@ private:
 
 public:
     static volatile uint32_t errors; // decoding errors (lost sync, CRC), for the System screen
+    static volatile uint32_t max_block; // largest block size of the last track (STREAMINFO)
+    static volatile bool out_of_memory; // the last track could not get its block buffers
 };

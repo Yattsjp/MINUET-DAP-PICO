@@ -1,5 +1,5 @@
 diff --git a/src/libflac/bitreader.c b/src/libflac/bitreader.c
-index b2a751d..95c5591 100644
+index b2a751d..d9ea417 100644
 --- a/src/libflac/bitreader.c
 +++ b/src/libflac/bitreader.c
 @@ -102,6 +102,9 @@ typedef FLAC__uint64 brword;
@@ -7,16 +7,49 @@ index b2a751d..95c5591 100644
  /* Reduced bitreader buffer, saves some RAM */
  static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 8192u / FLAC__BITS_PER_WORD; /* in words */
 +#elif defined(PICO_BOARD) || defined(__arm__)
-+/* Pico: 16 KB (the file reader below it keeps its own 16 KB block cache) */
-+static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 16384u / FLAC__BITS_PER_WORD; /* in words */
++/* Pico: 8 KB (the file reader below it keeps its own block cache) */
++static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 8192u / FLAC__BITS_PER_WORD; /* in words */
  #else
  static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 65536u / FLAC__BITS_PER_WORD; /* in words */
  #endif
+diff --git a/src/libflac/fixed.c b/src/libflac/fixed.c
+index 567ae1a..5d036ad 100644
+--- a/src/libflac/fixed.c
++++ b/src/libflac/fixed.c
+@@ -373,7 +373,8 @@ void FLAC__fixed_restore_signal(const FLAC__int32 residual[], uint32_t data_len,
+ 	switch(order) {
+ 		case 0:
+ 			FLAC__ASSERT(sizeof(residual[0]) == sizeof(data[0]));
+-			memcpy(data, residual, sizeof(residual[0])*data_len);
++			if(data != residual) /* in place on the Pico */
++				memcpy(data, residual, sizeof(residual[0])*data_len);
+ 			break;
+ 		case 1:
+ 			for(i = 0; i < idata_len; i++)
 diff --git a/src/libflac/lpc.c b/src/libflac/lpc.c
-index c2a489f..8665960 100644
+index c2a489f..db5799b 100644
 --- a/src/libflac/lpc.c
 +++ b/src/libflac/lpc.c
-@@ -1357,3 +1357,37 @@ uint32_t FLAC__lpc_compute_best_order(const double lpc_error[], uint32_t max_ord
+@@ -783,7 +783,8 @@ void FLAC__lpc_compute_residual_from_qlp_coefficients_wide(const FLAC__int32 * f
+ 
+ #endif /* !defined FLAC__INTEGER_ONLY_LIBRARY */
+ 
+-void FLAC__lpc_restore_signal(const FLAC__int32 * flac_restrict residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * flac_restrict data)
++/* Pico (in-place residual): residual may be data itself, so no restrict on them */
++void FLAC__lpc_restore_signal(const FLAC__int32 * residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * data)
+ #if defined(FLAC__OVERFLOW_DETECT) || !defined(FLAC__LPC_UNROLLED_FILTER_LOOPS)
+ {
+ 	FLAC__int64 sumo;
+@@ -1044,7 +1045,7 @@ void FLAC__lpc_restore_signal(const FLAC__int32 * flac_restrict residual, uint32
+ }
+ #endif
+ 
+-void FLAC__lpc_restore_signal_wide(const FLAC__int32 * flac_restrict residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * flac_restrict data)
++void FLAC__lpc_restore_signal_wide(const FLAC__int32 * residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * data)
+ #if defined(FLAC__OVERFLOW_DETECT) || !defined(FLAC__LPC_UNROLLED_FILTER_LOOPS)
+ {
+ 	uint32_t i, j;
+@@ -1357,3 +1358,37 @@ uint32_t FLAC__lpc_compute_best_order(const double lpc_error[], uint32_t max_ord
  }
  
  #endif /* !defined FLAC__INTEGER_ONLY_LIBRARY */
@@ -37,7 +70,7 @@ index c2a489f..8665960 100644
 +#define FLAC_M0_RAM_FUNC(f) f
 +#endif
 +
-+void FLAC_M0_RAM_FUNC(FLAC__lpc_restore_signal_wide_m0)(const FLAC__int32 * flac_restrict residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * flac_restrict data)
++void FLAC_M0_RAM_FUNC(FLAC__lpc_restore_signal_wide_m0)(const FLAC__int32 * residual, uint32_t data_len, const FLAC__int32 * flac_restrict qlp_coeff, uint32_t order, int lp_quantization, FLAC__int32 * data)
 +{
 +	uint32_t i, j;
 +	for(i = 0; i < data_len; i++) {
@@ -70,10 +103,41 @@ index 24b25a9..69d5b54 100644
  #  ifdef FLAC__CPU_IA32
  #    ifdef FLAC__HAS_NASM
 diff --git a/src/libflac/stream_decoder.c b/src/libflac/stream_decoder.c
-index 6fb1c55..6830a4d 100644
+index 6fb1c55..59a4e40 100644
 --- a/src/libflac/stream_decoder.c
 +++ b/src/libflac/stream_decoder.c
-@@ -2727,6 +2727,8 @@ FLAC__bool read_subframe_lpc_(FLAC__StreamDecoder *decoder, uint32_t channel, ui
+@@ -1303,10 +1303,8 @@ FLAC__bool allocate_output_(FLAC__StreamDecoder *decoder, uint32_t size, uint32_
+ 		memset(tmp, 0, sizeof(FLAC__int32)*4);
+ 		decoder->private_->output[i] = tmp + 4;
+ 
+-		if(!FLAC__memory_alloc_aligned_int32_array(size, &decoder->private_->residual_unaligned[i], &decoder->private_->residual[i])) {
+-			decoder->protected_->state = FLAC__STREAM_DECODER_MEMORY_ALLOCATION_ERROR;
+-			return false;
+-		}
++		/* Pico: no residual buffer, it is decoded into the output array */
++		decoder->private_->residual_unaligned[i] = decoder->private_->residual[i] = 0;
+ 	}
+ 
+ 	decoder->private_->output_capacity = size;
+@@ -2586,6 +2584,9 @@ FLAC__bool read_subframe_fixed_(FLAC__StreamDecoder *decoder, uint32_t channel,
+ 
+ 	decoder->private_->frame.subframes[channel].type = FLAC__SUBFRAME_TYPE_FIXED;
+ 
++	/* Pico: the residual goes straight into the output array, behind the
++	 * warm-up samples, and is restored in place (no residual buffers) */
++	decoder->private_->residual[channel] = decoder->private_->output[channel] + order;
+ 	subframe->residual = decoder->private_->residual[channel];
+ 	subframe->order = order;
+ 
+@@ -2648,6 +2649,7 @@ FLAC__bool read_subframe_lpc_(FLAC__StreamDecoder *decoder, uint32_t channel, ui
+ 
+ 	decoder->private_->frame.subframes[channel].type = FLAC__SUBFRAME_TYPE_LPC;
+ 
++	decoder->private_->residual[channel] = decoder->private_->output[channel] + order; /* in place, see above */
+ 	subframe->residual = decoder->private_->residual[channel];
+ 	subframe->order = order;
+ 
+@@ -2727,6 +2729,8 @@ FLAC__bool read_subframe_lpc_(FLAC__StreamDecoder *decoder, uint32_t channel, ui
  				decoder->private_->local_lpc_restore_signal_16bit(decoder->private_->residual[channel], decoder->private_->frame.header.blocksize-order, subframe->qlp_coeff, order, subframe->quantization_level, decoder->private_->output[channel]+order);
  			else
  				decoder->private_->local_lpc_restore_signal(decoder->private_->residual[channel], decoder->private_->frame.header.blocksize-order, subframe->qlp_coeff, order, subframe->quantization_level, decoder->private_->output[channel]+order);
@@ -82,3 +146,23 @@ index 6fb1c55..6830a4d 100644
  		else
  			decoder->private_->local_lpc_restore_signal_64bit(decoder->private_->residual[channel], decoder->private_->frame.header.blocksize-order, subframe->qlp_coeff, order, subframe->quantization_level, decoder->private_->output[channel]+order);
  	}
+@@ -2737,7 +2741,7 @@ FLAC__bool read_subframe_lpc_(FLAC__StreamDecoder *decoder, uint32_t channel, ui
+ FLAC__bool read_subframe_verbatim_(FLAC__StreamDecoder *decoder, uint32_t channel, uint32_t bps, FLAC__bool do_full_decode)
+ {
+ 	FLAC__Subframe_Verbatim *subframe = &decoder->private_->frame.subframes[channel].data.verbatim;
+-	FLAC__int32 x, *residual = decoder->private_->residual[channel];
++	FLAC__int32 x, *residual = decoder->private_->output[channel]; /* in place */
+ 	uint32_t i;
+ 
+ 	decoder->private_->frame.subframes[channel].type = FLAC__SUBFRAME_TYPE_VERBATIM;
+@@ -2751,8 +2755,8 @@ FLAC__bool read_subframe_verbatim_(FLAC__StreamDecoder *decoder, uint32_t channe
+ 	}
+ 
+ 	/* decode the subframe */
+-	if(do_full_decode)
+-		memcpy(decoder->private_->output[channel], subframe->data, sizeof(FLAC__int32) * decoder->private_->frame.header.blocksize);
++	/* (read straight into the output array) */
++	(void)do_full_decode;
+ 
+ 	return true;
+ }

@@ -7,6 +7,8 @@
 #include <cstring>
 
 volatile uint32_t FlacDecoder::errors = 0;
+volatile uint32_t FlacDecoder::max_block = 0;
+volatile bool FlacDecoder::out_of_memory = false;
 
 FlacDecoder::~FlacDecoder()
 {
@@ -43,6 +45,7 @@ bool FlacDecoder::begin(SdSource *source)
                   (head[4] & 0x7F) == 0 /* STREAMINFO */ && head[5] == 0 && head[6] == 0 && head[7] == 34;
         if (ok)
         {
+            max_block = ((uint32_t)head[10] << 8) | head[11];
             head[4] |= 0x80;
             head_len = sizeof(head);
             src->seek(audio_start);
@@ -68,6 +71,7 @@ bool FlacDecoder::begin(SdSource *source)
     }
     finished = false;
     running = true;
+    out_of_memory = false;
     return true;
 }
 
@@ -98,6 +102,10 @@ bool FlacDecoder::loop()
         if (!FLAC__stream_decoder_process_single(dec) ||
             FLAC__stream_decoder_get_state(dec) == FLAC__STREAM_DECODER_END_OF_STREAM)
         {
+            if (FLAC__stream_decoder_get_state(dec) == FLAC__STREAM_DECODER_MEMORY_ALLOCATION_ERROR)
+            {
+                out_of_memory = true; // the block buffers (block size x channels x 4 bytes)
+            }
             finished = true; // the block it may have produced is still queued above
         }
     }

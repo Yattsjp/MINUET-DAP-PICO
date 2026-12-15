@@ -1595,8 +1595,14 @@ static void system_build()
         info("出力", u);
         snprintf(u, sizeof(u), "%lu%%", (unsigned long)(audio_out_buffered_frames() * 100 / AUDIO_OUT_RING_FRAMES));
         info("バッファ", u);
-        snprintf(u, sizeof(u), "%s / 誤り%lu", decoder_begin_ok ? "OK" : "失敗", (unsigned long)FlacDecoder::errors);
+        snprintf(u, sizeof(u), "%s / 誤り%lu", decoder_begin_ok ? (FlacDecoder::out_of_memory ? "メモリ不足" : "OK") : "失敗",
+                 (unsigned long)FlacDecoder::errors);
         info("デコード", u);
+        if (FlacDecoder::max_block)
+        {
+            snprintf(u, sizeof(u), "%lu", (unsigned long)FlacDecoder::max_block);
+            info("FLACブロック", u);
+        }
         snprintf(u, sizeof(u), "%luKB", (unsigned long)(heap_free() / 1024));
         info("空きメモリ", u);
     }
@@ -3086,6 +3092,19 @@ void core1()
         keys_service();
         screen_service();
         guide_service();
+
+        // a FLAC whose blocks do not fit in the memory: say so
+        {
+            static bool oom_shown = false;
+            bool oom = FlacDecoder::out_of_memory;
+            if (oom && !oom_shown && player_screen_mode && display_on)
+            {
+                char t[48];
+                snprintf(t, sizeof(t), "ブロック%luは大きすぎて再生不可", (unsigned long)FlacDecoder::max_block);
+                g_player.toast_message(ui::icon_note, t, ui::col::red, now_ms());
+            }
+            oom_shown = oom;
+        }
 
         // dropouts of the output while music plays (System screen)
         {

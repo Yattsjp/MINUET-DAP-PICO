@@ -52,7 +52,7 @@ public:
     void prefetch_service();
     bool prefetch_pending() const { return pf_state == pf_requested; }
 
-    static const uint32_t cache_bytes = 16384;
+    static const uint32_t cache_bytes = 8192;
 
 private:
     enum
