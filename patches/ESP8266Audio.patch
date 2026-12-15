@@ -1,3 +1,17 @@
+diff --git a/src/libflac/bitreader.c b/src/libflac/bitreader.c
+index b2a751d..95c5591 100644
+--- a/src/libflac/bitreader.c
++++ b/src/libflac/bitreader.c
+@@ -102,6 +102,9 @@ typedef FLAC__uint64 brword;
+ #if defined(ESP8266)
+ /* Reduced bitreader buffer, saves some RAM */
+ static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 8192u / FLAC__BITS_PER_WORD; /* in words */
++#elif defined(PICO_BOARD) || defined(__arm__)
++/* Pico: 16 KB (the file reader below it keeps its own 16 KB block cache) */
++static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 16384u / FLAC__BITS_PER_WORD; /* in words */
+ #else
+ static const uint32_t FLAC__BITREADER_DEFAULT_CAPACITY = 65536u / FLAC__BITS_PER_WORD; /* in words */
+ #endif
 diff --git a/src/libflac/lpc.c b/src/libflac/lpc.c
 index c2a489f..8665960 100644
 --- a/src/libflac/lpc.c

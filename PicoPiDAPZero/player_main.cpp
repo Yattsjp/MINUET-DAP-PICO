@@ -353,6 +353,17 @@ int main()
     {
         hardware_settings_load();
         sd_set_multi_block(hw_settings[hw_sd_fast] == 1);
+        if (hw_settings[hw_cpu_fast] == 1)
+        {
+            // 250 MHz at 1.2 V; nothing but the card has been set up from
+            // the system clock yet (I2C, SPI, PWM come later)
+            vreg_set_voltage(VREG_VOLTAGE_1_20);
+            sleep_ms(2);
+            if (set_sys_clock_khz(250000, false))
+            {
+                sd_reclock();
+            }
+        }
     }
 
     start_dac_and_clock();

@@ -16,6 +16,11 @@
 
 #include "ff.h"
 
+// Reads go through a 16 KB block cache filled from 512-byte aligned file
+// positions into a word aligned buffer: the card driver then reads whole
+// runs of sectors in one go (with "SD fast read" in one multi block
+// command), with no copy through a bounce buffer, whatever alignment the
+// decoder's own buffer has.
 class SdSource
 {
 public:
@@ -29,9 +34,16 @@ public:
     uint32_t tell() const;
     uint32_t size() const;
 
+    static const uint32_t cache_bytes = 16384;
+
 private:
+    bool fill(uint32_t at); // cache the block holding file position `at`
     FIL f;
     bool opened = false;
+    uint32_t pos = 0;        // logical position
+    uint32_t cache_pos = 0;  // file position of cache[0]
+    uint32_t cache_len = 0;  // valid bytes in the cache
+    uint32_t cache[cache_bytes / 4];
 };
 
 class AudioDecoder

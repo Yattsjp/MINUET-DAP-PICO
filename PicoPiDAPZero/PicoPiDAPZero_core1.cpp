@@ -1450,7 +1450,7 @@ static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
 
 static const char *hw_setting_label(int i)
 {
-    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込"};
+    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU"};
     return l[i];
 }
 
@@ -1462,6 +1462,7 @@ static const char *hw_setting_value(int i, int v)
         {"自動", "内蔵", "外部ボード"},
         {"自動", "オン", "オフ"},
         {"オフ", "オン", "オン"},
+        {"200MHz", "250MHz", "250MHz"},
     };
     return names[i][(v >= 0 && v < 3) ? v : 0];
 }
@@ -1650,7 +1651,7 @@ static void system_change(int dir)
     else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_settings_num)
     {
         int i = sys_sel - sys_hw_first;
-        int n = (i == hw_sd_fast) ? 2 : 3;
+        int n = (i >= hw_sd_fast) ? 2 : 3; // the last two have two choices
         hw_settings[i] = (hw_settings[i] + dir + n) % n;
         hw_settings_dirty = true;
         system_screen();
