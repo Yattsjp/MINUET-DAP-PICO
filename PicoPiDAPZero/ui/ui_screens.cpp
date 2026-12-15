@@ -219,16 +219,6 @@ namespace ui
     static const int info_text_x = 30;
     static const int info_text_x1 = 234;
 
-    void draw_art_placeholder(const Rect &r)
-    {
-        compose(r.y, r.y + r.h, col::bg, [&](Canvas &c) {
-            c.clip(r.x, r.y, r.x + r.w, r.y + r.h);
-            fill_rrect(c, r.x, r.y, r.w, r.h, 8, col::panel);
-            int s = r.w * 2 / 5;
-            icon(c, icon_note, r.x + (r.w - s) / 2, r.y + (r.h - s) / 2, s, col::panel2);
-        });
-    }
-
     const char *view_name(ViewMode m)
     {
         static const char *n[view_modes] = {"標準表示", "ジャケット拡大", "ジャケットのみ", "文字情報", "スペクトラム"};
@@ -279,22 +269,6 @@ namespace ui
             }
         }
         return -1;
-    }
-
-    void Player::choose_view(int style)
-    {
-        toast_on = false;
-        large = false;
-        auto_switch_done = false;
-        if (style >= 0 && style < spectrum_styles)
-        {
-            vmode = view_spectrum;
-            spec_style = style;
-        }
-        else
-        {
-            vmode = view_standard;
-        }
     }
 
     void Player::restore_view(int mode, int style)
@@ -369,12 +343,6 @@ namespace ui
         {
             toast_message(icon_right, view_name(vmode), col::text, now);
         }
-    }
-
-    void Player::set_view(bool large_view, uint32_t now, const TimeInfo &tm)
-    {
-        large = large_view;
-        layout(now, tm);
     }
 
     void Player::layout(uint32_t now, const TimeInfo &tm)
@@ -2179,21 +2147,6 @@ namespace ui
         draw_toast();
     }
 
-    void Player::toast_level(Icon ic, int level, int levels, uint32_t now)
-    {
-        if (vmode == view_art)
-        {
-            return; // nothing may cover the artwork
-        }
-        toast_kind = 3;
-        toast_icon = ic;
-        toast_level_v = level;
-        toast_levels = levels;
-        toast_on = true;
-        toast_end = now + 1400;
-        draw_toast();
-    }
-
     void Player::draw_toast()
     {
         int y = toast_row_y();
@@ -2213,18 +2166,9 @@ namespace ui
             }
             draw_str_right(c, 228, y + 2, b, 18, col::text);
         }
-        else if (toast_kind == 2)
-        {
-            draw_str(c, 36, y + 2, toast_text, 18, toast_color);
-        }
         else
         {
-            int bx = 36, bw = 192;
-            int sw = bw / (toast_levels > 0 ? toast_levels : 1);
-            for (int i = 0; i < toast_levels; i++)
-            {
-                fill_rrect(c, bx + i * sw, y + 8, sw - 4, 8, 3, i < toast_level_v ? col::accent : col::line);
-            }
+            draw_str(c, 36, y + 2, toast_text, 18, toast_color);
         }
         end(c);
     }

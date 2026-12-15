@@ -2,7 +2,6 @@ project(PicoPiDAPZero)
 
 set_source_files_properties(player_main.cpp player_engine.cpp player_settings.cpp clock_gen.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 set_source_files_properties(PicoPiDAPZero_core1.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
-set_source_files_properties(bmp_shinonome16.cpp PROPERTIES COMPILE_FLAGS -fexceptions)
 
 add_subdirectory(Si5351)
 add_subdirectory(uac2)

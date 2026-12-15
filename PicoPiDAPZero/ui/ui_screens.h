@@ -108,9 +108,6 @@ namespace ui
         void redraw(uint32_t now, const TimeInfo &tm);
         void next_view(uint32_t now, const TimeInfo &tm); // cycle the ViewMode
         void set_spectrum_styles(uint32_t mask);            // styles shown in the spectrum view
-        // view chosen elsewhere (quick menu): spectrum `style`, or -1 for the
-        // standard view; drawn by the next redraw()
-        void choose_view(int style);
         // view kept on the card (mode = ViewMode, style = spectrum style)
         void restore_view(int mode, int style);
         ViewMode view() const { return vmode; }
@@ -126,13 +123,11 @@ namespace ui
         // interactive feedback, shown in place of a text row for a moment
         void toast_volume(int volume, uint32_t now);
         void toast_message(Icon ic, const std::string &text, uint16_t color, uint32_t now);
-        void toast_level(Icon ic, int level, int levels, uint32_t now);
 
         // artwork: the caller draws it into art_rect() when art_wanted
         bool art_wanted = false;
         Rect art_rect() const { return vmode == view_art ? art_full : (large ? art_large : art_small); }
         void art_done(bool drawn); // false: no picture, draw the placeholder
-        bool is_large() const { return large; }
 
     private:
         TrackInfo info;
@@ -173,7 +168,7 @@ namespace ui
         Icon toast_icon = icon_note;
         std::string toast_text;
         uint16_t toast_color = 0;
-        int toast_level_v = 0, toast_levels = 0;
+        int toast_level_v = 0;
 
         // time row
         bool time_dirty = true;
@@ -202,11 +197,9 @@ namespace ui
         void restore_toast_row(uint32_t now);
         int toast_row_y() const;
         void enter_item(int i, uint32_t now);
-        void set_view(bool large_view, uint32_t now, const TimeInfo &tm);
         void layout(uint32_t now, const TimeInfo &tm);
     };
 
-    void draw_art_placeholder(const Rect &r);
     const char *spectrum_style_name(int style);
     // needle positions (0..1024, see spectrum::vu_pos) for the meter style
     void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);

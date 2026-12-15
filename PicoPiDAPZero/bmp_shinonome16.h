@@ -23,28 +23,14 @@
  *
  */
 
+// Modified 2026 (bunashimezy): only the lookup of the Shinonome 16 dot font
+// is left; the UI draws the glyphs itself (ui/ui_gfx.cpp).
 #pragma once
 #include <cstdint>
-#include "stdio.h"
-#include <array>
-#include "utf8.h"
-#include <string>
-#include <cstring>
-using namespace std;
 
-class bmp_shinonome16
-{
-public:
-    array<char, 32> chara;
-    int width;
-    array<char, 32> character;
-    bool width_is_16;
-    string shinonome16_file;
-
-    bmp_shinonome16();
-    ~bmp_shinonome16();
-    array<char, 32> get_char(int bin_num);
-    bool get_width(int num);
-    uint16_t get_index(int num);
-    void bmp_shinonome16_get(string chara);
-};
+// index of the glyph of Unicode `code`, -1 if the font has none
+int shinonome16_lookup(uint32_t code);
+// 32 bytes: 16 rows of 16 dots (a half width glyph uses the left 8)
+const unsigned char *shinonome16_bitmap(int index);
+// full width (16 dots) glyph
+bool shinonome16_wide(int index);

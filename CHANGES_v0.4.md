@@ -1020,3 +1020,22 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   「診断情報」の下に移しました。R→ で開き、L← で元の位置に戻ります。
 - 情報の License に著作権表示（2022 nzc21489 / 2026 bunashimezy）と、
   同梱ソフトウェアのライセンス（THIRD_PARTY_LICENSES）を表示します。
+
+## 56. 使っていないコードの整理
+
+元のバージョンから残っていた、どこからも使われていないコードを削除しました
+（動作は変わりません）。
+- 旧 UI の名残：使われていないグローバル変数（Fil / fil / dir / fr / files、
+  album_art_write、audio_decoder、rotate_count など）、立てる側のなくなった
+  フラグとその処理（pico_tag_wait、digital_filter_read / write）、
+  status_bar_right_update()。
+- 旧フォント描画クラス bmp_shinonome16（UI はフォントを自前で描画）：
+  文字の検索関数だけを残しました。
+- UI：使っていない関数（choose_view、set_view、toast_level、
+  draw_art_placeholder、is_large）。
+- 音声出力：audio_out_set_mute()（音量は DAC とソフト音量で制御）。
+- USB-DAC：基板 LED の点滅処理（呼ばれていなかった）、未使用の変数と定義。
+- 使われていないローカル変数（i2c_devices、si5351、cs4398）。
+- Helix MP3 の C++ ラッパーヘッダー（mpadecobjfixpt.h、未使用）。
+- ビルドオプション SD_MULTI_BLOCK_READ（System 画面の「SD高速読込」に
+  置き換え済み）。

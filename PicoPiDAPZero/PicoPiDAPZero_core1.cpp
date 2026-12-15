@@ -43,9 +43,7 @@
 #include <cmath>
 
 FATFS FatFs;
-FIL Fil;
 
-vector<string> files;
 
 uint32_t stack_core1[stack_core1_size];
 
@@ -83,7 +81,6 @@ volatile uint32_t time_hold_multi = 0;
 volatile uint8_t key_num = 100;
 volatile bool key_long = false;
 volatile uint64_t key_count = 100;
-volatile bool key_long_pre = false;
 volatile uint8_t key_num_pre = 0;
 
 volatile bool music_playing = 0;
@@ -92,7 +89,6 @@ volatile bool music_playing_pre = 0;
 unsigned int duration;
 
 volatile int play_start;
-volatile uint32_t play_update;
 
 volatile bool player_screen_mode = false;
 
@@ -100,10 +96,7 @@ volatile uint8_t volume = 40;
 
 string playlist_file = "";
 
-volatile bool pico_tag_wait = false;
 
-volatile bool digital_filter_write = false;
-volatile bool digital_filter_read = false;
 
 string music_path = "";
 vector<string> musics;
@@ -119,6 +112,7 @@ volatile bool let_music_stop = false;
 
 uint8_t buttons_pin[10] = {8, 21, 0, 27, 26, 17, 9, 16, 1, 28};
 
+
 float conversion_factor = 3.3f / (1 << 12);
 
 float v_bat = 0.0;
@@ -128,9 +122,6 @@ volatile bool display_on = true;
 
 uint32_t system_bat_time = 0;
 
-FIL fil;
-DIR dir;
-FRESULT fr;
 string pmp_file = "file.txt";
 string pmp_file2 = "file2.txt";
 string pmp_path = ".ppdap";
@@ -139,12 +130,8 @@ string pmp_playing_mode = "playing_mode.txt";
 
 volatile bool file_exist = false;
 volatile bool volume_write = false;
-volatile bool album_art_write = false;
 volatile bool playing_mode_write = false;
 
-// kept for core0 (select_track); the new UI scrolls text by itself
-volatile uint16_t rotate_count = 0;
-volatile uint8_t player_screen_rotate_num = 1;
 
 pico_tag *pico_tag1;
 
@@ -152,13 +139,9 @@ volatile uint32_t audio_start_seek = 0;
 
 volatile bool seeking = false;
 volatile bool seek = false;
-volatile bool audio_decoder = false;
-volatile bool audio_decoder_pre = false;
 
 TFT_eSPI tft = TFT_eSPI();
 
-uint32_t reboot_count = 0x7fffffff;
-bool system_first_time = false;
 
 // backlight levels: the Model B backlight is brighter at the same level
 static const uint8_t brightness_standard[5] = {100, 45, 42, 38, 35};
@@ -294,11 +277,6 @@ static void status_draw()
 void status_bar_left_update(uint8_t play_mode)
 {
     g_status.play = play_mode ? ui::st_play : (pause ? ui::st_pause : ui::st_stop);
-    status_draw();
-}
-
-void status_bar_right_update()
-{
     status_draw();
 }
 
@@ -1269,7 +1247,6 @@ void explorer_in()
         music_playing_pre = 0;
         player_screen_mode = true;
         play_start = now_ms();
-        play_update = now_ms();
         status_bar_left_update(1);
         player_open();
     }
@@ -1307,7 +1284,6 @@ void explorer_in()
         music_playing_pre = 0;
         player_screen_mode = true;
         play_start = now_ms();
-        play_update = now_ms();
 
         status_bar_left_update(1);
         player_open();
@@ -1912,7 +1888,6 @@ static void read_keys()
 
     if (key_num < 11)
     {
-        key_long_pre = key_long;
         if ((now_ms() - time_hold) > time_long)
         {
             key_long = true;
@@ -1965,7 +1940,6 @@ static void player_track_selected(bool save = true)
     music_playing_pre = 0;
     player_screen_mode = true;
     play_start = now_ms();
-    play_update = now_ms();
     status_bar_left_update(1);
     player_open();
 }
@@ -3179,7 +3153,6 @@ void core1()
         pause_time = now_ms();
         player_screen_mode = true;
         play_start = now_ms();
-        play_update = now_ms();
         status_bar_left_update(0);
         player_open();
     }

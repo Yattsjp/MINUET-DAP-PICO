@@ -87,10 +87,7 @@
 #include "version_picopidap_zero.h"
 
 extern FATFS FatFs;
-extern FIL Fil;
 
-extern vector<string> files;
-extern vector<string> dirs;
 
 // core1 stack: 24 kB, statically allocated
 #define stack_core1_size (12 * 1024 / 4) // its peak use is shown on the System screen
@@ -116,10 +113,7 @@ extern volatile uint8_t volume;
 // holds card paths without the leading '/' (see playlist.h)
 extern string playlist_file;
 
-extern volatile bool pico_tag_wait;
 
-extern volatile bool digital_filter_write;
-extern volatile bool digital_filter_read;
 
 extern string music_path;
 extern vector<string> musics;
@@ -134,9 +128,6 @@ extern volatile bool let_music_stop;
 
 extern uint8_t buttons_pin[10];
 
-extern FIL fil;
-extern DIR dir;
-extern FRESULT fr;
 extern string pmp_file;
 extern string pmp_file2;
 extern string pmp_path;
@@ -145,11 +136,8 @@ extern string pmp_playing_mode;
 
 extern volatile bool file_exist;
 extern volatile bool volume_write;
-extern volatile bool album_art_write;
 extern volatile bool playing_mode_write;
 
-extern volatile uint16_t rotate_count;
-extern volatile uint8_t player_screen_rotate_num;
 
 extern pico_tag *pico_tag1;
 
@@ -157,8 +145,6 @@ extern volatile uint32_t audio_start_seek;
 
 extern volatile bool seeking;
 extern volatile bool seek;
-extern volatile bool audio_decoder;
-extern volatile bool audio_decoder_pre;
 
 extern uint8_t bit_pre;
 extern uint32_t sampling_rate_pre;
@@ -309,12 +295,10 @@ void hardware_settings_load();
 void hardware_settings_save();
 
 void status_bar_left_update(uint8_t play_mode);
-void status_bar_right_update();
 
 #ifdef NO_SOFT_VOL
 extern void change_volume(uint8_t vol);
 #endif
-extern void cs4398_setup();
 extern void init_key();
 extern void core1();
 extern int draw_album_art(); // core1: 0 no picture, 1 drawn, 2 interrupted

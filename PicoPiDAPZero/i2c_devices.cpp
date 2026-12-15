@@ -89,7 +89,6 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         i2c_device_data[i] = 0;
     }
     i2c_dac_second_address = 0;
-    uint8_t devices = 0;
 
     bool device_other = false;
     char str_addr_hex[24];

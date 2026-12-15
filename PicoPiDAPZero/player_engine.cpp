@@ -403,8 +403,6 @@ static void select_track(int index)
 {
     recursive_mutex_enter_blocking(&track_mutex);
     music_select = index;
-    player_screen_rotate_num = 1;
-    rotate_count = 0xffff - 1;
     play_start = to_ms_since_boot(get_absolute_time());
     load_current_tag();
     recursive_mutex_exit(&track_mutex);

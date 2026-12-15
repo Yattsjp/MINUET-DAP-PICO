@@ -84,7 +84,7 @@ void cs4398::mute()
 {
     register_value[4] |= 0b00010000;
 
-    int bw = write_i2c(dac_i2c_port, dac_address, 4, register_value[4]);
+    write_i2c(dac_i2c_port, dac_address, 4, register_value[4]);
 
     // clear PDN bit
     register_value[8] &= 0b01111111;
@@ -95,7 +95,7 @@ void cs4398::mute()
 void cs4398::unmute()
 {
     register_value[4] &= 0b11101111;
-    int bw = write_i2c(dac_i2c_port, dac_address, 4, register_value[4]);
+    write_i2c(dac_i2c_port, dac_address, 4, register_value[4]);
 }
 
 void cs4398::set_FM(int sampling_rate)
@@ -157,7 +157,7 @@ void cs4398::set_FM(int sampling_rate)
     register_value[2] &= 0b11111100;
     register_value[2] |= audio_sample;
 
-    int bw = write_i2c(dac_i2c_port, dac_address, 2, register_value[2]);
+    write_i2c(dac_i2c_port, dac_address, 2, register_value[2]);
 }
 
 void cs4398::set_bit_freq(uint8_t bit, uint32_t freq)

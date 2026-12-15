@@ -2,10 +2,7 @@
 // Copyright (c) 2026 bunashimezy (@bushes0)
 #include "ui_gfx.h"
 
-// font accessors (bmp_shinonome16.cpp)
-int shinonome16_lookup(uint32_t code);
-const unsigned char *shinonome16_bitmap(int index);
-bool shinonome16_wide(int index);
+#include "../bmp_shinonome16.h" // font lookup
 
 namespace ui
 {

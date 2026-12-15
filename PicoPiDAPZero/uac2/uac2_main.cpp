@@ -51,20 +51,6 @@ uint32_t current_sample_rate = 44100;
 
 #define N_SAMPLE_RATES TU_ARRAY_SIZE(sample_rates)
 
-/* Blink pattern
- * - 25 ms   : streaming data
- * - 250 ms  : device not mounted
- * - 1000 ms : device mounted
- * - 2500 ms : device is suspended
- */
-enum
-{
-  BLINK_STREAMING = 25,
-  BLINK_NOT_MOUNTED = 250,
-  BLINK_MOUNTED = 1000,
-  BLINK_SUSPENDED = 2500,
-};
-
 enum
 {
   VOLUME_CTRL_0_DB = 0,
@@ -81,15 +67,12 @@ enum
   VOLUME_CTRL_SILENCE = 0x8000,
 };
 
-static uint32_t blink_interval_ms = BLINK_NOT_MOUNTED;
-
 // Audio controls
 // Current states
 int8_t mute[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_TX + 1];    // +1 for master channel 0
 int16_t volume_uac2[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_TX + 1]; // +1 for master channel 0
 
 // Buffer for microphone data
-// int32_t mic_buf[CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ / 4];
 // Buffer for speaker data
 int32_t spk_buf[spk_buf_size][CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 4];
 // Speaker data size received in the last frame
@@ -97,25 +80,17 @@ int spk_data_size;
 // Resolution per format
 const uint8_t resolutions_per_format[CFG_TUD_AUDIO_FUNC_1_N_FORMATS] = {CFG_TUD_AUDIO_FUNC_1_FORMAT_1_RESOLUTION_RX,
                                                                         CFG_TUD_AUDIO_FUNC_1_FORMAT_2_RESOLUTION_RX};
-// const uint8_t resolutions_per_format[CFG_TUD_AUDIO_FUNC_1_N_FORMATS] = {CFG_TUD_AUDIO_FUNC_1_FORMAT_1_RESOLUTION_RX};
 
 
 // Current resolution, update on format change
 uint8_t current_resolution;
 
-void led_blinking_task(void);
 void audio_task(void);
 
 
 /*------------- MAIN -------------*/
 int uac2_main(void)
 {
-  // board_init();
-
-  // tusb_init();
-
-  // TU_LOG1("Headset running\r\n");
-
   // From here on tud_task() runs only in this loop. The 1 ms stdio worker
   // interrupt also calls tud_task(), and TinyUSB is not reentrant.
   usb_serial_background_task(false);
@@ -126,7 +101,6 @@ int uac2_main(void)
     usb_serial_tud_task(); // TinyUSB device task (holds the stdio lock: a
                            // printf from a callback cannot re-enter tud_task)
     audio_task();
-    // led_blinking_task();
   }
 
   return 0;
@@ -144,13 +118,11 @@ bool tud_audio_fb_done_cb(uint8_t rhport)
 // Invoked when device is mounted
 void tud_mount_cb(void)
 {
-  blink_interval_ms = BLINK_MOUNTED;
 }
 
 // Invoked when device is unmounted
 void tud_umount_cb(void)
 {
-  blink_interval_ms = BLINK_NOT_MOUNTED;
   uac2_streaming_interface(false);
   stop_i2s();
 }
@@ -161,7 +133,6 @@ void tud_umount_cb(void)
 void tud_suspend_cb(bool remote_wakeup_en)
 {
   (void)remote_wakeup_en;
-  blink_interval_ms = BLINK_SUSPENDED;
   uac2_streaming_interface(false);
   stop_i2s();
 }
@@ -169,7 +140,6 @@ void tud_suspend_cb(bool remote_wakeup_en)
 // Invoked when usb bus is resumed
 void tud_resume_cb(void)
 {
-  blink_interval_ms = BLINK_MOUNTED;
   stop_i2s();
 }
 
@@ -356,12 +326,7 @@ bool tud_audio_set_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p
 bool tud_audio_set_itf_close_EP_cb(uint8_t rhport, tusb_control_request_t const *p_request)
 {
   (void)rhport;
-
-  uint8_t const itf = tu_u16_low(tu_le16toh(p_request->wIndex));
-  uint8_t const alt = tu_u16_low(tu_le16toh(p_request->wValue));
-
-  if (ITF_NUM_AUDIO_STREAMING_SPK == itf && alt == 0)
-    blink_interval_ms = BLINK_MOUNTED;
+  (void)p_request;
 
   uac2_streaming_interface(false);
   stop_i2s();
@@ -376,9 +341,7 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_reques
   uint8_t const alt = tu_u16_low(tu_le16toh(p_request->wValue));
 
   TU_LOG2("Set interface %d alt %d\r\n", itf, alt);
-  if (ITF_NUM_AUDIO_STREAMING_SPK == itf && alt != 0)
-    blink_interval_ms = BLINK_STREAMING;
-
+  (void)itf;
   // Clear buffer when streaming format is changed
   spk_data_size = 0;
   if (alt != 0)
@@ -433,19 +396,3 @@ void audio_task(void)
   audio_task_pico(current_resolution, current_sample_rate);
 }
 
-//--------------------------------------------------------------------+
-// BLINKING TASK
-//--------------------------------------------------------------------+
-void led_blinking_task(void)
-{
-  static uint32_t start_ms = 0;
-  static bool led_state = false;
-
-  // Blink every interval ms
-  if (board_millis() - start_ms < blink_interval_ms)
-    return;
-  start_ms += blink_interval_ms;
-
-  board_led_write(led_state);
-  led_state = 1 - led_state;
-}

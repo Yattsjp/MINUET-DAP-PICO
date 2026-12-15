@@ -59,7 +59,6 @@ static uint32_t prefill;
 // gain, Q30 (1 << 30 == unity)
 static volatile int32_t gain_q30 = 1 << 30;
 static volatile bool gain_unity = true;
-static volatile bool muted = false;
 static float gain_linear = 1.0f;
 
 static inline const uint32_t *next_source(bool *real)
@@ -297,7 +296,7 @@ uint32_t audio_out_underruns(void)
 
 static void update_gain(void)
 {
-    float g = muted ? 0.0f : gain_linear;
+    float g = gain_linear;
     if (g >= 0.99999f)
     {
         gain_q30 = 1 << 30;
@@ -334,12 +333,6 @@ void audio_out_set_volume_step(uint8_t vol)
     {
         audio_out_set_gain(powf(10.0f, ((float)vol - 100.0f) / 20.0f));
     }
-}
-
-void audio_out_set_mute(bool mute)
-{
-    muted = mute;
-    update_gain();
 }
 
 // ---------------------------------------------------------------------------
@@ -609,5 +602,5 @@ uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *
 
 float audio_out_get_gain(void)
 {
-    return muted ? 0.0f : gain_linear;
+    return gain_linear;
 }

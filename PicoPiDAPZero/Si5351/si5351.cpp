@@ -136,7 +136,6 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         int pll_a, pll_b, pll_c;
 
         pll_a = fvco_freq / xtal_clock;
-        int pll_fractional = fvco_freq % xtal_clock;
 
         long long pll_b_tmp = 0;
         long long pll_c_tmp = xtal_clock / (1000 * 1000);

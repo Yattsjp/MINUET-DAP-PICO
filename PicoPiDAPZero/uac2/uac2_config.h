@@ -28,8 +28,4 @@
 
 #define spk_buf_size 1
 
-#define i2s_buf_size_uac2 10
-
-#define feedback_coefficient 15000
-
 #endif // UAC2_CONFIG_H

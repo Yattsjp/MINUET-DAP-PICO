@@ -69,8 +69,7 @@ uint32_t audio_out_underruns(void);
 void audio_out_set_gain(float gain);
 // Gain from a 0..100 volume step (1 step = 1 dB, 100 = 0 dB, 0 = mute)
 void audio_out_set_volume_step(uint8_t vol);
-void audio_out_set_mute(bool mute);
-float audio_out_get_gain(void); // current software gain (0 when muted)
+float audio_out_get_gain(void); // current software gain
 
 // Mono copy (L+R)/2 of the next n * step frames to be played, `step` frames
 // averaged per sample; 0 if not enough audio is queued. Safe from core1.

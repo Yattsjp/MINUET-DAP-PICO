@@ -45,7 +45,6 @@
 
 volatile uint8_t spk_buf_cnt = 0;
 volatile bool uac_runnnig = false;
-volatile uint32_t spk_recieved_buf_size[spk_buf_size];
 volatile int feedback = 0x300000;
 
 volatile int bit_uac2 = 0;

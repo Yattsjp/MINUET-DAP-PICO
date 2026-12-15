@@ -36,10 +36,7 @@
 extern int32_t spk_buf[spk_buf_size][CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 4];
 extern volatile uint8_t spk_buf_cnt;
 
-extern volatile int int_count_uac2;
 extern volatile bool uac_runnnig;
-
-extern volatile uint32_t spk_recieved_buf_size[spk_buf_size];
 
 extern volatile int feedback;
 

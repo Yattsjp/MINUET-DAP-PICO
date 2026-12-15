@@ -313,23 +313,6 @@ static void service_requests()
         shuffle_all_service(idle || buffer_ok);
     }
 
-    if (pico_tag_wait)
-    {
-        recursive_mutex_enter_blocking(&track_mutex);
-        load_current_tag();
-        recursive_mutex_exit(&track_mutex);
-        pico_tag_wait = false;
-    }
-    if (digital_filter_read)
-    {
-        read_digital_filter();
-        digital_filter_read = false;
-    }
-    if (digital_filter_write)
-    {
-        write_digital_filter();
-        digital_filter_write = false;
-    }
     // The DAC volume is an I2C write (core0 waits for it): while playing it is
     // sent at most every 60 ms (a held key sends one step per write) and when
     // the output ring has some audio in hand, so a hi-res stream does not run
