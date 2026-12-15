@@ -29,6 +29,6 @@
 #include <string>
 using namespace std;
 
-static const string version_picopidap_zero = "         Version 0.3.0";
+static const string version_picopidap_zero = "      Version 0.4.0-beta";
 
 #endif // VERSION_PICOPIDAP_ZERO_H

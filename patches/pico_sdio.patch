@@ -1,0 +1,128 @@
+diff --git a/sdio.c b/sdio.c
+index ef796d3..f6b7edf 100644
+--- a/sdio.c
++++ b/sdio.c
+@@ -123,6 +123,20 @@ inline static int safe_wait_tx_not_full(pio_hw_t *pio, uint sm) {
+     return SD_OK;
+ }
+ 
++// Bring the data path back to idle after a failed / stuck transfer so the
++// next command does not wait forever.
++static void sd_recover_data_sm(void)
++{
++    dma_channel_abort(sd_pio_dma_channel);
++    dma_channel_abort(sd_chain_dma_channel);
++    dma_channel_abort(sd_data_dma_channel);
++    pio_sm_set_enabled(sd_pio, SD_DAT_SM, false);
++    pio_sm_clear_fifos(sd_pio, SD_DAT_SM);
++    pio_sm_restart(sd_pio, SD_DAT_SM);
++    pio_sm_exec(sd_pio, SD_DAT_SM, pio_encode_jmp(sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd));
++    pio_sm_set_enabled(sd_pio, SD_DAT_SM, true);
++}
++
+ inline static int safe_dma_wait_for_finish(pio_hw_t *pio, uint sm, uint chan) {
+     int wooble = 0;
+     while (dma_channel_is_busy(chan)) {
+@@ -626,12 +640,18 @@ static int sd_init( bool _allow_four_data_pins)
+         return -1;
+     }
+ 
++    // ACMD41 until the card is ready (max ~1.5 s, the spec allows 1 s)
++    absolute_time_t acmd41_until = make_timeout_time_ms(1500);
+     do
+     {
+         sd_command(sd_make_command(55, 0, 0, 0, 0), response_buffer, 6);
+         sd_command(sd_make_command(41, 0x40, 0x10, 0, 0), response_buffer, 6); // HCS=1, 3.2-3.3V only
+         fixup_cmd_response_48(response_buffer);
+-        assert(byte_buf[0] == 0x3f);
++        if (time_reached(acmd41_until))
++        {
++            printf("sd: card not ready\n");
++            return SD_ERR_STUCK;
++        }
+     }
+     while (!(byte_buf[1] & 0x80u)); // repeat while nbusy bit is low
+     // printf("Card ready\r\n");
+@@ -711,11 +731,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
+     *p++ = 0;
+     *p++ = 0;
+     int rc = sd_readblocks_scatter_async(ctrl_words, block, block_count);
+-    if (rc == SD_OK)
++    if (rc != SD_OK)
++    {
++        sd_recover_data_sm();
++    }
++    else
+     {
+-//        printf("waiting for finish\n");
++        absolute_time_t until = make_timeout_time_ms(250);
+         while (!sd_scatter_read_complete(&rc))
+         {
++            if (time_reached(until))
++            {
++                printf("sd: read timeout\n");
++                sd_recover_data_sm();
++                return SD_ERR_STUCK;
++            }
+             tight_loop_contents();
+         }
+ //        for(int i=0;i<block_count;i++)
+@@ -768,8 +798,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
+     }
+ 
+     // todo further state checks
++    // the data state machine must be idle; never spin forever on it
++    absolute_time_t idle_until = make_timeout_time_ms(100);
+     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
+-        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
++        if (time_reached(idle_until)) {
++            printf("sd: data state machine stuck at %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
++            return SD_ERR_STUCK;
++        }
+     }
+     assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
+     assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
+@@ -983,16 +1018,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
+     *p++ = 0;
+ 
+     // todo further state checks
++    absolute_time_t idle_until = make_timeout_time_ms(100);
+     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
+-        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
+-
++        if (time_reached(idle_until)) {
++            printf("sd: write: data state machine stuck\n");
++            sd_recover_data_sm();
++            return SD_ERR_STUCK;
++        }
+     }
+-    assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
+     assert(pio_sm_is_tx_fifo_empty(sd_pio, SD_DAT_SM));
+     pio_sm_put(sd_pio, SD_DAT_SM, sd_pio_cmd(sd_cmd_or_dat_offset_state_inline_instruction, pio_encode_jmp(sd_cmd_or_dat_offset_no_arg_state_wait_high)));
++    idle_until = make_timeout_time_ms(100);
+     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
+-        // printf("reps %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
+-
++        if (time_reached(idle_until)) {
++            printf("sd: write: data state machine stuck (2)\n");
++            sd_recover_data_sm();
++            return SD_ERR_STUCK;
++        }
+     }
+ 
+     assert(sector_count);
+@@ -1094,8 +1136,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
+     *p++ = 0;
+ 
+     // todo further state checks
++    // the data state machine must be idle; never spin forever on it
++    absolute_time_t idle_until = make_timeout_time_ms(100);
+     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
+-        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
++        if (time_reached(idle_until)) {
++            printf("sd: data state machine stuck at %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
++            return SD_ERR_STUCK;
++        }
+     }
+     assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
+     assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));

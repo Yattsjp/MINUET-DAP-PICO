@@ -1,0 +1,309 @@
+diff --git a/pico_tag.h b/pico_tag.h
+index 1ee54fc..421cc1e 100644
+--- a/pico_tag.h
++++ b/pico_tag.h
+@@ -27,6 +27,7 @@
+ #include <string>
+ #include <string.h>
+ #include <cstring>
++#include <cstdint>
+ using namespace std;
+ 
+ class pico_tag
+diff --git a/pico_tag_file.cpp b/pico_tag_file.cpp
+index 6956939..35051cb 100644
+--- a/pico_tag_file.cpp
++++ b/pico_tag_file.cpp
+@@ -28,26 +28,51 @@
+ void file::open_file(string &path)
+ {
+     fil = new FIL;
+-    FRESULT fr;
+-    fr = f_open(fil, path.c_str(), FA_READ);
++    is_open = (f_open(fil, path.c_str(), FA_READ) == FR_OK);
+ }
+ 
+ void file::close_file()
+ {
+-    f_close(fil);
++    if (is_open)
++    {
++        f_close(fil);
++    }
++    is_open = false;
+     delete fil;
++    fil = nullptr;
+ }
+ 
+ uint8_t file::read_file(uint8_t *buff)
+ {
+-    UINT br;
+-    FRESULT fr;
+-    fr = f_read(fil, buff, sizeof(char), &br);
++    UINT br = 0;
++    if (!is_open || f_read(fil, buff, sizeof(char), &br) != FR_OK)
++    {
++        *buff = 0;
++        return 0;
++    }
++    if (br == 0)
++    {
++        *buff = 0;
++    }
+     return (uint8_t)br;
+ }
+ 
++uint32_t file::read_bytes(uint8_t *buff, uint32_t len)
++{
++    UINT br = 0;
++    if (!is_open || f_read(fil, buff, len, &br) != FR_OK)
++    {
++        return 0;
++    }
++    return br;
++}
++
+ void file::seek_file(long offset, position pos)
+ {
++    if (!is_open)
++    {
++        return;
++    }
+     switch (pos)
+     {
+     case start:
+@@ -74,9 +99,9 @@ void file::seek_file(long offset, position pos)
+ 
+ long file::tell_file()
+ {
+-    return f_tell(fil);
++    return is_open ? (long)f_tell(fil) : 0;
+ }
+ 
+ uint32_t file::file_size(){
+-    return f_size(fil);
++    return is_open ? (uint32_t)f_size(fil) : 0;
+ }
+\ No newline at end of file
+diff --git a/pico_tag_file.h b/pico_tag_file.h
+index b3cd437..efbc72e 100644
+--- a/pico_tag_file.h
++++ b/pico_tag_file.h
+@@ -46,6 +46,8 @@ public:
+     void open_file(string &path);
+     void close_file();
+     uint8_t read_file(uint8_t *buff);
++    uint32_t read_bytes(uint8_t *buff, uint32_t len);
++    bool is_open = false;
+     void seek_file(long offset, position pos);
+     long tell_file();
+     uint32_t file_size();
+diff --git a/pico_tag_flac.cpp b/pico_tag_flac.cpp
+index 02fddb1..9f834d0 100644
+--- a/pico_tag_flac.cpp
++++ b/pico_tag_flac.cpp
+@@ -66,7 +66,12 @@ void flac_tag::get_tag(string &flac_path)
+                     count += 4 + filed_size;
+                 }
+                 string filed = get_data_string(flac_file, filed_size);
+-                vector<string> fileds = split(filed, "=");
++                size_t eq = filed.find('=');
++                if (eq == string::npos)
++                {
++                    continue; // malformed comment (no '='): skip it
++                }
++                vector<string> fileds = {filed.substr(0, eq), filed.substr(eq + 1)};
+                 if (fileds[0] == "ALBUM")
+                 {
+                     album = fileds[1];
+@@ -119,8 +124,13 @@ uint32_t flac_tag::get_duration(string &flac_path)
+ 
+     flac_file.seek_file(4, flac_file.current);
+ 
+-    while (1)
++    // bounded: an unreadable / non-FLAC file used to loop here forever
++    for (int guard = 0; guard < 128 && flac_file.is_open; guard++)
+     {
++        if ((uint32_t)flac_file.tell_file() + 4 > flac_file.file_size())
++        {
++            break;
++        }
+         uint8_t block_type = get_data_size_big_endian(flac_file, 1);
+         bool last_metadata = block_type >> 7;
+         block_type &= 0b01111111;
+@@ -134,10 +144,10 @@ uint32_t flac_tag::get_duration(string &flac_path)
+             uint64_t meta_data_block = get_data_size_big_endian(flac_file, 4);
+             meta_data_block = (meta_data_block << 32) + get_data_size_big_endian(flac_file, 4);
+             sampling_rate = (meta_data_block >> 44) & 0xfffff;
+-            channel = 1 + (meta_data_block >> 41) & 0b111;
+-            bits_per_sample = 1 + (meta_data_block >> 36) & 0x1f;
++            channel = 1 + ((meta_data_block >> 41) & 0b111);
++            bits_per_sample = 1 + ((meta_data_block >> 36) & 0x1f);
+             uint64_t total_sample = (meta_data_block & 0xfffffffff);
+-            duration = (uint32_t)(total_sample / sampling_rate);
++            duration = (sampling_rate != 0) ? (uint32_t)(total_sample / sampling_rate) : 0;
+             flac_file.seek_file((block_size - 18), flac_file.current);
+         }
+         else
+@@ -152,9 +162,9 @@ uint32_t flac_tag::get_duration(string &flac_path)
+         }
+     }
+ 
+-    flac_file.close_file();
++    audio_end = flac_file.file_size(); // must be read before closing
+ 
+-    audio_end = flac_file.file_size();
++    flac_file.close_file();
+ 
+     return duration;
+ }
+\ No newline at end of file
+diff --git a/pico_tag_mp3.cpp b/pico_tag_mp3.cpp
+index 7c79b75..427fd96 100644
+--- a/pico_tag_mp3.cpp
++++ b/pico_tag_mp3.cpp
+@@ -175,6 +175,10 @@ void mp3_tag::get_tag(string &mp3_path)
+         }
+ 
+         string frame_id = get_data_string(mp3_file, 4);
++        if (frame_id.empty())
++        {
++            break; // reached the padding after the last frame
++        }
+         uint32_t frame_size;
+         if (syncsafe)
+         {
+diff --git a/pico_tag_opus.cpp b/pico_tag_opus.cpp
+index 7fe02d9..7d57bd8 100644
+--- a/pico_tag_opus.cpp
++++ b/pico_tag_opus.cpp
+@@ -80,7 +80,8 @@ void opus_tag::get_tag(string &opus_path)
+                     else
+                     {
+                         string filed = get_data_string(opus_file, filed_size);
+-                        vector<string> fileds = split(filed, "=");
++                        size_t eq = filed.find('=');
++                        vector<string> fileds = (eq == string::npos) ? vector<string>{filed, ""} : vector<string>{filed.substr(0, eq), filed.substr(eq + 1)};
+                         if (fileds[0] == "ALBUM")
+                         {
+                             album = fileds[1];
+diff --git a/pico_tag_uitl.cpp b/pico_tag_uitl.cpp
+index 1a63dc9..8eb5b65 100644
+--- a/pico_tag_uitl.cpp
++++ b/pico_tag_uitl.cpp
+@@ -25,16 +25,19 @@
+ 
+ #include "pico_tag_util.h"
+ 
++// Tag strings are kept to this many bytes; the rest of a field is skipped.
++// (The old code copied fields of any length into a 300 byte stack buffer,
++// and allocated a variable length array of the field size on the stack.)
++#define TAG_STRING_MAX 256
++
+ string bytes_to_string(uint8_t *bytes, uint32_t size)
+ {
+-    string string_bytes;
+-    char char_bytes[300] = {0};
+-    for (int i = 0; i < size; i++)
++    uint32_t n = 0;
++    while (n < size && bytes[n] != 0)
+     {
+-        char_bytes[i] = (char)bytes[i];
++        n++;
+     }
+-    string_bytes = char_bytes;
+-    return string_bytes;
++    return string((const char *)bytes, n);
+ }
+ 
+ uint32_t get_data_size(file &audio_file, uint8_t size)
+@@ -43,8 +46,9 @@ uint32_t get_data_size(file &audio_file, uint8_t size)
+     uint8_t read_data;
+     for (int i = 0; i < size; i++)
+     {
++        read_data = 0;
+         audio_file.read_file(&read_data);
+-        data_size += read_data << (i * 8);
++        data_size += (uint32_t)read_data << (i * 8);
+     }
+     return data_size;
+ }
+@@ -55,20 +59,21 @@ uint32_t get_data_size_big_endian(file &audio_file, uint8_t size)
+     uint8_t read_data;
+     for (int i = 0; i < size; i++)
+     {
++        read_data = 0;
+         audio_file.read_file(&read_data);
+-        data_size += read_data << ((size - 1 - i) * 8);
++        data_size += (uint32_t)read_data << ((size - 1 - i) * 8);
+     }
+     return data_size;
+ }
+ 
+ string get_data_string(file &audio_file, uint32_t size)
+ {
+-    uint8_t data[size];
+-    uint8_t read_data;
+-    for (int j = 0; j < size; j++)
++    uint8_t data[TAG_STRING_MAX];
++    uint32_t keep = (size < TAG_STRING_MAX) ? size : TAG_STRING_MAX;
++    uint32_t got = audio_file.read_bytes(data, keep);
++    if (size > keep)
+     {
+-        audio_file.read_file(&read_data);
+-        data[j] = read_data;
++        audio_file.seek_file((long)(size - keep), audio_file.current);
+     }
+-    return bytes_to_string(data, size);
+-}
+\ No newline at end of file
++    return bytes_to_string(data, got);
++}
+diff --git a/pico_tag_wav.cpp b/pico_tag_wav.cpp
+index e8cdf7d..567122b 100644
+--- a/pico_tag_wav.cpp
++++ b/pico_tag_wav.cpp
+@@ -173,8 +173,13 @@ uint32_t wav_tag::get_duration(string &wav_path)
+     wav_file.open_file(wav_path);
+     wav_file.seek_file(12, wav_file.current);
+ 
+-    while (1)
++    // bounded: a file without a "data" chunk used to loop here forever
++    for (int guard = 0; guard < 64; guard++)
+     {
++        if (!wav_file.is_open || (uint32_t)wav_file.tell_file() + 8 > wav_file.file_size())
++        {
++            break;
++        }
+         string id = get_data_string(wav_file, 4);
+         if (id == "fmt ")
+         {
+@@ -187,7 +192,10 @@ uint32_t wav_tag::get_duration(string &wav_path)
+             wav_file.seek_file(4, wav_file.current); // byte/sec
+             frame_size = get_data_size(wav_file, 2); // block
+             bits_per_sample = get_data_size(wav_file, 2); // bit/sample
+-            wav_file.seek_file((seek_size - 16), wav_file.current);
++            if (seek_size > 16)
++            {
++                wav_file.seek_file((seek_size - 16), wav_file.current);
++            }
+         }
+         else if (id == "data")
+         {
+@@ -203,6 +211,14 @@ uint32_t wav_tag::get_duration(string &wav_path)
+ 
+     wav_file.close_file();
+ 
+-    wav_tag::duration = (wav_tag::chunk_data / (wav_tag::channel * (wav_tag::bits_per_sample / 8))) / wav_tag::sampling_rate;
++    uint32_t bytes_per_frame = wav_tag::channel * (wav_tag::bits_per_sample / 8);
++    if ((bytes_per_frame == 0) || (wav_tag::sampling_rate == 0))
++    {
++        wav_tag::duration = 0;
++    }
++    else
++    {
++        wav_tag::duration = (wav_tag::chunk_data / bytes_per_frame) / wav_tag::sampling_rate;
++    }
+     return duration;
+ }
+\ No newline at end of file

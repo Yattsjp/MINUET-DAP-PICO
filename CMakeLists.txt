@@ -46,6 +46,18 @@ add_compile_definitions(
         CFG_TUD_AUDIO_ENABLE_EP_OUT=1
         )
 
+# ---- v0.4 build options (cmake -DSYS_CLOCK_KHZ=250000 .. etc.) ----
+set(SYS_CLOCK_KHZ 200000 CACHE STRING "System clock in kHz (133000 = v0.3 setting)")
+option(SD_MULTI_BLOCK_READ "Multi block SD reads (CMD23, not all cards)" OFF)
+option(ES9039_EXPERIMENTAL "Auto detect ES9039Q2M / ES9039SPRO (register map must be filled in)" OFF)
+add_compile_definitions(SYS_CLOCK_KHZ=${SYS_CLOCK_KHZ})
+if(SD_MULTI_BLOCK_READ)
+  add_compile_definitions(SD_MULTI_BLOCK_READ=1)
+endif()
+if(ES9039_EXPERIMENTAL)
+  add_compile_definitions(ES9039_EXPERIMENTAL=1)
+endif()
+
 include_directories("${INCLUDE_DIR}")
 
 add_subdirectory(PicoPiDAPZero)

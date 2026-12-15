@@ -1,0 +1,156 @@
+diff --git a/tools/elf2uf2/elf.h b/tools/elf2uf2/elf.h
+index 32e3dbb..00381b3 100644
+--- a/tools/elf2uf2/elf.h
++++ b/tools/elf2uf2/elf.h
+@@ -7,6 +7,7 @@
+ #ifndef _ELF_H
+ #define _ELF_H
+ 
++#include <cstdint>
+ #include <stdint.h>
+ 
+ #define ELF_MAGIC 0x464c457fu
+diff --git a/tools/elf2uf2/main.cpp b/tools/elf2uf2/main.cpp
+index 77e67c7..5e26ac5 100644
+--- a/tools/elf2uf2/main.cpp
++++ b/tools/elf2uf2/main.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <cstdio>
+ #include <map>
+ #include <set>
+diff --git a/tools/pioasm/ada_output.cpp b/tools/pioasm/ada_output.cpp
+index 8598f33..67e950e 100644
+--- a/tools/pioasm/ada_output.cpp
++++ b/tools/pioasm/ada_output.cpp
+@@ -11,6 +11,7 @@
+  * https://github.com/JeremyGrosser/pico_examples
+  */
+ 
++#include <cstdint>
+ #include <algorithm>
+ #include <iostream>
+ #include "output_format.h"
+diff --git a/tools/pioasm/c_sdk_output.cpp b/tools/pioasm/c_sdk_output.cpp
+index 9388c0d..67f6a28 100644
+--- a/tools/pioasm/c_sdk_output.cpp
++++ b/tools/pioasm/c_sdk_output.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <algorithm>
+ #include <iostream>
+ #include "output_format.h"
+diff --git a/tools/pioasm/hex_output.cpp b/tools/pioasm/hex_output.cpp
+index 39dd0fa..7b11664 100644
+--- a/tools/pioasm/hex_output.cpp
++++ b/tools/pioasm/hex_output.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include "output_format.h"
+ #include <iostream>
+ 
+diff --git a/tools/pioasm/main.cpp b/tools/pioasm/main.cpp
+index e7ff686..2bf23e6 100644
+--- a/tools/pioasm/main.cpp
++++ b/tools/pioasm/main.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <iostream>
+ #include "pio_assembler.h"
+ 
+diff --git a/tools/pioasm/output_format.h b/tools/pioasm/output_format.h
+index 2ba899d..fa8f9dd 100644
+--- a/tools/pioasm/output_format.h
++++ b/tools/pioasm/output_format.h
+@@ -7,6 +7,7 @@
+ #ifndef _OUTPUT_FORMAT_H
+ #define _OUTPUT_FORMAT_H
+ 
++#include <cstdint>
+ #include <vector>
+ #include <map>
+ #include <string>
+diff --git a/tools/pioasm/pio_assembler.cpp b/tools/pioasm/pio_assembler.cpp
+index 469d733..0768129 100644
+--- a/tools/pioasm/pio_assembler.cpp
++++ b/tools/pioasm/pio_assembler.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <cstdio>
+ #include <iterator>
+ #include "pio_assembler.h"
+diff --git a/tools/pioasm/pio_assembler.h b/tools/pioasm/pio_assembler.h
+index 7183800..314c94a 100644
+--- a/tools/pioasm/pio_assembler.h
++++ b/tools/pioasm/pio_assembler.h
+@@ -7,6 +7,7 @@
+ #ifndef _PIO_ASSEMBLER_H
+ #define _PIO_ASSEMBLER_H
+ 
++#include <cstdint>
+ #include <algorithm>
+ #include "parser.hpp"
+ #include "output_format.h"
+diff --git a/tools/pioasm/pio_disassembler.cpp b/tools/pioasm/pio_disassembler.cpp
+index c30fb0b..df8af3c 100644
+--- a/tools/pioasm/pio_disassembler.cpp
++++ b/tools/pioasm/pio_disassembler.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <array>
+ #include <sstream>
+ #include <iomanip>
+diff --git a/tools/pioasm/pio_disassembler.h b/tools/pioasm/pio_disassembler.h
+index 669e08d..3fe63f4 100644
+--- a/tools/pioasm/pio_disassembler.h
++++ b/tools/pioasm/pio_disassembler.h
+@@ -9,6 +9,7 @@
+ 
+ #ifdef __cplusplus
+ 
++#include <cstdint>
+ #include <string>
+ 
+ typedef unsigned int uint;
+diff --git a/tools/pioasm/pio_types.h b/tools/pioasm/pio_types.h
+index d262849..ac5a427 100644
+--- a/tools/pioasm/pio_types.h
++++ b/tools/pioasm/pio_types.h
+@@ -7,6 +7,7 @@
+ #ifndef _PIO_TYPES_H
+ #define _PIO_TYPES_H
+ 
++#include <cstdint>
+ #include <string>
+ #include <map>
+ #include <set>
+diff --git a/tools/pioasm/python_output.cpp b/tools/pioasm/python_output.cpp
+index e932baf..5179e17 100644
+--- a/tools/pioasm/python_output.cpp
++++ b/tools/pioasm/python_output.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <cstdint>
+ #include <array>
+ #include <algorithm>
+ #include <sstream>

@@ -711,12 +711,13 @@ static void playback_finished()
 // the explorer shown on core1 is not modified underneath it.
 void next_music_repeat_all()
 {
-    repeat_next = false;
-
+    // repeat_next is cleared only once the new track is selected: core1
+    // waits for it before drawing the player screen
     int next = next_file_index(music_select, false);
     if (next >= 0)
     {
         select_track(next);
+        repeat_next = false;
         return;
     }
 
@@ -745,6 +746,7 @@ void next_music_repeat_all()
                         jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
                         recursive_mutex_exit(&track_mutex);
                         select_track(j);
+                        repeat_next = false;
                         return;
                     }
                 }
@@ -771,6 +773,7 @@ void next_music_repeat_all()
                     jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
                     recursive_mutex_exit(&track_mutex);
                     select_track(j);
+                    repeat_next = false;
                     return;
                 }
             }
@@ -794,6 +797,7 @@ void next_music_repeat_all()
 
     printf("repeat all: no playable file found\n");
     playback_finished();
+    repeat_next = false;
 }
 
 // called on core0 when a track has played to its end
