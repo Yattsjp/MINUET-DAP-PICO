@@ -32,8 +32,9 @@ form of the same key.
 | long press | home (music keeps playing) | quick menu | quick menu |
 
 The quick menu holds repeat, shuffle (folder / whole card), brightness, the
-spectrum style and the DAC filter. With the display off only volume, track / seek, play / pause and the
-display key work. See CHANGES_v0.4.md sections 31 and 32.
+spectrum style and the DAC filter. Playlists (.m3u / .m3u8) open from the
+explorer; album art can be JPEG or PNG. With the display off only volume, track / seek, play / pause and the
+display key work. See CHANGES_v0.4.md sections 31 to 33.
 
 ## Building
 

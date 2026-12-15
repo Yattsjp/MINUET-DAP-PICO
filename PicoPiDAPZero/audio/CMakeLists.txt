@@ -6,6 +6,7 @@ add_library(audio_out STATIC
     flac_decoder.cpp
     m4a_decoder.cpp
     stream_decoders.cpp
+    wav_decoder.cpp
     mp4_demux.cpp
     alac/ALACDecoder.cpp
     alac/ALACBitUtilities.c

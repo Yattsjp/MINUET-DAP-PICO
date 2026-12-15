@@ -110,6 +110,8 @@ namespace ui
         // view chosen elsewhere (quick menu): spectrum `style`, or -1 for the
         // standard view; drawn by the next redraw()
         void choose_view(int style);
+        // view kept on the card (mode = ViewMode, style = spectrum style)
+        void restore_view(int mode, int style);
         ViewMode view() const { return vmode; }
         bool spectrum_on() const { return vmode == view_spectrum; }
         int spectrum_style() const { return spec_style; }
@@ -217,6 +219,7 @@ namespace ui
         entry_dir,
         entry_audio,
         entry_image,
+        entry_playlist,
         entry_other,
     };
     constexpr int explorer_rows = 9;
@@ -237,13 +240,6 @@ namespace ui
 
     // ---- information screens -----------------------------------------------
     void clear_body();
-    struct KeyValue
-    {
-        std::string key, value;
-    };
-    void system_draw(const std::string &model, const std::string &version, const std::vector<KeyValue> &rows,
-                     const std::string &battery);
-    void system_battery(const std::string &battery);
     void usb_draw(const std::string &dac_name, const std::string &mode, int bits, int rate, int volume, bool no_memory);
     void usb_format(int bits, int rate, bool no_memory);
     void usb_volume(int volume);

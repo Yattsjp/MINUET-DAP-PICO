@@ -91,11 +91,12 @@ void m4a_tag::get_tag(string &audio_file)
     {
         bits_per_sample = 16;
     }
-    // only JPEG pictures can be shown
-    if (t.cover_size > 4)
+    // JPEG and PNG pictures can be shown
+    if (t.cover_size > 8)
     {
-        uint8_t h[3];
-        if (r.read_at(t.cover_offset, h, 3) && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)
+        uint8_t h[4];
+        if (r.read_at(t.cover_offset, h, 4) &&
+            ((h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) || (h[0] == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G')))
         {
             cover_art_offset = (uint32_t)t.cover_offset;
             cover_art_size = t.cover_size;

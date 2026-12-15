@@ -34,13 +34,15 @@
 #include "m4a_tag.h"
 #include "ui/spectrum.h"
 #include "audio_out.h"
+#include "playlist.h"
+#include "pngle.h"
+#include "heap_util.h"
 #include <cmath>
 
 FATFS FatFs;
 FIL Fil;
 
 vector<string> files;
-vector<string> dirs;
 
 uint32_t stack_core1[stack_core1_size];
 
@@ -92,9 +94,7 @@ volatile bool player_screen_mode = false;
 
 volatile uint8_t volume = 40;
 
-volatile bool get_dir_name_list = false;
-volatile bool get_is_dir = false;
-volatile bool file_update = false;
+string playlist_file = "";
 
 volatile bool pico_tag_wait = false;
 
@@ -160,7 +160,7 @@ bool system_first_time = false;
 static const uint8_t brightness_standard[5] = {100, 45, 42, 38, 35};
 static const uint8_t brightness_model_b[5] = {100, 25, 18, 13, 8};
 #define brightness_levels 5
-#define brightness (board_model_b ? brightness_model_b : brightness_standard)
+#define brightness_table (board_model_b ? brightness_model_b : brightness_standard)
 
 #define num_keys 10 // how much keys (buttons)
 
@@ -198,15 +198,33 @@ void home_down();
 void explorer_up();
 void explorer_down();
 void explorer_in();
+static string path_norm(const string &p);
+static void explorer_message(const char *text);
 void exploer_out();
-FRESULT scan_files_to_string(char *path);
-FRESULT scan_files(char *path);
 void init_key();
 void core1();
 
 static inline uint32_t now_ms()
 {
     return to_ms_since_boot(get_absolute_time());
+}
+
+// Waits for core0 to finish a request; never forever: a stuck core0 must
+// not freeze the keys and the screen as well.
+template <class Done>
+static bool wait_core0(Done done, uint32_t limit_ms)
+{
+    uint32_t t0 = now_ms();
+    while (!done())
+    {
+        if ((now_ms() - t0) > limit_ms)
+        {
+            printf("core0 did not answer in %u ms\n", (unsigned)limit_ms);
+            return false;
+        }
+        tight_loop_contents();
+    }
+    return true;
 }
 
 static string trim(const string &s)
@@ -422,10 +440,10 @@ bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
         }
     }
 
-    // stop drawing as soon as a navigation key is pressed: prev / select /
-    // next / back / player (keys 4 5 6 7 9), so the UI reacts immediately
-    static const uint8_t nav_keys[5] = {4, 5, 6, 7, 9};
-    for (int k = 0; k < 5; k++)
+    // stop drawing as soon as a key that changes the screen is pressed (right
+    // stick, back, view), so the UI reacts immediately; volume keys do not
+    static const uint8_t nav_keys[7] = {2, 4, 5, 6, 7, 8, 10};
+    for (int k = 0; k < 7; k++)
     {
         if (!gpio_get(buttons_pin[nav_keys[k] - 1]))
         {
@@ -447,7 +465,7 @@ bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 }
 
 // sets up the scaling for a w x h picture; false if it cannot be drawn
-static bool art_prepare(uint16_t w, uint16_t h)
+static bool art_prepare(uint32_t w, uint32_t h, bool jpeg = true)
 {
     if (w == 0 || h == 0)
     {
@@ -457,11 +475,14 @@ static bool art_prepare(uint16_t w, uint16_t h)
     int big = w > h ? w : h;
     // largest JPEG scale that still leaves at least the box size
     int scale = 1;
-    while (scale < 8 && (big / (scale * 2)) >= art_box.w)
+    while (jpeg && scale < 8 && (big / (scale * 2)) >= art_box.w)
     {
         scale *= 2;
     }
-    TJpgDec->setJpgScale(scale);
+    if (jpeg)
+    {
+        TJpgDec->setJpgScale(scale);
+    }
     int sw = (w + scale - 1) / scale, sh = (h + scale - 1) / scale;
     if (w >= h)
     {
@@ -493,8 +514,11 @@ static bool art_prepare(uint16_t w, uint16_t h)
     return true;
 }
 
-uint32_t get_cover_offset(string file_name, uint32_t offset) // get jpeg offset for embedded album art
+// start of an embedded picture (JPEG or PNG) in the first bytes of the
+// picture block; 0 if none
+uint32_t get_cover_offset(string file_name, uint32_t offset, bool *png)
 {
+    *png = false;
     // look for the JPEG SOI + marker in the first bytes of the picture block
     FIL jpeg_fil;
     if (f_open(&jpeg_fil, file_name.c_str(), FA_READ) != FR_OK)
@@ -513,8 +537,137 @@ uint32_t get_cover_offset(string file_name, uint32_t offset) // get jpeg offset 
         {
             return offset + i;
         }
+        if (buf[i] == 0x89 && buf[i + 1] == 'P' && buf[i + 2] == 'N' && buf[i + 3] == 'G')
+        {
+            *png = true;
+            return offset + i;
+        }
     }
     return 0;
+}
+
+// ---- PNG pictures: decoded as a stream, one row at a time -----------------
+static struct
+{
+    uint16_t *row = nullptr;
+    uint32_t w = 0;
+    bool started = false;
+    bool stop = false;
+} png_s;
+
+static void png_init(pngle_t *p, uint32_t w, uint32_t h)
+{
+    pngle_ihdr_t *hd = pngle_get_ihdr(p);
+    // interlaced pictures arrive in passes, not rows: not shown
+    if (hd->interlace || w == 0 || w > 4096 || (heap_free() < w * 2 + 12 * 1024) || !art_prepare(w, h, false))
+    {
+        png_s.stop = true;
+        return;
+    }
+    png_s.row = (uint16_t *)malloc(w * 2);
+    png_s.w = w;
+    png_s.started = (png_s.row != nullptr);
+    png_s.stop = !png_s.started;
+}
+
+static void png_draw(pngle_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t rgba[4])
+{
+    (void)p;
+    (void)w;
+    (void)h;
+    if (png_s.stop || x >= png_s.w)
+    {
+        return;
+    }
+    uint16_t c = (uint16_t)(((rgba[0] & 0xF8) << 8) | ((rgba[1] & 0xFC) << 3) | (rgba[2] >> 3));
+    if (rgba[3] != 255)
+    {
+        c = ui::blend(ui::col::bg, c, rgba[3] + 1); // transparency over the background
+    }
+    png_s.row[x] = c;
+    if (x == png_s.w - 1)
+    {
+        if (!tft_output(0, (int16_t)y, (uint16_t)png_s.w, 1, png_s.row))
+        {
+            png_s.stop = true; // a key was pressed
+        }
+    }
+}
+
+// PNG at `offset` of `file` (`size` bytes, 0 = to the end); true if drawing began
+static bool draw_png(const string &file, uint32_t offset, uint32_t size)
+{
+    if (heap_free() < PNGLE_T_SIZE + 24 * 1024)
+    {
+        return false; // the decoder needs about 44 KB
+    }
+    FIL f;
+    if (f_open(&f, file.c_str(), FA_READ) != FR_OK)
+    {
+        return false;
+    }
+    if (size == 0)
+    {
+        size = (uint32_t)f_size(&f) - offset;
+    }
+    f_lseek(&f, offset);
+    pngle_t *p = pngle_new();
+    if (!p)
+    {
+        f_close(&f);
+        return false;
+    }
+    png_s.row = nullptr;
+    png_s.w = 0;
+    png_s.started = false;
+    png_s.stop = false;
+    pngle_set_init_callback(p, png_init);
+    pngle_set_draw_callback(p, png_draw);
+
+    static uint8_t buf[1024];
+    size_t keep = 0;
+    while ((size > 0) && !png_s.stop)
+    {
+        UINT br = 0;
+        UINT want = (UINT)(sizeof(buf) - keep);
+        if (want > size)
+        {
+            want = size;
+        }
+        if (f_read(&f, buf + keep, want, &br) != FR_OK || br == 0)
+        {
+            break;
+        }
+        size -= br;
+        size_t len = keep + br;
+        int fed = pngle_feed(p, buf, len);
+        if (fed < 0)
+        {
+            break; // not a picture we can read
+        }
+        keep = len - (size_t)fed;
+        if (keep > 0)
+        {
+            memmove(buf, buf + fed, keep);
+        }
+        if (keep >= sizeof(buf))
+        {
+            break;
+        }
+    }
+    f_close(&f);
+    pngle_destroy(p);
+    bool started = png_s.started;
+    free(png_s.row);
+    png_s.row = nullptr;
+    return started;
+}
+
+static bool is_png_name(const string &name)
+{
+    size_t n = name.size();
+    return n > 4 && (name[n - 4] == '.') && ((name[n - 3] | 0x20) == 'p') && ((name[n - 2] | 0x20) == 'n') &&
+           ((name[n - 1] | 0x20) == 'g');
 }
 
 // 0: no picture, 1: drawn, 2: interrupted by a key
@@ -551,7 +704,11 @@ int draw_album_art()
     art_tick_t = now_ms();
     // let the new track fill the output buffer before the card is shared
     art_yield_to_audio(800);
-    if (jpeg_name != "")
+    if ((jpeg_name != "") && is_png_name(jpeg_name))
+    {
+        drawn = draw_png(jpeg_name, 0, 0);
+    }
+    else if (jpeg_name != "")
     {
         uint16_t w = 0, h = 0;
         TJpgDec->getSdJpgSize(&w, &h, jpeg_name.c_str());
@@ -563,8 +720,13 @@ int draw_album_art()
     }
     else if ((music_filename != "") && (cover_size > 0))
     {
-        uint32_t art_offset = get_cover_offset(music_filename, cover_offset);
-        if (art_offset >= cover_offset && art_offset > 0)
+        bool png = false;
+        uint32_t art_offset = get_cover_offset(music_filename, cover_offset, &png);
+        if (png && art_offset >= cover_offset && art_offset > 0)
+        {
+            drawn = draw_png(music_filename, art_offset, cover_size - (art_offset - cover_offset));
+        }
+        else if (art_offset >= cover_offset && art_offset > 0)
         {
             uint32_t size = cover_size - (art_offset - cover_offset);
             uint16_t w = 0, h = 0;
@@ -628,6 +790,23 @@ static string codec_name(const string &file)
 }
 
 // show the player screen for the current track (detail view first)
+// folder picture of `dir` (JPEG first, else PNG; the first by name), "" if
+// there is none. The last answer is kept: a playlist often stays in a folder.
+static string folder_picture(const string &dir)
+{
+    static string cached_dir = "\x01", cached;
+    if (dir == cached_dir)
+    {
+        return cached;
+    }
+    getDirectoryList w;
+    w.path = dir;
+    w.update();
+    cached_dir = dir;
+    cached = (w.jpeg_file != "") ? path_norm(dir + "/" + w.jpeg_file) : "";
+    return cached;
+}
+
 static void player_open()
 {
     ui::TrackInfo info;
@@ -653,7 +832,14 @@ static void player_open()
             }
         }
     }
+    bool in_playlist = !playlist_file.empty();
     recursive_mutex_exit(&track_mutex);
+    if (in_playlist)
+    {
+        // the folder picture of each track
+        jpeg_file_name = folder_picture(path_dir("/" + file));
+    }
+    file = path_name(file);
     if (info.title == "")
     {
         size_t p = file.find_last_of('.');
@@ -987,9 +1173,7 @@ static void stop_music_wait()
 
         let_music_stop = true;
 
-        while (let_music_stop)
-        {
-        }
+        wait_core0([] { return !let_music_stop; }, 3000);
         pause = false;
     }
 }
@@ -1008,6 +1192,37 @@ void explorer_in()
         explorer_select = 0;
         explorer_draw_all();
     }
+    else if (is_playlist_name(get_directory_list->name_list[player_select]))
+    {
+        string list_path = path_norm(get_directory_list->path + "/" + get_directory_list->name_list[player_select]);
+        stop_music_wait();
+        vector<string> tracks;
+        if (!playlist_load(list_path, tracks))
+        {
+            explorer_message("再生できる曲がありません");
+            return;
+        }
+        recursive_mutex_enter_blocking(&track_mutex);
+        playlist_file = list_path;
+        music_path = "";
+        musics.swap(tracks);
+        music_select = 0;
+        jpeg_file_name = "";
+        recursive_mutex_exit(&track_mutex);
+
+        load_tag_core1();
+        if (sd_status)
+        {
+            player_state_save_now(); // nothing is playing right now
+        }
+        music_playing = 1;
+        music_playing_pre = 0;
+        player_screen_mode = true;
+        play_start = now_ms();
+        play_update = now_ms();
+        status_bar_left_update(1);
+        player_open();
+    }
     else // selected is file
     {
         string file_name = get_directory_list->name_list[player_select];
@@ -1019,6 +1234,7 @@ void explorer_in()
         stop_music_wait();
 
         recursive_mutex_enter_blocking(&track_mutex);
+        playlist_file = "";
         music_path = get_directory_list->path;
         musics = get_directory_list->name_list;
         music_select = player_select;
@@ -1171,7 +1387,33 @@ static uint16_t spectrum_mask = ui::spectrum_default_mask;
 static bool ui_settings_dirty = false;
 static vector<ui::ListItem> sys_items;
 static int sys_sel = 1, sys_top = 0;
-static const int sys_theme_row = 1, sys_spec_first = 3;
+static const int sys_theme_row = 1, sys_display_off_row = 2, sys_spec_first = 4;
+
+// automatic display off (System screen), seconds; 0 = never
+static const int display_off_secs[] = {0, 15, 30, 60, 180, 300};
+static const char *display_off_names[] = {"オフ", "15秒", "30秒", "1分", "3分", "5分"};
+static const int display_off_choices = 6;
+static int display_off_sel = 0;
+static uint32_t last_activity_ms = 0;
+
+// display settings kept on the card: saved (when nothing plays) if changed
+static UiSettings ui_saved;
+
+static void remember_ui()
+{
+    UiSettings u;
+    u.theme = ui::current_theme();
+    u.spectrum_mask = spectrum_mask;
+    u.brightness = brightness_select;
+    u.view = g_player.view();
+    u.spec_style = g_player.spectrum_style();
+    u.display_off = display_off_sel;
+    if (!(u == ui_saved))
+    {
+        ui_saved = u;
+        settings_save_later_ui(u);
+    }
+}
 static const int sys_hw_first = sys_spec_first + ui::spectrum_styles + 1;
 static bool hw_settings_dirty = false;
 static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
@@ -1205,6 +1447,12 @@ static void system_build()
     it.label = "カラー";
     it.value = ui::theme_name(ui::current_theme());
     it.swatch = ui::theme_accent(ui::current_theme());
+    sys_items.push_back(it);
+
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "自動消灯";
+    it.value = display_off_names[display_off_sel];
     sys_items.push_back(it);
 
     it = ui::ListItem();
@@ -1332,6 +1580,12 @@ static void system_change(int dir)
         status_draw();
         system_screen();
     }
+    else if (sys_sel == sys_display_off_row)
+    {
+        display_off_sel = (display_off_sel + dir + display_off_choices) % display_off_choices;
+        ui_settings_dirty = true;
+        system_screen();
+    }
     else if (sys_sel >= sys_spec_first && sys_sel < sys_spec_first + ui::spectrum_styles)
     {
         spectrum_mask ^= (uint16_t)(1u << (sys_sel - sys_spec_first));
@@ -1395,7 +1649,7 @@ void home_select()
         {
             get_directory_list = new getDirectoryList;
             get_directory_list->path = "/";
-            get_directory_list->get_dir_name_list(); // read on core1 (FatFs is reentrant)
+            get_directory_list->update(); // read on core1 (FatFs is reentrant)
             ex_saved_sel = 0;
             ex_saved_row = 0;
         }
@@ -1437,76 +1691,6 @@ void home_select()
 }
 
 
-FRESULT scan_files_to_string(
-    char *path /* Start node to be scanned (***also used as work area***) */
-)
-{
-    FRESULT res;
-    DIR dir;
-    UINT i;
-    static FILINFO fno;
-
-    res = f_opendir(&dir, path); /* Open the directory */
-    if (res == FR_OK)
-    {
-        for (;;)
-        {
-            res = f_readdir(&dir, &fno); /* Read a directory item */
-            if (res != FR_OK || fno.fname[0] == 0)
-                break; /* Break on error or end of dir */
-            if (fno.fattrib & AM_DIR)
-            { /* It is a directory */
-                i = strlen(path);
-                dirs.push_back(string(&path[i]) + string(fno.fname));
-                res = scan_files_to_string(path); /* Enter the directory */
-                if (res != FR_OK)
-                    break;
-                path[i] = 0;
-            }
-            else
-            { /* It is a file. */
-                dirs.push_back(string(path) + string(fno.fname));
-            }
-        }
-        f_closedir(&dir);
-    }
-
-    return res;
-}
-
-FRESULT scan_files(
-    char *path /* Start node to be scanned (***also used as work area***) */
-)
-{
-    FRESULT res;
-    DIR dir;
-    UINT i;
-    static FILINFO fno;
-
-    res = f_opendir(&dir, path); /* Open the directory */
-    if (res == FR_OK)
-    {
-        for (;;)
-        {
-            res = f_readdir(&dir, &fno); /* Read a directory item */
-            if (res != FR_OK || fno.fname[0] == 0)
-                break; /* Break on error or end of dir */
-            if (fno.fattrib & AM_DIR)
-            { /* It is a directory */
-                i = strlen(path);
-                sprintf(&path[i], "/%s", fno.fname);
-                res = scan_files(path); /* Enter the directory */
-                if (res != FR_OK)
-                    break;
-                path[i] = 0;
-            }
-        }
-        f_closedir(&dir);
-    }
-
-    return res;
-}
-
 void init_key()
 {
     for (int i = 0; i < num_keys; i++)
@@ -1526,6 +1710,7 @@ static void read_keys()
 {
     if (key_interrupt)
     {
+        last_activity_ms = now_ms();
         if (key_num < 11)
         {
             key_released_held = now_ms() - time_hold;
@@ -1579,7 +1764,7 @@ static void toggle_display()
     display_on = !display_on;
     if (display_on)
     {
-        pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
+        pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
         status_draw();
         if (player_screen_mode)
         {
@@ -1790,6 +1975,14 @@ static void guide_show(Screen s)
     guide_until = now_ms() + 3000;
 }
 
+// a short message over the bottom of the explorer
+static void explorer_message(const char *text)
+{
+    ui::guide_draw(text);
+    guide_screen = scr_explorer;
+    guide_until = now_ms() + 2000;
+}
+
 static void guide_service()
 {
     if ((guide_until != 0) && ((int32_t)(now_ms() - guide_until) >= 0))
@@ -1891,13 +2084,21 @@ static void ex_select_centered(int sel)
 }
 
 // explorer showing the folder of the current track (it can be another one
-// after an album change or repeat all)
+// after an album change or repeat all), or the playlist being played
 static void show_explorer_at_track()
 {
     recursive_mutex_enter_blocking(&track_mutex);
     string mp = music_path;
     int ms = music_select;
+    string pl = playlist_file;
     recursive_mutex_exit(&track_mutex);
+    string select_name;
+    if (!pl.empty())
+    {
+        mp = path_dir(pl);
+        select_name = path_name(pl);
+        ms = -1;
+    }
     if (!get_directory_list)
     {
         get_directory_list = new getDirectoryList;
@@ -1906,15 +2107,30 @@ static void show_explorer_at_track()
         player_select = 0;
         explorer_select = 0;
     }
-    if (!mp.empty() && (path_norm(get_directory_list->path) != path_norm(mp)))
+    bool other_folder = !mp.empty() && (path_norm(get_directory_list->path) != path_norm(mp));
+    if (other_folder)
     {
         get_directory_list->path = mp;
         get_directory_list->update();
-        ex_select_centered(ms);
     }
-    else if (ms < ex_total() && (ms != (int)player_select))
+    if (!select_name.empty())
+    {
+        for (int i = 0; i < ex_total(); i++)
+        {
+            if (get_directory_list->name_list[i] == select_name)
+            {
+                ms = i;
+                break;
+            }
+        }
+    }
+    if ((ms >= 0) && (ms < ex_total()) && (other_folder || (ms != (int)player_select)))
     {
         ex_select_centered(ms);
+    }
+    else if (other_folder)
+    {
+        ex_select_centered(0);
     }
     explorer_draw_all();
 }
@@ -2064,6 +2280,7 @@ static void quick_open_menu()
 static void quick_close()
 {
     quick_open = false;
+    remember_ui(); // brightness, spectrum view
     redraw_screen(screen_base());
 }
 
@@ -2116,7 +2333,7 @@ static void quick_change(int dir)
         {
             brightness_select = brightness_levels - 1;
         }
-        pwm_set_gpio_level(TFT_BL, brightness[brightness_select]);
+        pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
         break;
     case qm_filter:
     {
@@ -2226,9 +2443,7 @@ static void seek_hold(int dir)
 static void seek_commit()
 {
     seek = true;
-    while (seek)
-    {
-    }
+    wait_core0([] { return !seek; }, 5000);
     seeking = false;
     playing_time_update();
 }
@@ -2283,18 +2498,12 @@ static void next_track()
         music_playing = 0;
         music_playing_pre = 1;
         let_music_stop = true;
-        while (let_music_stop)
-        {
-        }
+        wait_core0([] { return !let_music_stop; }, 3000);
         pause = false;
         music_playing = 1;
         music_playing_pre = 0;
-        while (music_playing_pre == 0)
-        {
-        }
-        while (repeat_next)
-        {
-        }
+        wait_core0([] { return music_playing_pre != 0; }, 3000);
+        wait_core0([] { return !repeat_next; }, 15000);
         player_screen_update = false; // shown right here
         player_track_selected(false); // already playing: saved on pause / stop
         return;
@@ -2317,14 +2526,17 @@ static void next_track()
 // first track of the next / previous folder (core0 walks the card)
 static void album_change(int dir)
 {
+    if (!playlist_file.empty())
+    {
+        g_player.toast_message(ui::icon_folder, "プレイリスト再生中", ui::col::text, now_ms());
+        return;
+    }
     stop_music_wait();
     album_step = (int8_t)dir;
     pause = false;
     music_playing = 1;
     music_playing_pre = 0;
-    while (album_step != 0)
-    {
-    }
+    wait_core0([] { return album_step == 0; }, 15000);
     if (!music_playing)
     {
         status_bar_left_update(0); // nothing to play
@@ -2395,6 +2607,7 @@ static void player_keys(bool pocket)
     else if (k_press(k_lr))
     {
         g_player.next_view(now_ms(), time_info());
+        remember_ui();
     }
 }
 
@@ -2462,7 +2675,7 @@ static void system_save_later()
     if (ui_settings_dirty)
     {
         ui_settings_dirty = false;
-        settings_save_later_ui(ui::current_theme(), spectrum_mask);
+        remember_ui();
     }
     if (hw_settings_dirty)
     {
@@ -2734,20 +2947,26 @@ void core1()
     tft.setRotation(1);
     tft.setSwapBytes(true); // the UI and the JPEG decoder use native RGB565
     {
-        int theme = 0, mask = ui::spectrum_default_mask;
+        UiSettings u;
+        u.spectrum_mask = ui::spectrum_default_mask;
         if (sd_status)
         {
-            ui_settings_load(&theme, &mask); // core0 waits for core1 here: the card is free
+            ui_settings_load(&u); // core0 waits for core1 here: the card is free
         }
-        ui::set_theme(theme);
-        spectrum_mask = (uint16_t)mask;
+        ui::set_theme(u.theme);
+        spectrum_mask = (uint16_t)u.spectrum_mask;
         g_player.set_spectrum_styles(spectrum_mask);
+        g_player.restore_view(u.view, u.spec_style);
+        brightness_select = (u.brightness < brightness_levels) ? u.brightness : 0;
+        display_off_sel = (u.display_off < display_off_choices) ? u.display_off : 0;
+        ui_saved = u;
     }
     tft.fillScreen(ui::col::bg);
     ui::set_push(tft_push);
 
-    // display brightess
-    pwm_set_gpio_level(TFT_BL, 100);
+    // display brightness
+    pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
+    last_activity_ms = now_ms();
 
     get_v_bat();
     status_bar_left_update(0);
@@ -2797,6 +3016,13 @@ void core1()
         screen_service();
         guide_service();
 
+        // automatic display off (keys keep working: pocket mode)
+        if (display_on && (display_off_secs[display_off_sel] > 0) &&
+            ((now_ms() - last_activity_ms) > (uint32_t)display_off_secs[display_off_sel] * 1000u))
+        {
+            toggle_display();
+        }
+
         player_state_service(); // settings are written from this core, not the audio core
 
         if (display_on)
@@ -2819,6 +3045,13 @@ void core1()
             {
                 player_open();
             }
+        }
+
+        // rest between rounds (a key interrupt wakes the core): 1 ms keeps
+        // animations smooth, with the display off nothing needs to be fast
+        if (!key_interrupt)
+        {
+            sleep_ms(display_on ? 1 : 10);
         }
     }
 }

@@ -640,6 +640,9 @@ namespace ui
             return seg(u, v, 14, 36, 42, 36, 7) || seg(u, v, 42, 36, 80, 92, 7) || seg(u, v, 80, 92, 96, 92, 7) ||
                    seg(u, v, 14, 92, 42, 92, 7) || seg(u, v, 42, 92, 80, 36, 7) || seg(u, v, 80, 36, 96, 36, 7) ||
                    tri(u, v, 94, 18, 94, 54, 120, 36) || tri(u, v, 94, 74, 94, 110, 120, 92);
+        case icon_playlist: // three lines and a note
+            return seg(u, v, 10, 24, 82, 24, 7) || seg(u, v, 10, 52, 82, 52, 7) || seg(u, v, 10, 80, 54, 80, 7) ||
+                   in_circle(u, v, 82, 104, 15) || seg(u, v, 94, 104, 94, 46, 6) || seg(u, v, 94, 46, 118, 58, 6);
         case icon_sd:
         {
             if (!rrect(u, v, 26, 8, 102, 120, 8))

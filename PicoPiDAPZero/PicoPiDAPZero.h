@@ -112,9 +112,9 @@ extern volatile int play_start;
 
 extern volatile uint8_t volume;
 
-extern volatile bool get_dir_name_list;
-extern volatile bool get_is_dir;
-extern volatile bool file_update;
+// playlist being played ("" = a folder); then music_path is "" and musics
+// holds card paths without the leading '/' (see playlist.h)
+extern string playlist_file;
 
 extern volatile bool pico_tag_wait;
 
@@ -196,12 +196,27 @@ void load_current_tag(); // caller holds track_mutex
 void player_state_service(); // core1: save .ppdap settings when it is safe
 // core1: settings changed in a menu, written by player_state_service() once
 // nothing plays (a card write during playback can starve the output)
-void settings_save_later_ui(int theme, int spectrum_mask);
+// display settings of core1, kept on the card
+struct UiSettings
+{
+    int theme = 0;
+    int spectrum_mask = 0x1F;
+    int brightness = 0;   // index into the brightness table, 0 = brightest
+    int view = 0;         // ui::ViewMode of the player screen
+    int spec_style = 0;   // spectrum style of the spectrum view
+    int display_off = 0;  // automatic display off: index of the time choice
+    bool operator==(const UiSettings &o) const
+    {
+        return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
+               view == o.view && spec_style == o.spec_style && display_off == o.display_off;
+    }
+};
+void settings_save_later_ui(const UiSettings &u);
 void settings_save_later_hw();
 void settings_save_later_dac();
 void player_state_save_now(); // core1: save while no track is playing
-void ui_settings_load(int *theme, int *spectrum_mask); // core1
-void ui_settings_save(int theme, int spectrum_mask);
+void ui_settings_load(UiSettings *u); // core1
+void ui_settings_save(const UiSettings &u);
 int usb_volume_load();       // core1: USB-DAC volume (default 50)
 void usb_volume_save(int v); // core1: remember the USB-DAC volume
 
@@ -293,14 +308,5 @@ extern void init_key();
 extern void core1();
 extern int draw_album_art(); // core1: 0 no picture, 1 drawn, 2 interrupted
 
-extern void wav_start(uint8_t bit_num);
-extern void wav_open(string wav_file_path);
-extern bool wav_loop();
-extern void wav_stop();
-extern void wav_seek(uint32_t seek_point);
-extern void wav_end();
-extern void wav_set_gain(float gain);
-extern void wav_set_channels(uint8_t channels);
-extern void wav_set_end_byte(uint32_t end_byte);
 
 #endif // PICOPIDAPZERO_H

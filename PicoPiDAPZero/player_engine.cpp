@@ -16,7 +16,9 @@
 #include "m4a_decoder.h"
 #include "m4a_tag.h"
 #include "stream_decoders.h"
+#include "wav_decoder.h"
 #include "i2c_devices.h"
+#include "playlist.h"
 
 volatile file_type audio_type_pre = file_start; // format of the current decoder
 uint8_t bit_pre = 0;
@@ -24,7 +26,6 @@ uint32_t sampling_rate_pre = 0;                 // rate the bus runs at
 
 SdSource *source = NULL;
 AudioDecoder *decoder = NULL;
-volatile bool wav_playing = true;
 volatile uint8_t volume_pre = 0;
 
 // output starts once half of the ring is filled
@@ -157,8 +158,10 @@ static AudioDecoder *new_decoder(file_type type)
         return new OpusDecoder();
     case m4a_file:
         return new M4aDecoder();
+    case wav_file:
+        return new WavDecoder();
     default:
-        return NULL; // WAV has its own player (PicoPiDAPZero_wav.cpp)
+        return NULL;
     }
 }
 
@@ -168,10 +171,6 @@ void release_decoder()
     {
         delete decoder;
         decoder = NULL;
-    }
-    if (audio_type_pre == wav_file)
-    {
-        wav_end();
     }
 }
 
@@ -211,36 +210,28 @@ void start_current_track()
     audio_type_pre = type;
 
     const string path = music_path + "/" + name;
-    if (type == wav_file)
+    // MP3: start after the ID3 tag (WAV: the decoder starts at its data)
+    audio_start_seek = (type == mp3_file) ? pico_tag1->audio_start : 0;
+    if (decoder && source->open(path.c_str()))
     {
-        audio_start_seek = pico_tag1->audio_start;
-        wav_start(pico_tag1->bits_per_sample);
-        wav_set_channels(pico_tag1->channel);
-        wav_open(path);
-        wav_seek(audio_start_seek);
-        wav_set_end_byte(pico_tag1->audio_end);
-        wav_playing = true;
+        if (type == flac_file)
+        {
+            static_cast<FlacDecoder *>(decoder)->set_audio_start(pico_tag1->audio_start);
+        }
+        else if (type == wav_file)
+        {
+            static_cast<WavDecoder *>(decoder)->set_format(pico_tag1->bits_per_sample, pico_tag1->channel,
+                                                           pico_tag1->audio_start, pico_tag1->audio_end);
+        }
+        decoder->begin(source);
+        if (audio_start_seek > 0)
+        {
+            decoder->seek_bytes(audio_start_seek);
+        }
     }
     else
     {
-        // MP3: start after the ID3 tag
-        audio_start_seek = (type == mp3_file) ? pico_tag1->audio_start : 0;
-        if (decoder && source->open(path.c_str()))
-        {
-            if (type == flac_file)
-            {
-                static_cast<FlacDecoder *>(decoder)->set_audio_start(pico_tag1->audio_start);
-            }
-            decoder->begin(source);
-            if (audio_start_seek > 0)
-            {
-                decoder->seek_bytes(audio_start_seek);
-            }
-        }
-        else
-        {
-            printf("cannot open %s\n", path.c_str());
-        }
+        printf("cannot open %s\n", path.c_str());
     }
 
     play_start = to_ms_since_boot(get_absolute_time());
@@ -257,18 +248,13 @@ void start_current_track()
 
 void stop_playback()
 {
-    if (audio_type_pre == wav_file)
-    {
-        wav_stop();
-    }
-    else if (decoder)
+    if (decoder)
     {
         decoder->stop();
     }
     drop_queued_audio();
     pause = false;
     music_playing = false;
-    wav_playing = false;
 }
 
 // byte position for a time, between the first and last audio byte
@@ -306,11 +292,6 @@ void seek_playback()
     int32_t ms = pause ? (int32_t)(pause_time - play_start) : (int32_t)(now - play_start);
     uint32_t t = ms > 0 ? (uint32_t)ms : 0;
 
-    if (audio_type_pre == wav_file)
-    {
-        wav_seek(byte_position(t, true));
-        return;
-    }
     if (!decoder)
     {
         return;
@@ -465,7 +446,6 @@ void playback_finished()
     }
     music_playing = false;
     pause = false;
-    wav_playing = false;
 }
 
 void prefetch_next_tag()
@@ -565,6 +545,7 @@ static string path_last(const string &p)
 static void play_from_walker(getDirectoryList &walker, int index)
 {
     recursive_mutex_enter_blocking(&track_mutex);
+    playlist_file = ""; // a folder plays now
     music_path = walker.path;
     musics = walker.name_list;
     jpeg_file_name = (walker.jpeg_file != "") ? (walker.path + "/" + walker.jpeg_file) : "";
@@ -647,6 +628,21 @@ static bool walk_forward(getDirectoryList &walker, int from)
 void play_next_repeat_all()
 {
     // core1 waits until repeat_next is cleared, after the track is chosen
+    if (!playlist_file.empty())
+    {
+        // a playlist repeats as a whole
+        int n = next_file_index(music_select, true);
+        if (n >= 0)
+        {
+            select_track(n);
+        }
+        else
+        {
+            playback_finished();
+        }
+        repeat_next = false;
+        return;
+    }
     int next = next_file_index(music_select, false);
     if (next >= 0)
     {
@@ -725,6 +721,10 @@ static string folder_before(const string &p)
 
 void play_album_step(int dir)
 {
+    if (!playlist_file.empty())
+    {
+        return; // no folders in a playlist (core1 does not ask)
+    }
     getDirectoryList walker;
     string start = path_clean(music_path);
     if (dir > 0)

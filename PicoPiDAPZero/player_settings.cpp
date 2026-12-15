@@ -12,6 +12,7 @@
  * except between two tracks changed with a key (player_state_save_now).
  */
 #include "player_internal.h"
+#include "playlist.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -103,6 +104,24 @@ static void write_number_file(const string &name, int value)
 // the track that played last: resumed (paused) at start-up
 static void restore_last_track(const string &path, int index)
 {
+    if (is_playlist_name(path))
+    {
+        vector<string> tracks;
+        if (!playlist_load(path, tracks) || index < 0 || index >= (int)tracks.size())
+        {
+            return;
+        }
+        getDirectoryList *list = new getDirectoryList; // the explorer shows the playlist's folder
+        list->path = path_dir(path);
+        list->update();
+        get_directory_list = list;
+        playlist_file = path;
+        music_path = "";
+        musics.swap(tracks);
+        music_select = (uint16_t)index;
+        file_exist = true;
+        return;
+    }
     getDirectoryList *list = new getDirectoryList;
     list->path = path;
     list->update();
@@ -238,17 +257,45 @@ void usb_volume_save(int v)
     write_number_file(usb_volume_name, v);
 }
 
-void ui_settings_load(int *theme, int *spectrum_mask)
+void ui_settings_load(UiSettings *u)
 {
-    *theme = read_number_file("theme.txt", *theme, 0, 99);
-    *spectrum_mask = read_number_file("spectrum.txt", *spectrum_mask, 0, 0xFFFF);
+    u->theme = read_number_file("theme.txt", u->theme, 0, 99);
+    u->spectrum_mask = read_number_file("spectrum.txt", u->spectrum_mask, 0, 0xFFFF);
+    u->brightness = read_number_file("brightness.txt", u->brightness, 0, 9);
+    u->view = read_number_file("view.txt", u->view, 0, 99);
+    u->spec_style = read_number_file("spectrum_style.txt", u->spec_style, 0, 99);
+    u->display_off = read_number_file("display_off.txt", u->display_off, 0, 9);
 }
 
-void ui_settings_save(int theme, int spectrum_mask)
+// only the files whose value changed are written
+void ui_settings_save(const UiSettings &u)
 {
+    static UiSettings on_card;
+    static bool known = false;
+    if (!known)
+    {
+        ui_settings_load(&on_card);
+        known = true;
+    }
     f_mkdir(pmp_path.c_str());
-    write_number_file("theme.txt", theme);
-    write_number_file("spectrum.txt", spectrum_mask);
+    struct
+    {
+        const char *name;
+        int value, old;
+    } f[] = {{"theme.txt", u.theme, on_card.theme},
+             {"spectrum.txt", u.spectrum_mask, on_card.spectrum_mask},
+             {"brightness.txt", u.brightness, on_card.brightness},
+             {"view.txt", u.view, on_card.view},
+             {"spectrum_style.txt", u.spec_style, on_card.spec_style},
+             {"display_off.txt", u.display_off, on_card.display_off}};
+    for (auto &e : f)
+    {
+        if (e.value != e.old)
+        {
+            write_number_file(e.name, e.value);
+        }
+    }
+    on_card = u;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +357,7 @@ static void save_position(const string &path, int index)
 void player_state_save_now()
 {
     recursive_mutex_enter_blocking(&track_mutex);
-    string path = music_path;
+    string path = playlist_file.empty() ? music_path : playlist_file;
     int index = music_select;
     recursive_mutex_exit(&track_mutex);
     save_position(path, index);
@@ -328,12 +375,11 @@ void player_state_save_now()
 }
 
 static bool ui_pending = false, hw_pending = false, dac_pending = false;
-static int ui_theme_v = 0, ui_spectrum_v = 0;
+static UiSettings ui_pending_v;
 
-void settings_save_later_ui(int theme, int spectrum_mask)
+void settings_save_later_ui(const UiSettings &u)
 {
-    ui_theme_v = theme;
-    ui_spectrum_v = spectrum_mask;
+    ui_pending_v = u;
     ui_pending = sd_status;
 }
 
@@ -382,7 +428,7 @@ void player_state_service()
     {
         position_pending = false;
         recursive_mutex_enter_blocking(&track_mutex);
-        string path = music_path;
+        string path = playlist_file.empty() ? music_path : playlist_file;
         int index = music_select;
         recursive_mutex_exit(&track_mutex);
         save_position(path, index);
@@ -403,7 +449,7 @@ void player_state_service()
     if (ui_pending)
     {
         ui_pending = false;
-        ui_settings_save(ui_theme_v, ui_spectrum_v);
+        ui_settings_save(ui_pending_v);
         return;
     }
     if (hw_pending)

@@ -25,6 +25,8 @@ distributed, this file and the licenses/ folder should go with it.
 | Helix AAC decoder (RealNetworks) | AAC (.aac / .m4a) | **RealNetworks Public Source License 1.0** | licenses/Helix_RPSL-1.0.txt |
 | Helix MP3 decoder (RealNetworks) | MP3 | **RealNetworks Public Source License 1.0** | licenses/Helix_RPSL-1.0.txt |
 | Apple Lossless (ALAC) decoder (Apple) | ALAC (.m4a) | Apache License 2.0 | licenses/ALAC_Apache-2.0.txt |
+| pngle (kikuchan) | PNG album art | MIT | licenses/pngle_MIT.txt |
+| miniz inflate (Rich Geldreich), part of pngle | PNG album art | public domain (Unlicense) | licenses/miniz_public_domain.txt |
 | Shinonome font | text | public domain | licenses/shinonome_font_public_domain.txt |
 
 The libFLAC / Opus / Ogg / Helix AAC sources are taken from the ESP8266Audio

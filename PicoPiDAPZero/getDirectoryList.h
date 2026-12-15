@@ -35,12 +35,10 @@ using namespace std;
 class getDirectoryList
 {
 public:
-    vector<string> get_dir_name_list();
-    vector<int> get_is_dir();
     string path = "/";
-    string path_pre = "";
     vector<string> name_list;
     vector<int> is_dir;
-    string jpeg_file = "";
+    string jpeg_file = "";  // folder artwork (JPEG, else PNG)
+    bool truncated = false; // a huge folder: not every entry is listed
     void update();
 };

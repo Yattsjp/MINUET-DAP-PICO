@@ -15,7 +15,6 @@
 // ---- player_engine.cpp ----
 extern SdSource *source;
 extern AudioDecoder *decoder;
-extern volatile bool wav_playing;
 extern volatile uint8_t volume_pre;
 
 bool is_audio_name(const string &name);

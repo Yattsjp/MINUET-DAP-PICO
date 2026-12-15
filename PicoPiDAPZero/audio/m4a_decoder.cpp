@@ -17,23 +17,8 @@ extern "C" {
 #include "libhelix-aac/aacdec.h"
 }
 
-// Free heap: the Pico SDK stops the program when malloc fails, so the
-// buffers are checked before they are allocated.
-#if defined(__arm__)
-extern "C" char __StackLimit;
-extern "C" void *_sbrk(ptrdiff_t incr);
-static size_t heap_free()
-{
-    struct mallinfo mi = mallinfo();
-    char *top = (char *)_sbrk(0);
-    return (size_t)(&__StackLimit - top) + mi.fordblks;
-}
-#else
-static size_t heap_free()
-{
-    return (size_t)1 << 30;
-}
-#endif
+#include "heap_util.h"
+
 static const size_t heap_reserve = 12 * 1024; // left for the rest of the player
 
 bool M4aDecoder::SourceReader::read_at(uint64_t off, void *buf, uint32_t len)

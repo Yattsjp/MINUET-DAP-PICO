@@ -291,6 +291,29 @@ namespace ui
         }
     }
 
+    void Player::restore_view(int mode, int style)
+    {
+        if (style >= 0 && style < spectrum_styles)
+        {
+            spec_style = style;
+        }
+        vmode = (mode >= 0 && mode < view_modes) ? (ViewMode)mode : view_standard;
+        if ((vmode == view_spectrum) && !(spec_mask & (1u << spec_style)))
+        {
+            int n = next_style(spec_mask, -1);
+            if (n < 0)
+            {
+                vmode = view_standard;
+            }
+            else
+            {
+                spec_style = n;
+            }
+        }
+        large = false;
+        toast_on = false;
+    }
+
     void Player::set_spectrum_styles(uint16_t mask)
     {
         spec_mask = mask;
@@ -1828,6 +1851,10 @@ namespace ui
         {
             return entry_image;
         }
+        if (e == "m3u" || e == "m3u8")
+        {
+            return entry_playlist;
+        }
         return entry_other;
     }
 
@@ -1904,8 +1931,8 @@ namespace ui
             fill_rrect(c, 4, y + 1, 228, explorer_row_h - 2, 6, rowbg);
             fill_rrect(c, 4, y + 4, 3, explorer_row_h - 8, 1, col::accent);
         }
-        const uint16_t kc[4] = {col::amber, col::accent, col::blue, col::text3};
-        static const Icon ki[4] = {icon_folder, icon_note, icon_image, icon_file};
+        const uint16_t kc[5] = {col::amber, col::accent, col::blue, col::accent, col::text3};
+        static const Icon ki[5] = {icon_folder, icon_note, icon_image, icon_playlist, icon_file};
         icon(c, ki[kind], 12, y + 3, 15, kc[kind]);
         Text t;
         t.set(name);
@@ -1977,51 +2004,6 @@ namespace ui
     void clear_body()
     {
         compose(status_h, screen_h, col::bg, [](Canvas &) {});
-    }
-
-    static std::string sys_model, sys_version, sys_battery;
-    static std::vector<KeyValue> sys_rows;
-    static const int sys_panel_y = 76;
-
-    static void system_compose(int y0, int y1)
-    {
-        int panel_h = 10 + (int)(sys_rows.size() + 1) * 24;
-        compose(y0, y1, col::bg, [&](Canvas &c) {
-            draw_str_center(c, 120, 28, sys_model, font_main, col::text);
-            draw_str_center(c, 120, 52, sys_version, 16, col::text3);
-            fill_rrect(c, 6, sys_panel_y, 228, panel_h, 10, col::panel);
-            int y = sys_panel_y + 6;
-            for (size_t i = 0; i <= sys_rows.size(); i++)
-            {
-                const std::string &k = i < sys_rows.size() ? sys_rows[i].key : std::string("Battery");
-                const std::string &v = i < sys_rows.size() ? sys_rows[i].value : sys_battery;
-                draw_str(c, 16, y + 3, k, 16, col::text3);
-                draw_str_right(c, 226, y + 1, v, 18, i < sys_rows.size() ? col::text : col::accent);
-                y += 24;
-            }
-            draw_str_center(c, 120, 220, "2/3長押しで書き換えモード", 16, col::text3);
-        });
-    }
-
-    void system_draw(const std::string &model, const std::string &version, const std::vector<KeyValue> &rows,
-                     const std::string &battery)
-    {
-        sys_model = model;
-        sys_version = version;
-        sys_rows = rows;
-        if (sys_rows.size() > 4)
-        {
-            sys_rows.resize(4);
-        }
-        sys_battery = battery;
-        system_compose(status_h, screen_h);
-    }
-
-    void system_battery(const std::string &battery)
-    {
-        sys_battery = battery;
-        int y = sys_panel_y + 6 + (int)sys_rows.size() * 24;
-        system_compose(y, y + 24);
     }
 
     static std::string usb_dac, usb_mode;

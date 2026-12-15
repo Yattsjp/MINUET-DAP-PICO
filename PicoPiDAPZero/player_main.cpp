@@ -232,15 +232,6 @@ static void start_card(bool skip)
 // decode some audio, or start the next track when nothing decodes
 static void service_playback()
 {
-    if ((audio_type_pre == wav_file) && wav_playing)
-    {
-        if (!pause && !wav_loop())
-        {
-            wav_end(); // the queued end keeps playing
-            track_finished();
-        }
-        return;
-    }
     if (decoder && decoder->isRunning())
     {
         if (!pause && !decoder->loop() && !seeking)
@@ -272,12 +263,26 @@ static void service_playback()
         repeat_next = false;
         return;
     }
+    static int failures = 0;
     start_current_track();
-    if ((audio_type_pre != wav_file) && !(decoder && decoder->isRunning()))
+    if (!(decoder && decoder->isRunning()))
     {
-        // missing or broken file: do not try again and again
+        // missing or broken file (a playlist can name files that are gone):
+        // the next one, but do not try again and again
         printf("decoder did not start\n");
-        playback_finished();
+        if ((++failures < 8) && (playing_mode != playing_mode_repeat_1))
+        {
+            track_finished();
+        }
+        else
+        {
+            failures = 0;
+            playback_finished();
+        }
+    }
+    else
+    {
+        failures = 0;
     }
 }
 
@@ -317,21 +322,6 @@ static void service_requests()
         shuffle_all_service(idle || buffer_ok);
     }
 
-    if (get_dir_name_list)
-    {
-        get_directory_list->get_dir_name_list();
-        get_dir_name_list = false;
-    }
-    if (get_is_dir)
-    {
-        get_directory_list->get_is_dir();
-        get_is_dir = false;
-    }
-    if (file_update)
-    {
-        get_directory_list->update();
-        file_update = false;
-    }
     if (pico_tag_wait)
     {
         recursive_mutex_enter_blocking(&track_mutex);
@@ -402,5 +392,13 @@ int main()
         service_playback();
         service_requests();
         music_playing_pre = music_playing;
+
+        // idle, or the output ring nearly full: rest a little (wakes on an
+        // interrupt); 0.3 ms is far below the time the ring lasts
+        bool playing = music_playing && !pause;
+        if (!playing || (audio_out_buffered_frames() >= (AUDIO_OUT_RING_FRAMES * 7) / 8))
+        {
+            sleep_us(playing ? 300 : 1000);
+        }
     }
 }

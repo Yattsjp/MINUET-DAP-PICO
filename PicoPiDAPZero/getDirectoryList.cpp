@@ -24,125 +24,117 @@
  */
 
 #include "stdio.h"
-#include <array>
 #include <vector>
-#include "getDirectoryList.h"
-#include "split.h"
 #include <algorithm>
+#include "getDirectoryList.h"
+#include "heap_util.h"
+#include "playlist.h"
 using namespace std;
+
+// Modified 2026 (bunashimezy): only playable files, playlists and folders
+// are kept, with an upper limit set by the free memory; JPEG / PNG pictures
+// are remembered as the folder artwork.
+static const size_t dir_max_entries = 3000;
+static const size_t dir_heap_reserve = 20 * 1024;
+
+static string lower_ext(const char *name)
+{
+    const char *dot = nullptr;
+    for (const char *p = name; *p; p++)
+    {
+        if (*p == '.')
+        {
+            dot = p;
+        }
+    }
+    string e = dot ? string(dot + 1) : string();
+    for (char &c : e)
+    {
+        if (c >= 'A' && c <= 'Z')
+        {
+            c = (char)(c - 'A' + 'a');
+        }
+    }
+    return e;
+}
 
 void getDirectoryList::update()
 {
-    name_list.resize(0);
-    is_dir.resize(0);
+    vector<string>().swap(name_list);
+    vector<int>().swap(is_dir);
     jpeg_file = "";
-    bool first = true;
+    truncated = false;
 
-    FRESULT res;
     DIR dir;
-    UINT i;
     FILINFO fno; // not static: both cores may list directories
-
-    res = f_opendir(&dir, path.c_str());
-
-    vector<string> file_dir;
-    vector<string> file_not_dir;
-    if (res == FR_OK)
+    if (f_opendir(&dir, path.c_str()) != FR_OK)
     {
-        while (true)
+        return;
+    }
+
+    vector<string> dirs, files;
+    string jpg, png;
+    while (true)
+    {
+        if (f_readdir(&dir, &fno) != FR_OK || fno.fname[0] == 0)
         {
-            res = f_readdir(&dir, &fno); /* Read a directory item */
-            if (res != FR_OK || fno.fname[0] == 0)
+            break;
+        }
+        if (fno.fname[0] == '.')
+        {
+            continue; // hidden entries, "._" files of macOS
+        }
+        if (fno.fattrib & AM_DIR)
+        {
+            if (fno.fattrib & (AM_HID | AM_SYS))
             {
-                break; /* Break on error or end of dir */
-            }
-            if (fno.fattrib & AM_DIR)
-            { /* It is a directory */
-                file_dir.push_back(fno.fname);
-            }
-            else
-            { /* It is a file. */
-                file_not_dir.push_back(fno.fname);
+                continue;
             }
         }
-    }
-    sort(file_dir.begin(), file_dir.end());
-    sort(file_not_dir.begin(), file_not_dir.end());
-
-    for (int i = 0; i < file_dir.size(); i++)
-    {
-        if (file_dir[i].find(".") == 0)
+        string e = lower_ext(fno.fname);
+        bool audio = (e == "flac" || e == "opus" || e == "wav" || e == "mp3" || e == "aac" || e == "m4a" || e == "m4b");
+        bool list = (e == "m3u" || e == "m3u8");
+        if (!(fno.fattrib & AM_DIR) && !audio && !list)
         {
-            // remove directory start with "."
+            if ((e == "jpg" || e == "jpeg") && (jpg.empty() || jpg > fno.fname))
+            {
+                jpg = fno.fname;
+            }
+            else if ((e == "png") && (png.empty() || png > fno.fname))
+            {
+                png = fno.fname;
+            }
+            continue;
+        }
+        if ((dirs.size() + files.size() >= dir_max_entries) || (heap_free() < dir_heap_reserve))
+        {
+            truncated = true; // the rest of a huge folder is not shown
+            break;
+        }
+        if (fno.fattrib & AM_DIR)
+        {
+            dirs.push_back(fno.fname);
         }
         else
         {
-            name_list.push_back(file_dir[i]);
-            is_dir.push_back(1);
+            files.push_back(fno.fname);
         }
     }
-    for (int i = 0; i < file_not_dir.size(); i++)
-    {
-        string flac = ".flac";
-        string opus = ".opus";
-        string wav = ".wav";
-        string mp3 = ".mp3";
-        string aac = ".aac";
-        string m4a = ".m4a";
-        string m4b = ".m4b";
-        if ((file_not_dir[i].size() >= m4a.size() &&
-             file_not_dir[i].find(m4a, file_not_dir[i].size() - m4a.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= m4b.size() &&
-             file_not_dir[i].find(m4b, file_not_dir[i].size() - m4b.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= flac.size() &&
-             file_not_dir[i].find(flac, file_not_dir[i].size() - flac.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= opus.size() &&
-             file_not_dir[i].find(opus, file_not_dir[i].size() - opus.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= wav.size() &&
-             file_not_dir[i].find(wav, file_not_dir[i].size() - wav.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= mp3.size() &&
-             file_not_dir[i].find(mp3, file_not_dir[i].size() - mp3.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= aac.size() &&
-             file_not_dir[i].find(aac, file_not_dir[i].size() - aac.size()) != std::string::npos))
-        {
-
-            name_list.push_back(file_not_dir[i]);
-            is_dir.push_back(0);
-        }
-
-        string jpeg = ".jpeg";
-        string jpg = ".jpg";
-        if ((file_not_dir[i].size() >= jpeg.size() &&
-             file_not_dir[i].find(jpeg, file_not_dir[i].size() - jpeg.size()) != std::string::npos) ||
-            (file_not_dir[i].size() >= jpg.size() &&
-             file_not_dir[i].find(jpg, file_not_dir[i].size() - jpg.size()) != std::string::npos))
-        {
-            if (first){
-                jpeg_file = file_not_dir[i];
-                first = false;
-            }
-        }
-    }
-
     f_closedir(&dir);
-}
 
-vector<string> getDirectoryList::get_dir_name_list()
-{
-    if (path != path_pre)
+    sort(dirs.begin(), dirs.end());
+    sort(files.begin(), files.end());
+    name_list.reserve(dirs.size() + files.size());
+    is_dir.reserve(dirs.size() + files.size());
+    for (auto &d : dirs)
     {
-        update();
+        name_list.push_back(std::move(d));
+        is_dir.push_back(1);
     }
-    path_pre = path;
-    return name_list;
-}
-
-vector<int> getDirectoryList::get_is_dir()
-{
-    if (path != path_pre)
+    for (auto &f : files)
     {
-        update();
+        name_list.push_back(std::move(f));
+        is_dir.push_back(0);
     }
-    path_pre = path;
-    return is_dir;
+    jpeg_file = !jpg.empty() ? jpg : png;
 }
