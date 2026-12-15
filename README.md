@@ -1,6 +1,16 @@
-# Pico Pi DAP Zero
+# MINUET DAP PICO
 
-v0.4 (improved) — see [CHANGES_v0.4.md](CHANGES_v0.4.md) for what changed and how to test it.
+Firmware for the **Pico Pi DAP Zero** hardware (RP2040), based on the original
+Pico Pi DAP Zero firmware v0.3.0 by [nzc21489](https://github.com/nzc21489/PicoPiDAPZero).
+
+- FLAC / WAV / ALAC up to 192 kHz / 24 bit, MP3, AAC (.aac / .m4a), Opus
+- gapless playback, USB-DAC (UAC2, 44.1–192 kHz)
+- new user interface: album art, vinyl animation, 10 colour themes,
+  10 spectrum / meter styles
+- DACs: ES9039Q2M, ES9039SPRO, ES9038Q2M, AK4191 (+AK4499EX), AK449x, PCM512x,
+  PCM1795, CS4398, BD34352 (dual mono with two chips), Si5340 / Si5351A clocks
+
+See [CHANGES_v0.4.md](CHANGES_v0.4.md) for what changed and how to test it.
 
 ## Building
 

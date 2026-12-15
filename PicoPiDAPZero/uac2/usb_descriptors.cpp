@@ -163,10 +163,10 @@ char const* string_desc_arr [] =
 {
   (const char[]) { 0x09, 0x04 },  // 0: is supported language is English (0x0409)
   "Bunaudio",                     // 1: Manufacturer
-  "PicoPiDAP_Zero",               // 2: Product
+  "MINUET DAP PICO",              // 2: Product
   "000001",                       // 3: Serials, should use chip ID
-  "PicoPiDAP_Zero USB DAC",       // 4: Audio Interface
-  "PicoPiDAP_Zero Microphone",    // 5: Audio Interface
+  "MINUET DAP PICO USB DAC",      // 4: Audio Interface
+  "MINUET DAP PICO Microphone",   // 5: Audio Interface
 };
 
 static uint16_t _desc_str[32];

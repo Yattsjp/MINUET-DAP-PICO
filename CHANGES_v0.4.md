@@ -1,4 +1,4 @@
-# Pico Pi DAP Zero FW v0.4（改良版）変更点
+# MINUET DAP PICO（Pico Pi DAP Zero FW v0.4 改良版）変更点
 
 v0.3.0（nzc21489/PicoPiDAPZero `e835a40`）をベースに、音切れ・フリーズ・表示速度・音質・USB-DAC を中心に改修しました。
 操作方法・画面構成・設定ファイル（`.ppdap/`）は v0.3.0 と同じです。
@@ -556,3 +556,15 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   - MP3 の開始位置の計算で、フレーム長が 0 のとき 0 で割る可能性があった
   - 前回の曲が消えていた場合、フォルダー一覧を確保したままにしていた
 - これで GPL のコードはなくなり、LICENSE の例外の記載を外しました。
+
+## 28. 名前を MINUET DAP PICO に変更
+
+- 起動時・System 画面のモデル名、USB-DAC として PC に表示される名前
+  （製品名・オーディオ機器名）を「MINUET DAP PICO」にしました
+  （Model B 用は「MINUET DAP PICO Model B」）。
+- README を MINUET DAP PICO として書き直し、元が nzc21489 さんの
+  Pico Pi DAP Zero FW v0.3.0 であることを明記しました。
+- ビルド時のファイル名（PicoPiDAPZero*.uf2）と、基板の種類を表す
+  ビルドの種類の名前はそのままです。
+- Windows は USB 機器の名前を覚えているので、名前が変わらない場合は
+  デバイスマネージャーで一度削除してから接続し直してください。

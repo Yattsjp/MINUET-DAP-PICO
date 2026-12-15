@@ -37,9 +37,9 @@
 string dac_data_string[12] = {
     "",
 #ifdef ModelB
-    "    Pico Pi DAP Zero Model B",
+    "    MINUET DAP PICO Model B",
 #else
-    "        Pico Pi DAP Zero",
+    "        MINUET DAP PICO",
 #endif
     "            I2S DAC",
     "",
