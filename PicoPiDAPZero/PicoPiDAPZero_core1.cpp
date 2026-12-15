@@ -271,7 +271,7 @@ static uint32_t vol_highlight_until = 0;
 // hold switch on (pin pulled to GND): keys locked
 static bool hold_on()
 {
-    return !gpio_get(hold_pin);
+    return !gpio_get(hold_pin) || (board_model_b && !gpio_get(hold_pin_model_b));
 }
 
 static void status_draw()
@@ -3030,6 +3030,12 @@ void core1()
     gpio_init(hold_pin);
     gpio_set_dir(hold_pin, GPIO_IN);
     gpio_pull_up(hold_pin);
+    if (board_model_b)
+    {
+        gpio_init(hold_pin_model_b); // its slide switch
+        gpio_set_dir(hold_pin_model_b, GPIO_IN);
+        gpio_pull_up(hold_pin_model_b);
+    }
     last_activity_ms = now_ms();
 
     get_v_bat();

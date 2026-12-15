@@ -16,7 +16,7 @@ Pin use of the firmware, for the schematic of a new board.
 | 6 / 7 | LCD SPI SCK / MOSI | |
 | 10 / 11 / 12 | SD card CLK / CMD / DAT0 (SDIO, 1-bit) | |
 | 13, 15 | (SD DAT1 / DAT3 on a 4-bit bus) | not used by the firmware |
-| **14** | **Hold switch / ホールドスイッチ** | input, pull-up; switch to GND = hold. (SD DAT2 on a 4-bit bus) |
+| **14** | **Hold switch / ホールドスイッチ** (all boards) | input, pull-up; switch to GND = hold. (SD DAT2 on a 4-bit bus) |
 | 18 | I2S DATA (out) | |
 | 19 / 20 | I2S LRCK / BCK (in, from the clock generator) | JP1 / JP2 on rev.3 |
 | 22 | LCD CS | |
@@ -29,7 +29,8 @@ Pin use of the firmware, for the schematic of a new board.
 | GPIO | Use / 用途 |
 |---|---|
 | 24 / 25 | I2C SDA / SCL of the on-board Si5351A (found at start-up = Model B) |
-| 23 | Slide switch = **hold switch** (on = GND = hold) |
+| 14 | **Hold switch** (same as the standard board) |
+| 23 | Slide switch: also works as a hold switch (on = GND = hold) |
 
 ## Clock generators / クロック
 
