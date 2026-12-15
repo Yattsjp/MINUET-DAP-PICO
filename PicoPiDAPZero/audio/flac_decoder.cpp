@@ -71,8 +71,13 @@ bool FlacDecoder::begin(SdSource *source)
 
 bool FlacDecoder::loop()
 {
+    uint32_t t0 = time_us_32();
     while (running)
     {
+        if (decode_slice_over(t0))
+        {
+            return true;
+        }
         // queue what is left of the last block first
         if (pend_pos < pend_len)
         {

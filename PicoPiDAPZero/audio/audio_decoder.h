@@ -15,15 +15,28 @@
 #include <cstdint>
 
 #include "ff.h"
+#include "pico/time.h"
 
-// Reads go through a 16 KB block cache filled from 512-byte aligned file
-// positions into a word aligned buffer: the card driver then reads whole
-// runs of sectors in one go (with "SD fast read" in one multi block
-// command), with no copy through a bounce buffer, whatever alignment the
-// decoder's own buffer has.
+// A decoder's loop() returns after this long even when the output ring is
+// not full yet, so that the main loop keeps serving its requests (volume,
+// keys, seek) when the decoding only just keeps up.
+static const uint32_t decode_slice_us = 4000;
+static inline bool decode_slice_over(uint32_t t0)
+{
+    return (uint32_t)(time_us_32() - t0) > decode_slice_us;
+}
+
+// Reads go through 16 KB blocks read from 512-byte aligned file positions
+// into word aligned buffers: the card driver then reads whole runs of
+// sectors in one go (with "SD fast read" in one multi block command), with
+// no copy through a bounce buffer, whatever alignment the decoder's buffer
+// has. While one block is consumed the next one can be read ahead by the
+// other core (prefetch_service(), called by core1), so the decoding core
+// does not wait for the card.
 class SdSource
 {
 public:
+    SdSource();
     ~SdSource() { close(); }
     bool open(const char *path);
     void close();
@@ -34,16 +47,37 @@ public:
     uint32_t tell() const;
     uint32_t size() const;
 
+    // other core: read the requested block ahead, if any (returns at once
+    // otherwise); true if a request is waiting
+    void prefetch_service();
+    bool prefetch_pending() const { return pf_state == pf_requested; }
+
     static const uint32_t cache_bytes = 16384;
 
 private:
-    bool fill(uint32_t at); // cache the block holding file position `at`
+    enum
+    {
+        pf_idle,
+        pf_requested,
+        pf_busy,
+        pf_done
+    };
+    bool fill(int b, uint32_t at); // block `b` holding file position `at`
+    void request_next();
+    void cancel_prefetch();       // waits while the other core reads
+    bool take_prefetched(uint32_t at);
+
     FIL f;
     bool opened = false;
-    uint32_t pos = 0;        // logical position
-    uint32_t cache_pos = 0;  // file position of cache[0]
-    uint32_t cache_len = 0;  // valid bytes in the cache
-    uint32_t cache[cache_bytes / 4];
+    uint32_t file_size = 0;
+    uint32_t pos = 0;                 // logical position
+    int cur = 0;                      // block being consumed
+    uint32_t blk_pos[2] = {0, 0};     // file position of each block
+    uint32_t blk_len[2] = {0, 0};     // valid bytes
+    volatile int pf_state = pf_idle;  // read ahead of block cur ^ 1
+    volatile uint32_t pf_pos = 0;
+    void *lock = nullptr;             // spin lock for pf_state
+    uint32_t cache[2][cache_bytes / 4];
 };
 
 class AudioDecoder

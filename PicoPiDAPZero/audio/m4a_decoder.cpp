@@ -237,8 +237,13 @@ bool M4aDecoder::decode_next()
 
 bool M4aDecoder::loop()
 {
+    uint32_t t0 = time_us_32();
     while (running)
     {
+        if (decode_slice_over(t0))
+        {
+            return true;
+        }
         // ALAC: the piece converted from the decoder buffer
         if (lr_pos < lr_n)
         {

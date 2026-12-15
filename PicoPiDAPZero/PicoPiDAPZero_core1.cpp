@@ -34,6 +34,7 @@
 #include "m4a_tag.h"
 #include "ui/spectrum.h"
 #include "audio_out.h"
+#include "audio_decoder.h"
 #include "playlist.h"
 #include "pngle.h"
 #include "heap_util.h"
@@ -344,6 +345,17 @@ static uint32_t art_tick_t = 0;
 
 static ui::TimeInfo time_info();
 
+// the file being played: core1 reads its next block ahead (core0 decodes)
+extern SdSource *source;
+static inline void read_ahead()
+{
+    SdSource *s = source;
+    if (s)
+    {
+        s->prefetch_service();
+    }
+}
+
 static void art_corner_init()
 {
     static bool done = false;
@@ -399,12 +411,14 @@ static void art_yield_to_audio(uint32_t max_wait_ms)
     uint32_t t0 = now_ms();
     while ((audio_out_buffered_frames() < (AUDIO_OUT_RING_FRAMES * 5) / 8) && ((now_ms() - t0) < max_wait_ms))
     {
+        read_ahead();
         sleep_us(500);
     }
 }
 
 bool tft_output(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bitmap)
 {
+    read_ahead();
     art_yield_to_audio(150);
     uint32_t f = art_f;
     // screen pixels whose source pixel (floor(d * f)) lies in this block
@@ -3104,11 +3118,17 @@ void core1()
             }
         }
 
+        // read ahead the next block of the playing file for core0
+        read_ahead();
+
         // rest between rounds (a key interrupt wakes the core): 1 ms keeps
         // animations smooth, with the display off nothing needs to be fast
+        // (but a read-ahead request is served within 1 ms)
         if (!key_interrupt)
         {
-            sleep_ms(display_on ? 1 : 10);
+            SdSource *s = source;
+            bool pending = s && s->prefetch_pending();
+            sleep_ms((display_on || pending) ? 1 : 10);
         }
     }
 }

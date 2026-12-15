@@ -60,8 +60,13 @@ void FrameStreamDecoder::refill()
 
 bool FrameStreamDecoder::loop()
 {
+    uint32_t t0 = time_us_32();
     while (running)
     {
+        if (decode_slice_over(t0))
+        {
+            return true;
+        }
         // queue what is left of the last frame first
         if (pcm_pos < pcm_frames)
         {
@@ -352,8 +357,13 @@ void OpusDecoder::stop()
 
 bool OpusDecoder::loop()
 {
+    uint32_t t0 = time_us_32();
     while (running)
     {
+        if (decode_slice_over(t0))
+        {
+            return true;
+        }
         if (pcm_pos < pcm_frames)
         {
             pcm_pos += audio_out_write_s16(pcm + pcm_pos * 2, pcm_frames - pcm_pos, 2);
