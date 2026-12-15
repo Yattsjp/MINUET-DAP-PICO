@@ -76,8 +76,11 @@ float audio_out_get_gain(void); // current software gain (0 when muted)
 // ms_l / ms_r (optional): mean square of each channel, pk_l / pk_r: peak
 // (16-bit scale).
 // side (optional): (L-R)/2 of the same samples (goniometer).
+// comp_q16: factor applied to the samples (65536 = 1), e.g. 1 / software gain
+// so that the displays do not depend on the volume.
 uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l = nullptr, uint32_t *ms_r = nullptr,
-                             uint32_t *pk_l = nullptr, uint32_t *pk_r = nullptr, int16_t *side = nullptr);
+                             uint32_t *pk_l = nullptr, uint32_t *pk_r = nullptr, int16_t *side = nullptr,
+                             uint32_t comp_q16 = 65536);
 
 // ---- writers. All return the number of frames actually written ----
 

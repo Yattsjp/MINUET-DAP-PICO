@@ -918,12 +918,21 @@ static void spectrum_service()
     uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
     float g = audio_out_get_gain();
     uint32_t ms_l = 0, ms_r = 0, pk_l = 0, pk_r = 0;
+    // the samples in the output ring are scaled by the software volume: the
+    // displays get them back at full level, so they do not depend on it
+    uint32_t comp = 65536;
+    if (g > 0.0f && g < 1.0f)
+    {
+        float f = 65536.0f / g;
+        comp = (f > 65536.0f * 4096.0f) ? 65536u * 4096u : (uint32_t)f;
+    }
     bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
-                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r, side) == (uint32_t)spectrum::fft_n);
+                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r, side, comp) ==
+                 (uint32_t)spectrum::fft_n);
     if (have)
     {
         spectrum::configure((int)(rate / step));
-        int gain_db = (g < 1.0f) ? (int)(-20.0f * log10f(g) + 0.5f) : 0;
+        const int gain_db = 0; // already compensated above
         spectrum::analyze(buf, gain_db);
         spectrum::vu_update(ms_l, ms_r, gain_db);
         spectrum::lr_update(ms_l, ms_r, pk_l, pk_r, gain_db);

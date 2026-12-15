@@ -531,7 +531,7 @@ uint32_t __time_critical_func(audio_out_write_planar)(const int32_t *left, const
 // overwrite them while they are copied. `step` frames are averaged into one
 // sample (decimation for high sample rates).
 uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *ms_l, uint32_t *ms_r, uint32_t *pk_l, uint32_t *pk_r,
-                             int16_t *side)
+                             int16_t *side, uint32_t comp_q16)
 {
     if (!initialised || step == 0)
     {
@@ -559,8 +559,11 @@ uint32_t audio_out_peek_mono(int16_t *dst, uint32_t n, uint32_t step, uint32_t *
         int32_t acc = 0, acc_s = 0;
         for (uint32_t k = 0; k < step; k++)
         {
-            int32_t l = ((int32_t)ring[idx * 2]) >> 16;
-            int32_t r = ((int32_t)ring[idx * 2 + 1]) >> 16;
+            // 24 bits of the sample, times comp_q16 / 65536, to 16 bits
+            int32_t l = (int32_t)(((int64_t)(((int32_t)ring[idx * 2]) >> 8) * comp_q16) >> 24);
+            int32_t r = (int32_t)(((int64_t)(((int32_t)ring[idx * 2 + 1]) >> 8) * comp_q16) >> 24);
+            l = l > 32767 ? 32767 : (l < -32768 ? -32768 : l);
+            r = r > 32767 ? 32767 : (r < -32768 ? -32768 : r);
             sl += (uint32_t)(l * l);
             sr += (uint32_t)(r * r);
             int32_t al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
