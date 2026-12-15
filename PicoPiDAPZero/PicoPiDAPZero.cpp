@@ -111,6 +111,7 @@ void change_volume(uint8_t vol)
 // Si5351A is used.
 void set_si5351(uint32_t sample_rate)
 {
+    si5340_set_mclk_44k(mclk_44_1k);
     if ((si5340_address != 0) && si5340_has_plans())
     {
         bool dac_is_master = (dac1 != NULL) && (dac1->get_dac() == dac_pcm512x);

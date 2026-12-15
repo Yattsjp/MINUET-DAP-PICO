@@ -1,9 +1,22 @@
+/*
+ * Si5340 master clock driver. See si5340.h.
+ * Register addresses / sequences: Si5341/40 Rev D Family Reference Manual.
+ */
 #include "si5340.h"
 #include "si5340_plans.h"
 #include "pico/stdlib.h"
 #include "pico_i2c.h"
+#include <cstdio>
+
+#define XTAL_HZ 48000000ull
+#define M_DEN 0x9C400000ull // denominator used by the base configuration
+#define N_DEN 0x80000000ull
 
 static uint8_t current_page = 0xFF;
+static bool initialised = false;
+static int current_family = 0; // 44 or 48
+static uint32_t current_rate = 0;
+static uint32_t mclk_44k = 22579200;
 
 static int write16(i2c_inst_t port, uint8_t address, uint16_t reg, uint8_t value)
 {
@@ -12,6 +25,7 @@ static int write16(i2c_inst_t port, uint8_t address, uint16_t reg, uint8_t value
     {
         if (write_i2c(port, address, 0x01, page) < 0)
         {
+            current_page = 0xFF;
             return -1;
         }
         current_page = page;
@@ -26,6 +40,7 @@ static int read16(i2c_inst_t port, uint8_t address, uint16_t reg, uint8_t *value
     {
         if (write_i2c(port, address, 0x01, page) < 0)
         {
+            current_page = 0xFF;
             return -1;
         }
         current_page = page;
@@ -33,22 +48,65 @@ static int read16(i2c_inst_t port, uint8_t address, uint16_t reg, uint8_t *value
     return read_i2c(port, address, (uint8_t)(reg & 0xFF), value);
 }
 
+static void write_bytes(i2c_inst_t port, uint8_t address, uint16_t reg, uint64_t value, int n)
+{
+    for (int i = 0; i < n; i++)
+    {
+        write16(port, address, reg + i, (uint8_t)(value >> (8 * i)));
+    }
+}
+
 bool si5340_detect(i2c_inst_t port, uint8_t address)
 {
-    current_page = 0xFF; // unknown after reset
+    current_page = 0xFF;
     uint8_t lo = 0, hi = 0;
     if (read16(port, address, 0x0002, &lo) < 0 || read16(port, address, 0x0003, &hi) < 0)
     {
         return false;
     }
-    return (lo == 0x40) && (hi == 0x53); // PN_BASE = 0x5340
+    return (lo == 0x40) && (hi == 0x53); // PN_BASE = 5340
+}
+
+void si5340_set_mclk_44k(uint32_t mclk)
+{
+    mclk_44k = mclk;
 }
 
 bool si5340_has_plans(void)
 {
-    for (const si5340_plan_t &p : si5340_plans)
+    // the plan gives MCLK = 512 fs (22.5792 / 24.576 MHz)
+    return mclk_44k == 22579200;
+}
+
+// Reference Manual 7.1 / 7.2: needed when the VCO frequency changes
+static void preamble(i2c_inst_t port, uint8_t address)
+{
+    write16(port, address, 0x0B24, 0xC0);
+    write16(port, address, 0x0B25, 0x00);
+    write16(port, address, 0x0502, 0x01);
+    write16(port, address, 0x0505, 0x03);
+    write16(port, address, 0x0957, 0x17);
+    write16(port, address, 0x0B4E, 0x1A);
+    sleep_ms(300);
+}
+
+static void soft_reset_and_postamble(i2c_inst_t port, uint8_t address)
+{
+    write16(port, address, 0x001C, 0x01); // SOFT_RST
+    write16(port, address, 0x0B24, 0xC3);
+    write16(port, address, 0x0B25, 0x02);
+}
+
+// wait for the PLL to lock (LOL = 0x000C bit 3, SYSINCAL = bit 0)
+static bool wait_lock(i2c_inst_t port, uint8_t address)
+{
+    absolute_time_t until = make_timeout_time_ms(500);
+    while (!time_reached(until))
     {
-        if (p.count > 0)
+        sleep_ms(5);
+        uint8_t status = 0xFF;
+        current_page = 0xFF;
+        if (read16(port, address, 0x000C, &status) >= 0 && (status & 0x09) == 0)
         {
             return true;
         }
@@ -56,24 +114,100 @@ bool si5340_has_plans(void)
     return false;
 }
 
+static void set_family(i2c_inst_t port, uint8_t address, int family)
+{
+    // VCO = MCLK x R3 (18) x N0;  M = VCO / 48 MHz
+    uint32_t n0 = (family == 48) ? 31 : 33;
+    uint64_t mclk = (family == 48) ? 24576000ull : 22579200ull;
+    uint64_t vco = mclk * 18ull * n0;
+    // M_DEN = 40000 * 2^16; vco * M_DEN would overflow 64 bits
+    uint64_t m_num = ((vco * 40000ull) / XTAL_HZ) << 16; // exact for both families
+
+    write_bytes(port, address, 0x0235, m_num, 6);   // M_NUM
+    write_bytes(port, address, 0x023B, M_DEN, 4);   // M_DEN
+    write16(port, address, 0x023F, 0x01);           // M_UPDATE
+    write_bytes(port, address, 0x0302, (uint64_t)n0 * N_DEN, 6); // N0_NUM
+    write_bytes(port, address, 0x0308, N_DEN, 4);   // N0_DEN
+    write16(port, address, 0x030C, 0x01);           // N0_UPDATE
+    write_bytes(port, address, 0x025F, 18 / 2 - 1, 3); // R3: MCLK = N0 / 18
+}
+
+static void set_lrck_bck(i2c_inst_t port, uint8_t address, uint32_t sample_rate)
+{
+    // N0 output is 512 x 18 x 44.1 kHz (or 48 kHz) = 9216 x fs(base)
+    uint32_t mult = sample_rate / ((sample_rate % 48000 == 0) ? 48000 : 44100); // 1, 2, 4
+    uint32_t r0 = 9216 / mult;  // LRCK
+    uint32_t r1 = 144 / mult;   // BCK = 64 fs
+    write_bytes(port, address, 0x0250, r0 / 2 - 1, 3);
+    write_bytes(port, address, 0x0253, r1 / 2 - 1, 3);
+}
+
 bool si5340_set_rate(i2c_inst_t port, uint8_t address, uint32_t sample_rate)
 {
-    for (const si5340_plan_t &p : si5340_plans)
+    if (!si5340_has_plans())
     {
-        if ((p.count > 0) && (p.sample_rate == sample_rate))
-        {
-            current_page = 0xFF;
-            for (uint32_t i = 0; i < p.count; i++)
-            {
-                if (p.regs[i].address == SI5340_DELAY)
-                {
-                    sleep_ms(p.regs[i].value * 10u); // delay entry (10 ms units)
-                    continue;
-                }
-                write16(port, address, p.regs[i].address, p.regs[i].value);
-            }
-            return true;
-        }
+        return false;
     }
-    return false;
+
+    if (sample_rate == 0)
+    {
+        if (initialised)
+        {
+            write16(port, address, 0x0102, 0x00); // OUTALL_DISABLE_LOW: outputs off
+        }
+        current_rate = 0;
+        return true;
+    }
+
+    uint32_t base = (sample_rate % 48000 == 0) ? 48000 : 44100;
+    uint32_t mult = sample_rate / base;
+    if ((sample_rate % base) != 0 || (mult != 1 && mult != 2 && mult != 4))
+    {
+        return false;
+    }
+    int family = (base == 48000) ? 48 : 44;
+
+    if (!initialised)
+    {
+        // full configuration: pre-amble, base registers, soft reset, post-amble
+        current_page = 0xFF;
+        preamble(port, address);
+        for (const si5340_reg_t &r : si5340_base_config)
+        {
+            write16(port, address, r.address, r.value);
+        }
+        if (family == 48)
+        {
+            set_family(port, address, 48);
+        }
+        set_lrck_bck(port, address, sample_rate);
+        soft_reset_and_postamble(port, address);
+        initialised = true;
+        current_family = family;
+    }
+    else if (family != current_family)
+    {
+        // VCO change: Reference Manual 7.1 sequence
+        preamble(port, address);
+        set_family(port, address, family);
+        set_lrck_bck(port, address, sample_rate);
+        soft_reset_and_postamble(port, address);
+        current_family = family;
+    }
+    else if (sample_rate != current_rate)
+    {
+        // same family: only the output R dividers change
+        set_lrck_bck(port, address, sample_rate);
+        write16(port, address, 0x001E, 0x04); // SYNC: realign the R dividers
+    }
+
+    write16(port, address, 0x0102, 0x01); // outputs enabled
+    current_rate = sample_rate;
+
+    if (!wait_lock(port, address))
+    {
+        printf("si5340: PLL not locked\n");
+        return false;
+    }
+    return true;
 }

@@ -121,7 +121,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         {
             si5340_address = i2c_devices[i];
             si5340_port = i2c_port;
-            dac_data_string[9] = si5340_has_plans() ? "      Si5340 : " : " Si5340(no plan) : ";
+            dac_data_string[9] = "      Si5340 : ";
             sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
             dac_data_string[9] += str_addr_hex;
         }
