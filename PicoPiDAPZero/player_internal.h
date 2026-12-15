@@ -31,11 +31,15 @@ void prefetch_next_tag();
 void release_decoder();          // before the USB-DAC mode
 dac *create_dac(uint8_t type, uint8_t address);
 void change_volume(uint8_t vol);
+extern uint32_t volume_hold_until; // ms: keep the DAC muted until then
 
 // ---- player_settings.cpp ----
 int parse_int(const char *text, int def, int lo, int hi);
 bool settings_load_at_boot();    // false if the card cannot be used
 void settings_track_changed();   // a new track started (saved later)
+
+// ---- sd_pico (fatfs_sdio.c) ----
+extern "C" void sd_set_multi_block(bool on);
 
 // ---- clock_gen.cpp ----
 // set_si5351() (declared in PicoPiDAPZero.h)

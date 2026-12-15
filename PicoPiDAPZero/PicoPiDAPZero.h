@@ -295,6 +295,7 @@ enum hw_setting_index
     hw_board,  // 0 auto, 1 standard, 2 Model B
     hw_clock,  // 0 auto, 1 internal Si5351A, 2 external clock board
     hw_fpga,   // 0 auto, 1 on, 2 off
+    hw_sd_fast, // 0 off, 1 on: multi block SD reads (faster, not every card)
     hw_settings_num
 };
 extern int hw_settings[hw_settings_num];

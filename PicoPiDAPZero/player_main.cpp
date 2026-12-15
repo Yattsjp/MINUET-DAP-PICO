@@ -326,7 +326,7 @@ static void service_requests()
         write_digital_filter();
         digital_filter_write = false;
     }
-    if (volume != volume_pre)
+    if ((volume != volume_pre) && ((int32_t)(now - volume_hold_until) >= 0))
     {
         change_volume(volume);
         volume_pre = volume;
@@ -352,6 +352,7 @@ int main()
     if (!skip)
     {
         hardware_settings_load();
+        sd_set_multi_block(hw_settings[hw_sd_fast] == 1);
     }
 
     start_dac_and_clock();

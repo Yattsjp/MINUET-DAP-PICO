@@ -61,6 +61,9 @@ void change_volume(uint8_t vol)
     }
 }
 
+// the volume is not restored before this time (after a clock change)
+uint32_t volume_hold_until = 0;
+
 // new sample rate: let the queued audio finish, then change the clocks
 static void restart_bus(uint32_t rate)
 {
@@ -84,6 +87,21 @@ static void restart_bus(uint32_t rate)
     sleep_ms(50);
     dac1->after_clock_change();
     audio_out_start(prefill_frames);
+    // start with up to 100 ms of silence while the DAC settles on its new
+    // clocks; the volume comes back a little later (volume_hold_until)
+    static const int32_t zeros[256 * 2] = {0};
+    uint32_t left = rate / 10;
+    if (left > AUDIO_OUT_RING_FRAMES / 2)
+    {
+        left = AUDIO_OUT_RING_FRAMES / 2;
+    }
+    while (left > 0)
+    {
+        uint32_t n = left > 256 ? 256 : left;
+        audio_out_write_s32(zeros, n);
+        left -= n;
+    }
+    volume_hold_until = to_ms_since_boot(get_absolute_time()) + 150;
 }
 
 // drop everything that is queued (skip, stop, seek)

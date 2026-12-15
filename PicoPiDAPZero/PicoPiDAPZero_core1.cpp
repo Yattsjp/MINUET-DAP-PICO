@@ -70,6 +70,7 @@ enum player_mode_type
 volatile uint16_t player_select = 0;   // explorer: selected entry / home: selected card
 volatile uint16_t explorer_select = 0; // explorer: row of the selected entry on screen
 static int ex_saved_sel = 0, ex_saved_row = 0; // explorer position while away
+static uint32_t dropouts = 0; // output underruns while playing
 
 #define time_long 400         // long press after 400 ms
 #define time_long_interval 70 // repeat every 70 ms
@@ -1152,6 +1153,10 @@ void explorer_up()
     }
     ex_header();
     ex_marquee_restart();
+    if (get_directory_list && get_directory_list->truncated)
+    {
+        explorer_message("多すぎるため一部のみ表示");
+    }
 }
 
 void explorer_down()
@@ -1445,16 +1450,18 @@ static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
 
 static const char *hw_setting_label(int i)
 {
-    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ"};
+    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込"};
     return l[i];
 }
 
 static const char *hw_setting_value(int i, int v)
 {
     static const char *names[hw_settings_num][3] = {
+        // (the SD row has two choices)
         {"自動", "標準", "Model B"},
         {"自動", "内蔵", "外部ボード"},
         {"自動", "オン", "オフ"},
+        {"オフ", "オン", "オン"},
     };
     return names[i][(v >= 0 && v < 3) ? v : 0];
 }
@@ -1562,6 +1569,11 @@ static void system_build()
     }
     get_v_bat();
     info("Battery", v_bat_string);
+    {
+        char u[24];
+        snprintf(u, sizeof(u), "%lu回", (unsigned long)dropouts);
+        info("音切れ", u);
+    }
     info("License", "MIT");
     info("Authors", "nzc21489 / bunashimezy");
 }
@@ -1638,7 +1650,8 @@ static void system_change(int dir)
     else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_settings_num)
     {
         int i = sys_sel - sys_hw_first;
-        hw_settings[i] = (hw_settings[i] + dir + 3) % 3;
+        int n = (i == hw_sd_fast) ? 2 : 3;
+        hw_settings[i] = (hw_settings[i] + dir + n) % n;
         hw_settings_dirty = true;
         system_screen();
     }
@@ -3047,6 +3060,17 @@ void core1()
         keys_service();
         screen_service();
         guide_service();
+
+        // dropouts of the output while music plays (System screen)
+        {
+            static uint32_t last_underruns = 0;
+            uint32_t u = audio_out_underruns();
+            if (music_playing && !pause && !seeking && (u > last_underruns))
+            {
+                dropouts += u - last_underruns;
+            }
+            last_underruns = u;
+        }
 
         // automatic display off (keys keep working: pocket mode)
         if (display_on && (display_off_secs[display_off_sel] > 0) &&
