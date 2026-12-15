@@ -760,3 +760,17 @@ blue-7 さんの XIAO 用 FW に入っていた Si5340 の設定（ClockBuilder 
   Model B は本体のスライドスイッチ（GPIO23）でもホールドできます。
   GPIO14 は今の 1 ビット SD では使っていないピンです（4 ビット SD にする場合は
   SD の DAT2 なので別のピンが必要）。ピンの割り当ては HARDWARE_NOTES.md に。
+
+## 36. Si5340 の設定を自前の ClockBuilder Pro デザインに置き換え
+
+- blue-7 さんのファームウェアから取り出した値をやめ、ClockBuilder Pro で
+  作ったこのプロジェクトのデザイン（hardware/si5340/：プロジェクトファイル、
+  レジスタ書き出し、デザインレポート）を使います。配布の支障はなくなりました。
+  - Si5340 Rev D、水晶 48 MHz、I2C は 3.3 V（VDDA）
+  - OUT0 = LRCK、OUT1 = BCK、OUT3 = MCLK、すべて LVCMOS 3.3 V 22 Ω、N0 から
+  - 44.1 kHz 系：VCO 13.4120448 GHz、N0 = 33、MCLK R3 = 18
+  - 48 kHz 系：VCO 13.418496 GHz、N0 = 39、MCLK R3 = 14（以前の自前計算の
+    N0 = 31 / VCO 13.713408 GHz から、ClockBuilder Pro の計画に変更）
+- OUT1（BCK）の出力電圧の設定を 3.3 V にしました（以前の値は 1.8 V 設定）。
+- OUT1 の極性は、以前の設定と同じ「両ピン反転」（OUT1_INV = 2）にしています。
+  ClockBuilder Pro の complementary（OUT1_INV = 1）とは OUT1b 側だけが違います。

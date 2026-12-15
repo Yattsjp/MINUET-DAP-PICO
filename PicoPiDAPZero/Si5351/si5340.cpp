@@ -10,8 +10,6 @@
 #include "pico_i2c.h"
 #include <cstdio>
 
-#define XTAL_HZ 48000000ull
-#define M_DEN 0x9C400000ull // denominator used by the base configuration
 #define N_DEN 0x80000000ull
 
 static uint8_t current_page = 0xFF;
@@ -116,30 +114,31 @@ static bool wait_lock(i2c_inst_t port, uint8_t address)
     return false;
 }
 
+static const si5340_family_t &family_plan(int family)
+{
+    return (family == 48) ? si5340_family_48k : si5340_family_44k;
+}
+
+// M, N0 and the MCLK divider of a family (ClockBuilder Pro designs)
 static void set_family(i2c_inst_t port, uint8_t address, int family)
 {
-    // VCO = MCLK x R3 (18) x N0;  M = VCO / 48 MHz
-    uint32_t n0 = (family == 48) ? 31 : 33;
-    uint64_t mclk = (family == 48) ? 24576000ull : 22579200ull;
-    uint64_t vco = mclk * 18ull * n0;
-    // M_DEN = 40000 * 2^16; vco * M_DEN would overflow 64 bits
-    uint64_t m_num = ((vco * 40000ull) / XTAL_HZ) << 16; // exact for both families
-
-    write_bytes(port, address, 0x0235, m_num, 6);   // M_NUM
-    write_bytes(port, address, 0x023B, M_DEN, 4);   // M_DEN
-    write16(port, address, 0x023F, 0x01);           // M_UPDATE
-    write_bytes(port, address, 0x0302, (uint64_t)n0 * N_DEN, 6); // N0_NUM
-    write_bytes(port, address, 0x0308, N_DEN, 4);   // N0_DEN
-    write16(port, address, 0x030C, 0x01);           // N0_UPDATE
-    write_bytes(port, address, 0x025F, 18 / 2 - 1, 3); // R3: MCLK = N0 / 18
+    const si5340_family_t &f = family_plan(family);
+    write_bytes(port, address, 0x0235, f.m_num, 6);   // M_NUM
+    write_bytes(port, address, 0x023B, f.m_den, 4);   // M_DEN
+    write16(port, address, 0x023F, 0x01);             // M_UPDATE
+    write_bytes(port, address, 0x0302, f.n0_num, 6);  // N0_NUM
+    write_bytes(port, address, 0x0308, N_DEN, 4);     // N0_DEN
+    write16(port, address, 0x030C, 0x01);             // N0_UPDATE
+    write_bytes(port, address, 0x025F, f.r3 / 2 - 1, 3); // R3: MCLK
 }
 
 static void set_lrck_bck(i2c_inst_t port, uint8_t address, uint32_t sample_rate)
 {
-    // N0 output is 512 x 18 x 44.1 kHz (or 48 kHz) = 9216 x fs(base)
-    uint32_t mult = sample_rate / ((sample_rate % 48000 == 0) ? 48000 : 44100); // 1, 2, 4
-    uint32_t r0 = 9216 / mult;  // LRCK
-    uint32_t r1 = 144 / mult;   // BCK = 64 fs
+    bool fam48 = (sample_rate % 48000 == 0);
+    const si5340_family_t &f = family_plan(fam48 ? 48 : 44);
+    uint32_t mult = sample_rate / (fam48 ? 48000 : 44100); // 1, 2, 4
+    uint32_t r0 = f.r0 / mult; // LRCK
+    uint32_t r1 = f.r1 / mult; // BCK = 64 fs
     write_bytes(port, address, 0x0250, r0 / 2 - 1, 3);
     write_bytes(port, address, 0x0253, r1 / 2 - 1, 3);
 }

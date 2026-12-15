@@ -3,13 +3,12 @@
 /*
  * Si5340 (Rev D, 48 MHz crystal) master clock for Pico Pi DAP Zero.
  *
- * Outputs (as on blue-7's XIAO DAC board):
- *   OUT0 = LRCK (fs), OUT1 = BCK (64 fs), OUT3 = MCLK (22.5792 / 24.576 MHz)
- *
- * 44.1 kHz family: VCO 13412.0448 MHz, N0 = 33 (base configuration)
- * 48 kHz family:   VCO 13713.408 MHz,  N0 = 31 (M changed with the
- *                  Reference Manual 7.1 dynamic PLL change sequence)
- * Within a family only R0 / R1 change, so the PLL stays locked.
+ * Outputs: OUT0 = LRCK (fs), OUT1 = BCK (64 fs), OUT3 = MCLK (512 fs)
+ * Frequency plans made with ClockBuilder Pro (hardware/si5340/):
+ *   44.1 kHz family: VCO 13.4120448 GHz, N0 = 33, MCLK R3 = 18
+ *   48 kHz family:   VCO 13.418496 GHz,  N0 = 39, MCLK R3 = 14
+ * A family change writes M / N0 / R3 with the Reference Manual 7.1 PLL
+ * change sequence; within a family only R0 / R1 change (PLL stays locked).
  */
 #pragma once
 

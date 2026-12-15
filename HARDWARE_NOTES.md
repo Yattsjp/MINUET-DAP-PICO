@@ -36,6 +36,8 @@ Pin use of the firmware, for the schematic of a new board.
 
 - Si5351A (0x60): internal board CLK0 = MCLK (inv.), CLK1 = BCK (inv.), CLK2 = LRCK;
   external clock board CLK0 = LRCK, CLK1 = BCK (inv.), CLK2 = MCLK (inv.).
-- Si5340 (0x74-0x77, 48 MHz crystal): OUT0 = LRCK, OUT1 = BCK, OUT3 = MCLK.
-  Register plan to be regenerated with ClockBuilder Pro (44.1 kHz and 48 kHz families).
+- Si5340 Rev D (0x74-0x77, 48 MHz crystal): OUT0 = LRCK, OUT1 = BCK, OUT3 = MCLK,
+  OUT2 unused. LVCMOS 3.3 V 22 Ω: **VDDO0 / VDDO1 / VDDO3 = 3.3 V**, VDDA = 3.3 V,
+  VDD (core) = 1.8 V, I2C at 3.3 V (IO_VDD_SEL = VDDA).
+  Designs: hardware/si5340/MINUET_Si5340_44k / _48k (ClockBuilder Pro).
 - MCLK = 512 fs (22.5792 / 24.576 MHz), ×4 for the FPGA delta-sigma DAC.

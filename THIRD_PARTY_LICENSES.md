@@ -53,10 +53,12 @@ not used**: playback uses this repository's own decoder framework
   able to rebuild it with a modified version of these files; publishing the
   source of the firmware (this repository) meets this.
 - **Apache 2.0 (ALAC)**: modified files are marked "Modified for Pico Pi DAP Zero".
-- **Si5340 register values** (`PicoPiDAPZero/Si5351/si5340_plans.h`) were taken
-  from the firmware of blue-7 (XIAO). Their terms of use are not known yet:
-  ask blue-7, or regenerate the configuration with Silicon Labs ClockBuilder
-  Pro, before distributing the firmware.
+- **Si5340 register values** (`PicoPiDAPZero/Si5351/si5340_plans.h`) are this
+  project's own designs, made with Skyworks ClockBuilder Pro
+  (`hardware/si5340/`: project files, register export, design reports).
+  No values from other firmware are used any more.
+  Si5340 の設定値は、この プロジェクトで ClockBuilder Pro を使って作った
+  ものです（hardware/si5340/）。他のファームウェアの値は使っていません。
 - **AAC patents**: selling devices with an AAC decoder may need a patent
   license (Via LA). MP3 patents have expired; FLAC, Opus and ALAC are
   royalty free.
