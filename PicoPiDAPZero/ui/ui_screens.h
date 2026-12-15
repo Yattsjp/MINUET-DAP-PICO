@@ -106,6 +106,7 @@ namespace ui
         void set_spectrum_styles(uint16_t mask);            // styles shown in the spectrum view
         ViewMode view() const { return vmode; }
         bool spectrum_on() const { return vmode == view_spectrum; }
+        int spectrum_style() const { return spec_style; }
         // one frame of the spectrum view (levels / peaks 0..255 per band)
         void spectrum_frame(const uint8_t *levels, const uint8_t *peaks, int bands);
         // animations, view change, time row; call often (light = only the

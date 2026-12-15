@@ -704,7 +704,9 @@ static void spectrum_service()
     static int16_t buf[spectrum::fft_n];
     static bool idle_drawn = false;
     uint32_t now = now_ms();
-    if ((now - last) < 40)
+    // the level meter (style 7) is updated more often: it should be quick
+    uint32_t interval = (g_player.spectrum_style() == 7) ? 25 : 40;
+    if ((now - last) < interval)
     {
         return;
     }

@@ -344,11 +344,11 @@ namespace spectrum
             float pdb = pk[ch] ? 20.0f * log10f((float)pk[ch] / 32767.0f) + gain_db : -100.0f;
             float rp = to_pos(rdb), pp = to_pos(pdb);
             // RMS: fast up, slow down; peak: instant up, hold, then fall
-            lr_rms_v[ch] += (rp - lr_rms_v[ch]) * (rp > lr_rms_v[ch] ? 0.6f : 0.15f);
+            lr_rms_v[ch] += (rp - lr_rms_v[ch]) * (rp > lr_rms_v[ch] ? 0.9f : 0.35f);
             if (pp >= lr_pk_v[ch])
             {
                 lr_pk_v[ch] = pp;
-                lr_hold[ch] = 20;
+                lr_hold[ch] = 16; // ~0.4 s at 40 updates / s
             }
             else if (lr_hold[ch])
             {
@@ -356,7 +356,7 @@ namespace spectrum
             }
             else
             {
-                lr_pk_v[ch] -= 0.02f;
+                lr_pk_v[ch] -= 0.035f;
                 if (lr_pk_v[ch] < lr_rms_v[ch])
                 {
                     lr_pk_v[ch] = lr_rms_v[ch];
