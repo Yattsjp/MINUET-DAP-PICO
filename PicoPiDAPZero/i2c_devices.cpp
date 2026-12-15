@@ -26,6 +26,8 @@
 #include "i2c_devices.h"
 #include "es9038q2m.h"
 #include "es9039.h"
+#include "ak4191.h"
+#include "si5340.h"
 #include "pico_i2c.h"
 #include "version_picopidap_zero.h"
 #include "pico/stdlib.h"
@@ -55,6 +57,10 @@ bool mach_xo2 = false;
 
 // address of a second DAC of the same type (dual mono), 0 = none
 uint8_t i2c_dac_second_address = 0;
+
+// Si5340 clock generator (0 = not found)
+uint8_t si5340_address = 0;
+i2c_inst_t si5340_port;
 
 // The first DAC found is used. A second chip of the same type at another
 // address is remembered for dual mono. Returns true for the first one.
@@ -110,9 +116,26 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
             sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
             dac_data_string[9] += str_addr_hex;
         }
+        else if ((i2c_devices[i] >= SI5340_ADDR_MIN) && (i2c_devices[i] <= SI5340_ADDR_MAX) &&
+                 si5340_detect(i2c_port, i2c_devices[i])) // Si5340
+        {
+            si5340_address = i2c_devices[i];
+            si5340_port = i2c_port;
+            dac_data_string[9] = si5340_has_plans() ? "      Si5340 : " : " Si5340(no plan) : ";
+            sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
+            dac_data_string[9] += str_addr_hex;
+        }
         else if (i2c_devices[i] >= 0x10 && i2c_devices[i] <= 0x13) // AK449X
         {
-            if (register_dac(i2c_device_data, dac_ak449x, i2c_devices[i]))
+            if (ak4191::detect(i2c_port, i2c_devices[i]))
+            {
+                if (register_dac(i2c_device_data, dac_ak4191, i2c_devices[i]))
+                {
+                    dac_data_string[2] = "             AK4191";
+                    dac_data_string[8] = "         AK4191 : ";
+                }
+            }
+            else if (register_dac(i2c_device_data, dac_ak449x, i2c_devices[i]))
             {
                 dac_data_string[2] = "             AK449X";
                 dac_data_string[8] = "         AK449X : ";

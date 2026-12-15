@@ -69,6 +69,7 @@ static void audio_bus_restart(uint32_t sample_rate)
     dac1->set_bit_freq(32, sample_rate);
     set_si5351(sample_rate);
     sleep_ms(50); // let the clocks settle
+    dac1->after_clock_change();
     audio_out_start(AUDIO_PREFILL_FRAMES);
 }
 
@@ -105,8 +106,21 @@ void change_volume(uint8_t vol)
     }
 }
 
+// Master clock for `sample_rate` (0 = off). The clock generator is chosen
+// automatically: an Si5340 with frequency plans is preferred, otherwise the
+// Si5351A is used.
 void set_si5351(uint32_t sample_rate)
 {
+    if ((si5340_address != 0) && si5340_has_plans())
+    {
+        bool dac_is_master = (dac1 != NULL) && (dac1->get_dac() == dac_pcm512x);
+        if (si5340_set_rate(si5340_port, si5340_address, dac_is_master ? 0 : sample_rate))
+        {
+            return;
+        }
+        // no plan for this rate: fall back to the Si5351A
+    }
+
     if (dac1 != NULL)
     {
         if (dac1->get_dac() == dac_pcm512x)
@@ -424,10 +438,8 @@ void music_decoder_start()
         audio_bus_restart(pico_tag1->sampling_rate);
         bus_restarted = true;
     }
-    else if (pico_tag1->bits_per_sample != bit_pre)
-    {
-        dac1->set_bit_freq(32, pico_tag1->sampling_rate);
-    }
+    // a different bit depth at the same rate needs nothing: the bus always
+    // carries 32-bit slots (keeps 16 / 24-bit tracks gapless)
 
     bit_pre = pico_tag1->bits_per_sample;
     sampling_rate_pre = pico_tag1->sampling_rate;
@@ -577,7 +589,7 @@ void read_digital_filter()
     int n = dac1->get_param_num();
     for (int i = 0; i < DAC_PARAM_MAX; i++)
     {
-        dac_param_values[i] = 0;
+        dac_param_values[i] = (i < n) ? dac1->get_param_default(i) : 0;
     }
     if (n > 0 && f_open(&f, dac_params_file_name().c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
     {
@@ -588,7 +600,7 @@ void read_digital_filter()
             {
                 break;
             }
-            dac_param_values[i] = safe_int(line, 0, dac1->get_param_min(i), dac1->get_param_max(i));
+            dac_param_values[i] = safe_int(line, dac1->get_param_default(i), dac1->get_param_min(i), dac1->get_param_max(i));
         }
         f_close(&f);
     }
@@ -948,6 +960,8 @@ static dac *create_one_dac(uint8_t type)
         return new es9039(es9039::es9039q2m_variant);
     case dac_es9039spro:
         return new es9039(es9039::es9039spro_variant);
+    case dac_ak4191:
+        return new ak4191(mclk_44_1k);
     default:
         return new general_i2s();
     }

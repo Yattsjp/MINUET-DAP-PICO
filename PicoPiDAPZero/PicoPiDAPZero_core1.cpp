@@ -1017,9 +1017,8 @@ static void dac_menu_draw()
         }
         else
         {
-            char value[16];
-            snprintf(value, sizeof(value), "%+6d", dac_param_values[p]);
-            information_string[line++] = mark + " " + pad_right(dac1->get_param_name(p), 16) + value;
+            information_string[line++] = mark + " " + pad_right(dac1->get_param_name(p), 16) +
+                                         dac1->get_param_value_str(p, dac_param_values[p]);
         }
     }
     if (n == 0)

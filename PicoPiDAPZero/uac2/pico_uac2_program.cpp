@@ -71,61 +71,8 @@ void pico_uac2_init()
 
 static void set_clocks(int sample_rate)
 {
-    if (dac1->get_dac() == dac_pcm512x)
-    {
-#ifdef ModelB
-        i2c_inst_t i2c_port1 = get_i2c_port(sda_pin2, scl_pin2);
-        setup_i2c(sda_pin2, scl_pin2, i2c_port1);
-#endif
-        si5351_set_clock(si5351_i2c_port, 0x60, 0, 0, 0);
-#ifdef ModelB
-        i2c_inst_t i2c_port2 = get_i2c_port(sda_pin, scl_pin);
-        setup_i2c(sda_pin, scl_pin, i2c_port2);
-#endif
-    }
-    else if (external_si5351)
-    {
-#ifdef ModelB
-        i2c_inst_t i2c_port2 = get_i2c_port(sda_pin, scl_pin);
-        setup_i2c(sda_pin, scl_pin, i2c_port2);
-#endif
-        if (sample_rate == 0)
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, 0, 0, 0);
-        }
-        else if (sample_rate % 48000 == 0)
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, sample_rate, -sample_rate * 64, -mclk_48k);
-        }
-        else
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, sample_rate, -sample_rate * 64, -mclk_44_1k);
-        }
-    }
-    else
-    {
-#ifdef ModelB
-        i2c_inst_t i2c_port1 = get_i2c_port(sda_pin2, scl_pin2);
-        setup_i2c(sda_pin2, scl_pin2, i2c_port1);
-#endif
-        if (sample_rate == 0)
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, 0, 0, 0);
-        }
-        else if (sample_rate % 48000 == 0)
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, -mclk_48k, -sample_rate * 64, sample_rate);
-        }
-        else
-        {
-            si5351_set_clock(si5351_i2c_port, 0x60, -mclk_44_1k, -sample_rate * 64, sample_rate);
-        }
-#ifdef ModelB
-        i2c_inst_t i2c_port2 = get_i2c_port(sda_pin, scl_pin);
-        setup_i2c(sda_pin, scl_pin, i2c_port2);
-#endif
-    }
-    dac1->set_bit_freq(32, sample_rate);
+    dac1->set_bit_freq(32, sample_rate); // before the master clock changes
+    set_si5351(sample_rate);             // Si5340 or Si5351A, chosen automatically
 }
 
 void stop_i2s()
@@ -202,6 +149,7 @@ void audio_task_pico(int resolution, int sample_rate)
         audio_out_stop();
         set_clocks(sample_rate);
         sleep_ms(20); // let the clocks settle
+        dac1->after_clock_change();
         audio_out_start(UAC_TARGET_FRAMES);
         uac_runnnig = true;
         level_filtered = UAC_TARGET_FRAMES << 8;

@@ -25,6 +25,7 @@
 
 #pragma once
 #include <string>
+#include <cstdio>
 #include <string.h>
 #include <cstring>
 using namespace std;
@@ -41,6 +42,7 @@ enum dac_type
     dac_es9038q2m,
     dac_es9039q2m,
     dac_es9039spro,
+    dac_ak4191,
 };
 
 class dac
@@ -69,7 +71,18 @@ public:
     virtual string get_param_name(int i) { (void)i; return ""; }
     virtual int get_param_min(int i) { (void)i; return 0; }
     virtual int get_param_max(int i) { (void)i; return 0; }
+    virtual int get_param_default(int i) { (void)i; return 0; }
     virtual void set_param(int i, int value) { (void)i; (void)value; }
+    // text shown in the DAC menu for a parameter value
+    virtual string get_param_value_str(int i, int value)
+    {
+        (void)i;
+        char buf[12];
+        snprintf(buf, sizeof(buf), "%+6d", value);
+        return buf;
+    }
+    // called after the master clock (Si5351 etc.) has been changed
+    virtual void after_clock_change() {}
 
     virtual ~dac() = default;
 };

@@ -83,6 +83,9 @@
 #include "es9038q2m.h"
 #include "es9039.h"
 #include "dac_dual.h"
+#include "ak4191.h"
+#include "si5340.h"
+#include "i2c_devices.h"
 #include "dac.h"
 
 #include "version_picopidap_zero.h"
@@ -191,6 +194,7 @@ extern int dac_param_values[DAC_PARAM_MAX];
 void read_digital_filter();
 void write_digital_filter();
 void apply_dac_settings();
+void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
 
 extern int playing_mode;

@@ -68,10 +68,18 @@ public:
     string get_param_name(int i) override { return l->get_param_name(i); }
     int get_param_min(int i) override { return l->get_param_min(i); }
     int get_param_max(int i) override { return l->get_param_max(i); }
+    int get_param_default(int i) override { return l->get_param_default(i); }
     void set_param(int i, int value) override
     {
         l->set_param(i, value);
         r->set_param(i, value);
+    }
+
+    string get_param_value_str(int i, int value) override { return l->get_param_value_str(i, value); }
+    void after_clock_change() override
+    {
+        l->after_clock_change();
+        r->after_clock_change();
     }
 
 private:
