@@ -32,6 +32,7 @@ uint32_t bus_rate = 0;                          // rate the bus runs at (x upsam
 int upsampling_mode = 0;
 int upsampling_filter = ups_filter_sharp;
 volatile bool upsampling_changed = false; // core1: apply to the playing track
+volatile uint8_t dac_mute_request = 0;
 
 SdSource *source = NULL;
 AudioDecoder *decoder = NULL;

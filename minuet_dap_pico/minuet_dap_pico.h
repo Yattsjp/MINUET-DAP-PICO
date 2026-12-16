@@ -151,6 +151,7 @@ extern uint32_t bus_rate;          // rate of the I2S bus (track rate x upsampli
 extern int upsampling_mode;               // 0 off, 1 x2, 2 x4
 extern int upsampling_filter;             // ups_filter_* (audio/upsampler.h)
 extern volatile bool upsampling_changed;  // core1 -> core0: apply now
+extern volatile uint8_t dac_mute_request; // core1 -> core0: 1 mute the DAC, 2 unmute (low battery)
 bool upsampling_available();
 int upsampling_factor(uint32_t rate);
 extern volatile bool decoder_begin_ok; // the last track's decoder started

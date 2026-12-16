@@ -1503,8 +1503,8 @@ static const char *hw_setting_value(int i, int v)
         {"自動", "オン", "オフ"},
         {"オフ", "オン"},
         {"200MHz", "250MHz"},
-        // Si5351A output drive; automatic: 2 mA on the MINUET DAP PICO board
-        {"自動", "2mA", "4mA", "6mA", "8mA"},
+        // Si5351A output drive; standard: 8 mA, the others are for tests
+        {"標準 8mA", "2mA", "4mA", "6mA", "8mA"},
     };
     return names[i][(v >= 0 && v < hardware_setting_choices(i)) ? v : 0];
 }
@@ -1624,11 +1624,11 @@ static void system_build()
         sys_items.push_back(it);
         note("USB給電で再生中の雑音対策");
         note("一時停止は60秒後に充電再開");
-        static const char *const cs[6] = {"", "電池", "充電中", "充電完了", "停止中（再生中）", "充電エラー"};
+        static const char *const cs[7] = {"", "電池", "充電中", "充電完了", "停止中（再生中）", "充電エラー", "不明（通信エラー）"};
         it = ui::ListItem();
         it.kind = ui::list_info;
         it.label = "状態";
-        it.value = cs[charger_state % 6];
+        it.value = cs[charger_state % 7];
         sys_items.push_back(it);
     }
 
@@ -3264,6 +3264,117 @@ static void screen_service()
     }
 }
 
+// ---------------------------------------------------------------------------
+// low battery: a warning at 3.50 V, and at 3.45 V for 10 s the player stops
+// and waits (display off, DAC muted, the settings saved) until there is
+// power again. Not while on USB (the MINUET DAP PICO board knows; on the
+// others the ADC then reads the USB supply, well above these levels). The ADC
+// reference is the 3.3 V supply: when that sags, the battery reads high, so
+// the levels keep some margin.
+// ---------------------------------------------------------------------------
+static const int low_bat_warn_mv = 3500, low_bat_stop_mv = 3450, low_bat_rearm_mv = 3600;
+static const int low_bat_resume_mv = 3700;
+
+static bool on_usb_power()
+{
+    if (charger_present && (charger_state != charge_unknown))
+    {
+        return charge_on_usb(charger_state);
+    }
+    return v_bat > 4.3f;
+}
+
+static void redraw_screen_now()
+{
+    redraw_screen(screen_base());
+}
+
+static void low_battery_standby()
+{
+    ui::message_draw(ui::icon_stop, "電池切れ", "再生を止めて待機します", ui::col::red);
+    let_music_stop = true;
+    wait_core0([] { return !let_music_stop; }, 3000);
+    dac_mute_request = 1;
+    wait_core0([] { return dac_mute_request == 0; }, 1000);
+    remember_ui();
+    sleep_ms(2500);
+    pwm_set_gpio_level(TFT_BL, 0);
+    display_on = false;
+    // wait for power; the settings are still written meanwhile
+    uint32_t t = 0;
+    while (true)
+    {
+        player_state_service();
+        sleep_ms(100);
+        if (++t % 20 == 0)
+        {
+            get_v_bat();
+            if (on_usb_power() || (vbat_mv() >= low_bat_resume_mv))
+            {
+                break;
+            }
+        }
+    }
+    dac_mute_request = 2;
+    wait_core0([] { return dac_mute_request == 0; }, 1000);
+    display_on = true;
+    pwm_set_gpio_level(TFT_BL, brightness_table[brightness_select]);
+    last_activity_ms = now_ms();
+    redraw_screen_now();
+}
+
+static void low_battery_service()
+{
+    static uint32_t checked = 0, low_since = 0;
+    static bool warned = false;
+    uint32_t now = now_ms();
+    if ((now - checked) < 1000)
+    {
+        return;
+    }
+    checked = now;
+    get_v_bat();
+    int mv = vbat_mv();
+    if (on_usb_power() || (mv <= 1000)) // 1 V or less: no battery measurement
+    {
+        low_since = 0;
+        warned = false;
+        return;
+    }
+    if (mv >= low_bat_rearm_mv)
+    {
+        warned = false;
+    }
+    if (mv <= low_bat_stop_mv)
+    {
+        if (low_since == 0)
+        {
+            low_since = now;
+        }
+        else if ((now - low_since) >= 10000)
+        {
+            low_since = 0;
+            low_battery_standby();
+            return;
+        }
+    }
+    else
+    {
+        low_since = 0;
+    }
+    if ((mv <= low_bat_warn_mv) && !warned)
+    {
+        warned = true;
+        if (display_on)
+        {
+            ui::message_draw(ui::icon_sun, "電池残量わずか", "充電してください", ui::col::amber);
+            sleep_ms(2000);
+            redraw_screen_now();
+        }
+    }
+}
+
+
 void core1()
 {
     // ADC for battery voltage sensing
@@ -3397,6 +3508,7 @@ void core1()
         }
 
         player_state_service(); // settings are written from this core, not the audio core
+        low_battery_service();
 
         if (display_on)
         {

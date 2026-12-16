@@ -26,7 +26,14 @@ enum ChargeState
     charge_full,         // USB power, not charging (done)
     charge_held,         // USB power, charging stopped while playing
     charge_fault,        // charge timer fault (CHG_N keeps toggling)
+    charge_unknown,      // the expander does not answer (I2C failed 3 times)
 };
+
+// true when the state says the board runs from USB
+static inline bool charge_on_usb(uint8_t s)
+{
+    return (s == charge_charging) || (s == charge_full) || (s == charge_held) || (s == charge_fault);
+}
 
 extern bool charger_present;                // PCA9536 found at start-up
 extern volatile uint8_t charger_state;      // ChargeState, for the display (core1)
@@ -34,6 +41,9 @@ extern bool charge_while_playing_off;       // setting: no charging while playin
 extern volatile bool charger_release_request; // core1: charging allowed again (before a reset)
 
 // core0, at start-up on a Model B type board, before the Si5351A is set up
+// (the on-board bus must be open)
 void charger_init();
+// is a PCA9536 on the on-board bus? (3 tries, 10 ms apart)
+bool charger_probe();
 // core0, often (it reads the expander every 125 ms)
 void charger_service();

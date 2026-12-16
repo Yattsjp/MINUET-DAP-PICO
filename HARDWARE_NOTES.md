@@ -54,8 +54,13 @@ Model B と同じピン割り当て。オンボードの I2C（GPIO 24 / 25）�
 - Start-up: output register = 0x00 first, then configuration = 0x0E (IO0 output).
 - Read every 125 ms by core0 (the only core that uses this bus, as for the Si5351A).
 - 0x41 on this bus is not taken for a MachXO2 FPGA (those sit on the DAC bus).
-- Si5351A output drive: 2 mA by default on this board (8 mA on the others);
-  System › ハードウェア › クロック駆動 (2 / 4 / 6 / 8 mA).
+- The board is also recognised by the PCA9536 alone (Si5351A not fitted).
+- The registers are read back about once a second and written again if the
+  expander was reset on its own; 3 tries per transfer, "unknown" when it does
+  not answer.
+- Si5351A output drive: 8 mA (standard, the jitter is specified at this drive);
+  System › ハードウェア › クロック駆動 offers 2 / 4 / 6 mA for tests.
+- USB: the device asks for 500 mA (the charger draws up to that).
 
 
 

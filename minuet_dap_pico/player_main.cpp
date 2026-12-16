@@ -73,12 +73,18 @@ static i2c_inst_t open_bus(uint8_t sda, uint8_t scl)
 }
 
 // The Model B has its Si5351A on GPIO 24/25. On a Raspberry Pi Pico those
-// pins are VBUS sense and the LED: nothing answers there.
+// pins are VBUS sense and the LED: nothing answers there. The MINUET DAP
+// PICO board is found by its charge control (PCA9536) as well, so it is
+// recognised when its Si5351A is not fitted.
 static bool detect_model_b()
 {
     i2c_inst_t bus = open_bus(sda_pin2, scl_pin2);
     uint8_t d = 0;
     bool found = i2c_read_timeout_us(&bus, 0x60, &d, 1, false, 2000) == 1;
+    if (!found)
+    {
+        found = charger_probe();
+    }
     if (!found)
     {
         i2c_deinit(&bus);
@@ -142,11 +148,11 @@ static void start_dac_and_clock()
         found = scan(bus, scan_clock);
     }
 
-    // Si5351A output drive (System screen): automatic = 2 mA on the MINUET
-    // DAP PICO board (series resistors fitted for it), 8 mA otherwise
+    // Si5351A output drive (System screen): standard = 8 mA (the jitter of
+    // the Si5351 is specified at this drive only); 2 / 4 / 6 mA for tests
     if (hw_settings[hw_clock_drive] == 0)
     {
-        si5351_drive = (charger_present && !external_si5351) ? 0 : 3;
+        si5351_drive = 3;
     }
     else
     {
@@ -320,6 +326,20 @@ static void service_requests()
         apply_upsampling();
     }
     charger_service(); // charge control (MINUET DAP PICO board), every 125 ms
+    if (dac_mute_request)
+    {
+        // low battery standby (core1): the DAC is muted while it waits
+        if (dac_mute_request == 1)
+        {
+            dac1->mute();
+        }
+        else
+        {
+            dac1->unmute();
+            volume_pre = 255; // the volume is set again
+        }
+        dac_mute_request = 0;
+    }
 
     // read the next tag while the ring is well filled
     static uint32_t prefetch_checked = 0;

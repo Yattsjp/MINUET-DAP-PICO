@@ -163,6 +163,10 @@ namespace ui
         }
         uint16_t bcol = level < 0 ? col::accent : (level < 15 ? col::red : (level < 35 ? col::amber : col::accent));
         uint16_t outline = col::text2;
+        if (s.charge == 6)
+        {
+            outline = col::amber; // charge control not answering
+        }
         if (s.charge == 5)
         {
             // charge timer fault: a red battery with a bolt (System screen: 充電エラー)
@@ -172,7 +176,15 @@ namespace ui
         }
         battery(c, 210, 5, 25, 12, level, outline, bcol, bolt);
         char vb[12];
-        snprintf(vb, sizeof(vb), "%d.%dV", s.vbat_mv / 1000, (s.vbat_mv % 1000) / 100);
+        if (s.charge >= 2 && s.charge <= 5)
+        {
+            // from USB the ADC reads the supply (about 4.4 V), not the battery
+            snprintf(vb, sizeof(vb), "USB");
+        }
+        else
+        {
+            snprintf(vb, sizeof(vb), "%d.%dV", s.vbat_mv / 1000, (s.vbat_mv % 1000) / 100);
+        }
         int vw = str_width(vb, 16);
         draw_str(c, 205 - vw, 3, vb, 16, col::text2);
 

@@ -22,57 +22,78 @@ static const uint8_t bit_chg_n = 1u << 3;    // IO3
 
 static i2c_inst_t bus;
 static bool output_high = false; // charging stopped
-static uint32_t output_written_ms = 0;
 
 static uint32_t now_ms()
 {
     return to_ms_since_boot(get_absolute_time());
 }
 
+// every transfer is tried up to 3 times (the bus is shared with the Si5351A
+// and runs next to the clock lines)
 static bool write_reg(uint8_t reg, uint8_t value)
 {
     uint8_t b[2] = {reg, value};
-    return i2c_write_timeout_us(&bus, pca9536_address, b, 2, false, 2000) == 2;
-}
-
-static bool read_input(uint8_t *value)
-{
-    uint8_t reg = reg_input;
-    if (i2c_write_timeout_us(&bus, pca9536_address, &reg, 1, true, 2000) != 1)
+    for (int t = 0; t < 3; t++)
     {
-        return false;
+        if (i2c_write_timeout_us(&bus, pca9536_address, b, 2, false, 2000) == 2)
+        {
+            return true;
+        }
     }
-    return i2c_read_timeout_us(&bus, pca9536_address, value, 1, false, 2000) == 1;
+    return false;
 }
 
-static void set_output(bool stop_charging)
+static bool read_reg(uint8_t reg, uint8_t *value)
 {
-    // the output register first, then the direction: IO0 never goes high
-    // by accident when it becomes an output
-    if (write_reg(reg_output, stop_charging ? bit_chg_dis : 0))
+    for (int t = 0; t < 3; t++)
+    {
+        if ((i2c_write_timeout_us(&bus, pca9536_address, &reg, 1, true, 2000) == 1) &&
+            (i2c_read_timeout_us(&bus, pca9536_address, value, 1, false, 2000) == 1))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// the output register first, then the direction: IO0 never goes high by
+// accident when it becomes an output
+static bool configure(bool stop_charging)
+{
+    if (write_reg(reg_output, stop_charging ? bit_chg_dis : 0) && write_reg(reg_config, 0x0E)) // IO0 out, IO1..3 in
     {
         output_high = stop_charging;
-        output_written_ms = now_ms();
+        return true;
     }
+    return false;
+}
+
+bool charger_probe()
+{
+    bus = get_i2c_port(sda_pin2, scl_pin2);
+    for (int t = 0; t < 3; t++)
+    {
+        uint8_t v;
+        uint8_t reg = reg_input;
+        if ((i2c_write_timeout_us(&bus, pca9536_address, &reg, 1, true, 2000) == 1) &&
+            (i2c_read_timeout_us(&bus, pca9536_address, &v, 1, false, 2000) == 1))
+        {
+            return true;
+        }
+        sleep_ms(10);
+    }
+    return false;
 }
 
 void charger_init()
 {
     // the on-board bus is already set up (GPIO 24 / 25)
-    bus = get_i2c_port(sda_pin2, scl_pin2);
-    uint8_t v = 0;
-    if (!read_input(&v))
+    if (!charger_probe())
     {
         return; // no expander: the original Model B
     }
-    if (!write_reg(reg_output, 0x00) || !write_reg(reg_config, 0x0E)) // IO0 out, IO1..3 in
-    {
-        return;
-    }
     charger_present = true;
-    output_high = false;
-    output_written_ms = now_ms();
-    charger_state = charge_battery;
+    charger_state = configure(false) ? charge_battery : charge_unknown;
 }
 
 // charging stopped now? (playing; a pause keeps it stopped for 60 s)
@@ -104,11 +125,12 @@ void charger_service()
         charger_release_request = false;
         return;
     }
-    static uint32_t last = 0;
+    static uint32_t last = 0, checked = 0;
+    static bool ok = true;
     uint32_t now = now_ms();
     if (charger_release_request)
     {
-        set_output(false);
+        configure(false);
         charger_release_request = false;
         return;
     }
@@ -119,16 +141,40 @@ void charger_service()
     last = now;
 
     bool stop = want_stop(now);
-    // written when it changes, and again now and then (in case the expander
-    // was reset by a dip of the supply)
-    if ((stop != output_high) || ((now - output_written_ms) > 10000))
+    if (stop != output_high)
     {
-        set_output(stop);
+        ok = configure(stop);
+    }
+    // about once a second: the expander may have been reset on its own (a dip
+    // of the supply makes all pins inputs again, and the charger would charge
+    // while the screen says it is stopped): read the registers back and write
+    // them again if they differ
+    if ((now - checked) >= 1000)
+    {
+        checked = now;
+        uint8_t out, cfg;
+        if (read_reg(reg_output, &out) && read_reg(reg_config, &cfg))
+        {
+            ok = true;
+            if ((cfg != 0x0E) || ((out & bit_chg_dis) != (stop ? bit_chg_dis : 0)))
+            {
+                ok = configure(stop);
+            }
+        }
+        else
+        {
+            ok = false;
+        }
     }
 
     uint8_t in;
-    if (!read_input(&in))
+    if (!read_reg(reg_input, &in))
     {
+        ok = false;
+    }
+    if (!ok)
+    {
+        charger_state = charge_unknown;
         return;
     }
     bool usb = !(in & bit_pgood_n);
