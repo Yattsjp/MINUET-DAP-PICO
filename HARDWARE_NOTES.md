@@ -18,7 +18,7 @@ Pin use of the firmware, for the schematic of a new board.
 | 0, 1, 8, 9, 16, 17, 21, 26, 27, 28 | Joystick keys (2 × 5-way) / ジョイスティック | input, pull-up, active low |
 | 2 / 3 | I2C SDA / SCL (DAC, Si5351A, Si5340, MachXO2) | |
 | 4 | LCD D/C | |
-| 5 | LCD backlight (PWM) | |
+| 5 | LCD backlight (PWM, about 25 kHz) | |
 | 6 / 7 | LCD SPI SCK / MOSI | |
 | 10 / 11 | SD card CLK / CMD | |
 | 12 / 13 / 14 / 15 | SD card DAT0 / DAT1 / DAT2 / DAT3 (SDIO, **4-bit** reads) | all four are used: no hold switch here |
@@ -36,7 +36,28 @@ Pin use of the firmware, for the schematic of a new board.
 | 24 / 25 | I2C SDA / SCL of the on-board Si5351A (found at start-up = Model B) |
 | 23 | Slide switch: works as the hold switch (on = GND = hold) |
 
-## Clock generators / クロック
+## MINUET DAP PICO (Si5351A) board / 充電制御
+
+Same pins as the Model B. If a PCA9536 (I2C GPIO expander, address 0x41) answers
+on the on-board I2C bus (GPIO 24 / 25, the bus of the Si5351A), the charge control
+is used and the board is shown as "MINUET DAP PICO (Si5351A)".
+Model B と同じピン割り当て。オンボードの I2C（GPIO 24 / 25）に PCA9536（0x41）が
+あれば充電制御を使う。
+
+| PCA9536 | Direction | Signal | Meaning |
+|---|---|---|---|
+| IO0 | output | CHG_DIS | charger CE: H = charging stopped, L = may charge |
+| IO1 | (input, Hi-Z) | DAC_MUTE | spare, not used by the firmware |
+| IO2 | input | PGOOD_N | L = powered from USB |
+| IO3 | input | CHG_N | L = charging; toggling at about 2 Hz = charge timer fault |
+
+- Start-up: output register = 0x00 first, then configuration = 0x0E (IO0 output).
+- Read every 125 ms by core0 (the only core that uses this bus, as for the Si5351A).
+- 0x41 on this bus is not taken for a MachXO2 FPGA (those sit on the DAC bus).
+- Si5351A output drive: 2 mA by default on this board (8 mA on the others);
+  System › ハードウェア › クロック駆動 (2 / 4 / 6 / 8 mA).
+
+
 
 - Si5351A (0x60): internal board CLK0 = MCLK (inv.), CLK1 = BCK (inv.), CLK2 = LRCK;
   external clock board CLK0 = LRCK, CLK1 = BCK (inv.), CLK2 = MCLK (inv.).

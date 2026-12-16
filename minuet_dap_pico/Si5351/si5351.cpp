@@ -31,6 +31,9 @@
 #include "stdint.h"
 #include <algorithm>
 #include "pico_i2c.h"
+
+// output drive strength (CLKx_IDRV): 3 = 8 mA (the original setting)
+uint8_t si5351_drive = 3;
 using namespace std;
 
 bool external_si5351 = false;
@@ -214,9 +217,9 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
 
     // write settings
     write_i2c(i2c_port, i2c_address, 2, 0x53);                                                  // Interrupt Status Mask
-    write_i2c(i2c_port, i2c_address, 16, (0x4f | clock_invertion[0]));                          // clock invertion, Select MultiSynth 0 as the source for CLK0, Drive Strength 8mA
-    write_i2c(i2c_port, i2c_address, 17, (0x4f | clock_invertion[1]));                          // clock invertion, Select MultiSynth 1 as the source for CLK1, Drive Strength 8mA
-    write_i2c(i2c_port, i2c_address, 18, (0x4f | clock_invertion[2]));                          // clock invertion, Select MultiSynth 2 as the source for CLK2, Drive Strength 8mA
+    write_i2c(i2c_port, i2c_address, 16, (0x4c | (si5351_drive & 3) | clock_invertion[0])); // integer mode, MultiSynth 0 -> CLK0, drive strength
+    write_i2c(i2c_port, i2c_address, 17, (0x4c | (si5351_drive & 3) | clock_invertion[1])); // integer mode, MultiSynth 1 -> CLK1, drive strength
+    write_i2c(i2c_port, i2c_address, 18, (0x4c | (si5351_drive & 3) | clock_invertion[2])); // integer mode, MultiSynth 2 -> CLK2, drive strength
     write_i2c(i2c_port, i2c_address, 19, 0x80);                                                 // clk3 power down
     write_i2c(i2c_port, i2c_address, 20, 0x80);                                                 // clk4 power down
     write_i2c(i2c_port, i2c_address, 21, 0x80);                                                 // clk5 power down

@@ -268,6 +268,7 @@ void ui_settings_load(UiSettings *u)
     u->soft_volume = read_number_file("soft_volume.txt", u->soft_volume, 0, 1);
     u->upsampling = read_number_file("upsampling.txt", u->upsampling, 0, 2);
     u->ups_filter = read_number_file("upsampling_filter.txt", u->ups_filter, 0, 2);
+    u->charge_hold = read_number_file("charge_hold.txt", u->charge_hold, 0, 1);
 }
 
 // only the files whose value changed are written
@@ -293,7 +294,8 @@ void ui_settings_save(const UiSettings &u)
              {"display_off.txt", u.display_off, on_card.display_off},
              {"soft_volume.txt", u.soft_volume, on_card.soft_volume},
              {"upsampling.txt", u.upsampling, on_card.upsampling},
-             {"upsampling_filter.txt", u.ups_filter, on_card.ups_filter}};
+             {"upsampling_filter.txt", u.ups_filter, on_card.ups_filter},
+             {"charge_hold.txt", u.charge_hold, on_card.charge_hold}};
     for (auto &e : f)
     {
         if (e.value != e.old)
@@ -308,15 +310,22 @@ void ui_settings_save(const UiSettings &u)
 // hardware settings (core0 at start-up, core1 saves them from the System
 // screen; they are used from the next start)
 // ---------------------------------------------------------------------------
-int hw_settings[hw_settings_num] = {0, 0, 0, 0, 0};
+int hw_settings[hw_settings_num] = {0, 0, 0, 0, 0, 0};
 static const char *hw_setting_files[hw_settings_num] = {"hw_board.txt", "hw_clock.txt", "hw_fpga.txt", "hw_sd_fast.txt",
-                                                        "hw_cpu_fast.txt"};
+                                                        "hw_cpu_fast.txt", "hw_clock_drive.txt"};
+// number of choices of each setting
+static const int hw_setting_choices[hw_settings_num] = {3, 3, 3, 2, 2, 5};
+
+int hardware_setting_choices(int i)
+{
+    return (i >= 0 && i < hw_settings_num) ? hw_setting_choices[i] : 1;
+}
 
 void hardware_settings_load()
 {
     for (int i = 0; i < hw_settings_num; i++)
     {
-        hw_settings[i] = read_number_file(hw_setting_files[i], 0, 0, 2);
+        hw_settings[i] = read_number_file(hw_setting_files[i], 0, 0, hw_setting_choices[i] - 1);
     }
 }
 

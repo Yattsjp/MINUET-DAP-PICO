@@ -59,6 +59,10 @@ namespace ui
         int volume = 0;
         int vbat_mv = 0;
         bool vol_highlight = false;
+        // charge control (MINUET DAP PICO board): ChargeState of charger.h,
+        // 0 = not on this board
+        int charge = 0;
+        bool blink = false; // charging: the bolt is shown every other second
     };
     void draw_status(const Status &s);
 

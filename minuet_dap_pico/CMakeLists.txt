@@ -28,6 +28,7 @@ add_executable(MINUET_DAP_PICO
         i2c_devices.cpp
         m4a_tag.cpp
         playlist.cpp
+        charger.cpp
         )
 
 target_link_libraries(MINUET_DAP_PICO pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg pngle)

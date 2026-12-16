@@ -205,11 +205,13 @@ struct UiSettings
     int soft_volume = 0;  // 1: digital volume instead of the DAC's
     int upsampling = 0;   // 0 off, 1 x2, 2 x4 (DACs fed I2S only)
     int ups_filter = 0;   // 0 sharp, 1 slow, 2 minimum phase
+    int charge_hold = 0;  // 1: no charging while playing (MINUET DAP PICO board)
     bool operator==(const UiSettings &o) const
     {
         return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
                view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
-               soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter;
+               soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter &&
+               charge_hold == o.charge_hold;
     }
 };
 void settings_save_later_ui(const UiSettings &u);
@@ -295,10 +297,12 @@ enum hw_setting_index
     hw_fpga,   // 0 auto, 1 on, 2 off
     hw_sd_fast, // 0 off, 1 on: multi block SD reads (faster, not every card)
     hw_cpu_fast, // 0: 200 MHz, 1: 250 MHz (headroom for 192 kHz / 24 bit)
+    hw_clock_drive, // Si5351A output drive: 0 auto, 1 2 mA, 2 4 mA, 3 6 mA, 4 8 mA
     hw_settings_num
 };
 extern int hw_settings[hw_settings_num];
 void hardware_settings_load();
+int hardware_setting_choices(int i); // choices of hardware setting i
 void hardware_settings_save();
 
 void status_bar_left_update(uint8_t play_mode);

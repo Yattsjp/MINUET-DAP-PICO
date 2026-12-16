@@ -136,17 +136,41 @@ namespace ui
 
         // battery
         int level;
-        if (s.vbat_mv > 4400)
+        if ((s.charge == 0) && (s.vbat_mv > 4400))
         {
-            level = -1; // USB / external power
+            level = -1; // USB / external power (boards without charge control)
         }
         else
         {
             level = (s.vbat_mv - 3300) / 9;
             level = level < 0 ? 0 : (level > 100 ? 100 : level);
         }
+        // with charge control: charging = the bolt blinks, done = full with the
+        // bolt, stopped while playing = amber bolt
+        uint16_t bolt = 0;
+        if (s.charge == 2)
+        {
+            bolt = s.blink ? col::text : 0;
+        }
+        else if (s.charge == 3)
+        {
+            level = 100;
+            bolt = col::text;
+        }
+        else if (s.charge == 4)
+        {
+            bolt = col::amber;
+        }
         uint16_t bcol = level < 0 ? col::accent : (level < 15 ? col::red : (level < 35 ? col::amber : col::accent));
-        battery(c, 210, 5, 25, 12, level, col::text2, bcol);
+        uint16_t outline = col::text2;
+        if (s.charge == 5)
+        {
+            // charge timer fault: a red battery with a bolt (System screen: 充電エラー)
+            outline = col::red;
+            bcol = col::red;
+            bolt = col::text;
+        }
+        battery(c, 210, 5, 25, 12, level, outline, bcol, bolt);
         char vb[12];
         snprintf(vb, sizeof(vb), "%d.%dV", s.vbat_mv / 1000, (s.vbat_mv % 1000) / 100);
         int vw = str_width(vb, 16);

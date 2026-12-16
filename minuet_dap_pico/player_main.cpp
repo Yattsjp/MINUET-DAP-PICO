@@ -18,6 +18,8 @@
 #include "flac_decoder.h"
 #include "heap_util.h"
 #include "i2c_devices.h"
+#include "charger.h"
+#include "hardware/clocks.h"
 
 // ---------------------------------------------------------------------------
 // system clock: 200 MHz at 1.15 V gives the decoders headroom (FLAC 192 kHz /
@@ -107,7 +109,15 @@ static void start_dac_and_clock()
         // on-board Si5351A on its own pins, DAC (and an optional clock board)
         // on the main pins
         i2c_inst_t onboard = open_bus(sda_pin2, scl_pin2);
+        // MINUET DAP PICO (Si5351A) board: charge control on this bus
+        charger_init();
+        if (charger_present)
+        {
+            dac_data_string[1] = "    MINUET DAP PICO (Si5351A)";
+        }
+        i2c_scan_onboard = true;
         scan(onboard, true);
+        i2c_scan_onboard = false;
         bus = open_bus(sda_pin, scl_pin);
         scan_clock = false;
         found = scan(bus, scan_clock);
@@ -130,6 +140,17 @@ static void start_dac_and_clock()
         external_si5351 = (hw_settings[hw_clock] == 2);
         scan_clock = !external_si5351;
         found = scan(bus, scan_clock);
+    }
+
+    // Si5351A output drive (System screen): automatic = 2 mA on the MINUET
+    // DAP PICO board (series resistors fitted for it), 8 mA otherwise
+    if (hw_settings[hw_clock_drive] == 0)
+    {
+        si5351_drive = (charger_present && !external_si5351) ? 0 : 3;
+    }
+    else
+    {
+        si5351_drive = (uint8_t)(hw_settings[hw_clock_drive] - 1);
     }
 
     if (found.dac_type == dac_cs4398)
@@ -183,6 +204,9 @@ static void start_backlight()
     gpio_set_function(TFT_BL, GPIO_FUNC_PWM);
     pwm_config cfg = pwm_get_default_config();
     pwm_config_set_wrap(&cfg, 100); // level = brightness in %
+    // about 25 kHz (above hearing, few switching edges for the slow
+    // backlight transistor), from the system clock (200 / 250 MHz)
+    pwm_config_set_clkdiv(&cfg, (float)clock_get_hz(clk_sys) / (25000.0f * 101.0f));
     pwm_init(pwm_gpio_to_slice_num(TFT_BL), &cfg, true);
     pwm_set_gpio_level(TFT_BL, 0);  // core1 switches it on
 }
@@ -295,6 +319,7 @@ static void service_requests()
         upsampling_changed = false;
         apply_upsampling();
     }
+    charger_service(); // charge control (MINUET DAP PICO board), every 125 ms
 
     // read the next tag while the ring is well filled
     static uint32_t prefetch_checked = 0;

@@ -36,6 +36,7 @@
 #include "uac2_main.h"
 
 #include "usb_serial.h"
+#include "../charger.h"
 
 //--------------------------------------------------------------------+
 // MACRO CONSTANT TYPEDEF PROTOTYPES
@@ -101,6 +102,7 @@ int uac2_main(void)
     usb_serial_tud_task(); // TinyUSB device task (holds the stdio lock: a
                            // printf from a callback cannot re-enter tud_task)
     audio_task();
+    charger_service(); // charge control (MINUET DAP PICO board): USB-DAC = playing
   }
 
   return 0;

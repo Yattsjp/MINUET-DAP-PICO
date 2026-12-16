@@ -659,7 +659,7 @@ namespace ui
         shade(c, x, y, s, s, color, [id, s](int X, int Y) { return icon_inside(id, X * 16 / s, Y * 16 / s); });
     }
 
-    void battery(Canvas &c, int x, int y, int w, int h, int level, uint16_t color, uint16_t fill)
+    void battery(Canvas &c, int x, int y, int w, int h, int level, uint16_t color, uint16_t fill, uint16_t bolt)
     {
         int W = (w - 3) * 8, H = h * 8;
         shade(c, x, y, w - 3, h, color, [W, H](int X, int Y) {
@@ -673,6 +673,14 @@ namespace ui
             if (fw > 0)
             {
                 fill_rrect(c, x + 3, y + 3, fw, h - 6, 1, fill);
+            }
+            if (bolt)
+            {
+                // charging / charge state: a bolt over the level
+                int bx = x + (w - 3) / 2 - 5, by = y + 1;
+                shade(c, bx, by, 10, h - 2, bolt, [](int X, int Y) {
+                    return tri(X, Y, 50, 0, 10, 48, 44, 48) || tri(X, Y, 36, 40, 70, 40, 30, 96);
+                });
             }
         }
         else

@@ -32,6 +32,8 @@
 
 extern i2c_inst_t si5351_i2c_port;
 extern bool external_si5351;
+// output drive strength of CLK0..2: 0 = 2 mA, 1 = 4 mA, 2 = 6 mA, 3 = 8 mA
+extern uint8_t si5351_drive;
 
 bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int clock1, int clock2);
 

@@ -75,6 +75,9 @@ static bool register_dac(uint8_t *i2c_device_data, uint8_t type, uint8_t address
     return false;
 }
 
+// set while the on-board bus of a Model B type board is scanned
+bool i2c_scan_onboard = false;
+
 void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus_internal)
 {
     if (mach_xo2)
@@ -245,6 +248,11 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
                 sprintf(str_addr_hex, " 0x%x(id%02x)", i2c_devices[i], reg64);
                 dac_data_string[11] += str_addr_hex;
             }
+        }
+        else if ((i2c_devices[i] == 0x41) && i2c_scan_onboard)
+        {
+            // the charge control (PCA9536) of the MINUET DAP PICO board, not an
+            // FPGA: a MachXO2 board sits on the DAC bus (charger.cpp)
         }
         else if (i2c_devices[i] == 0x40 || i2c_devices[i] == 0x41 || i2c_devices[i] == 0x43) // MachXO2
         {

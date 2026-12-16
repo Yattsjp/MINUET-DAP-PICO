@@ -41,6 +41,7 @@ extern bool mach_xo2;           // a MachXO2 FPGA answered on the DAC bus
 extern uint8_t si5340_address;
 extern i2c_inst_t si5340_port;
 
+extern bool i2c_scan_onboard; // scanning the on-board bus (GPIO 24 / 25) of a Model B type board
 void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus_internal);
 
 #endif // I2C_DEVICES

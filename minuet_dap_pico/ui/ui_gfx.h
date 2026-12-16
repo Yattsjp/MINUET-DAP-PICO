@@ -122,7 +122,8 @@ namespace ui
     // icon in an s x s box
     void icon(Canvas &c, Icon id, int x, int y, int s, uint16_t color);
     // battery outline w x h with fill level 0..100 (-1 = external power)
-    void battery(Canvas &c, int x, int y, int w, int h, int level, uint16_t color, uint16_t fill);
+    // level -1: external power (a bolt); bolt (a colour): a bolt drawn over the level
+    void battery(Canvas &c, int x, int y, int w, int h, int level, uint16_t color, uint16_t fill, uint16_t bolt = 0);
 
     // supersampled shape helper: inside(X, Y) gets the sample position in
     // 1/8 pixel units relative to (x, y)

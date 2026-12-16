@@ -40,6 +40,7 @@
 #include "heap_util.h"
 #include "flac_decoder.h"
 #include "m4a_decoder.h"
+#include "charger.h"
 #include <cmath>
 
 FATFS FatFs;
@@ -270,6 +271,8 @@ static void status_draw()
     g_status.volume = volume;
     g_status.vbat_mv = vbat_mv();
     g_status.vol_highlight = (int32_t)(vol_highlight_until - now_ms()) > 0;
+    g_status.charge = charger_state;
+    g_status.blink = ((now_ms() / 1000) & 1) != 0;
     ui::draw_status(g_status);
 }
 
@@ -293,6 +296,16 @@ static void status_service()
     uint32_t now = now_ms();
     if (g_status.vol_highlight && (int32_t)(vol_highlight_until - now) <= 0)
     {
+        status_draw();
+    }
+    // charge state: redrawn when it changes, every second while charging
+    // (blinking bolt)
+    static uint8_t charge_shown = 0;
+    static uint32_t blink_t = 0;
+    if ((charger_state != charge_shown) || ((charger_state == charge_charging) && (now - blink_t) >= 1000))
+    {
+        charge_shown = charger_state;
+        blink_t = now;
         status_draw();
     }
     if ((now - bat_t) > 5000)
@@ -1437,6 +1450,7 @@ static void remember_ui()
     u.soft_volume = softvol ? 1 : 0;
     u.upsampling = upsampling_mode;
     u.ups_filter = upsampling_filter;
+    u.charge_hold = charge_while_playing_off ? 1 : 0;
     if (!(u == ui_saved))
     {
         ui_saved = u;
@@ -1447,6 +1461,7 @@ static const int sys_volume_row = sys_spec_first + ui::spectrum_styles + 1;
 // rows after the upsampling settings (shown for DACs fed I2S only): set by
 // system_build()
 static int sys_ups_row = -1, sys_ups_filter_row = -1;
+static int sys_charge_row = -1; // "no charging while playing" (MINUET DAP PICO board)
 static int sys_hw_first = sys_volume_row + 2;
 static bool hw_settings_dirty = false;
 static int sys_flash_row = sys_hw_first + hw_settings_num + 1;
@@ -1476,21 +1491,22 @@ static const char *ups_quick_hint(bool filter_row)
 
 static const char *hw_setting_label(int i)
 {
-    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU"};
+    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU", "クロック駆動"};
     return l[i];
 }
 
 static const char *hw_setting_value(int i, int v)
 {
-    static const char *names[hw_settings_num][3] = {
-        // (the SD row has two choices)
+    static const char *names[hw_settings_num][5] = {
         {"自動", "標準", "Model B"},
         {"自動", "内蔵", "外部ボード"},
         {"自動", "オン", "オフ"},
-        {"オフ", "オン", "オン"},
-        {"200MHz", "250MHz", "250MHz"},
+        {"オフ", "オン"},
+        {"200MHz", "250MHz"},
+        // Si5351A output drive; automatic: 2 mA on the MINUET DAP PICO board
+        {"自動", "2mA", "4mA", "6mA", "8mA"},
     };
-    return names[i][(v >= 0 && v < 3) ? v : 0];
+    return names[i][(v >= 0 && v < hardware_setting_choices(i)) ? v : 0];
 }
 
 static bool sys_diag = false;       // the diagnosis page is shown
@@ -1593,6 +1609,29 @@ static void system_build()
         note("I2C制御のDACでは使えません");
     }
 
+    sys_charge_row = -1;
+    if (charger_present)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_header;
+        it.label = "電源";
+        sys_items.push_back(it);
+        it = ui::ListItem();
+        it.kind = ui::list_value;
+        it.label = "再生中の充電"; // "no charging while playing" = しない
+        it.value = charge_while_playing_off ? "しない" : "する";
+        sys_charge_row = (int)sys_items.size();
+        sys_items.push_back(it);
+        note("USB給電で再生中の雑音対策");
+        note("一時停止は60秒後に充電再開");
+        static const char *const cs[6] = {"", "電池", "充電中", "充電完了", "停止中（再生中）", "充電エラー"};
+        it = ui::ListItem();
+        it.kind = ui::list_info;
+        it.label = "状態";
+        it.value = cs[charger_state % 6];
+        sys_items.push_back(it);
+    }
+
     it = ui::ListItem();
     it.kind = ui::list_header;
     it.label = "ハードウェア（再起動で反映）";
@@ -1628,7 +1667,15 @@ static void system_build()
         i2.value = v;
         sys_items.push_back(i2);
     };
-    info("Board", board_model_b ? "Model B" : "Standard");
+    if (charger_present)
+    {
+        info("Board", "MINUET DAP PICO");
+        info("", "(Si5351A)");
+    }
+    else
+    {
+        info("Board", board_model_b ? "Model B" : "Standard");
+    }
     info("Version", trim(dac_data_string[4]));
     info("DAC", trim(dac_data_string[2]));
     if (trim(dac_data_string[3]) != "")
@@ -1819,6 +1866,12 @@ static void system_change(int dir)
         ui_settings_dirty = true;
         system_screen();
     }
+    else if ((sys_sel == sys_charge_row) && (sys_charge_row >= 0))
+    {
+        charge_while_playing_off = !charge_while_playing_off;
+        ui_settings_dirty = true;
+        system_screen();
+    }
     else if ((sys_sel == sys_ups_row) && (sys_ups_row >= 0))
     {
         upsampling_mode = (upsampling_mode + dir + 3) % 3;
@@ -1850,7 +1903,7 @@ static void system_change(int dir)
     else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_settings_num)
     {
         int i = sys_sel - sys_hw_first;
-        int n = (i >= hw_sd_fast) ? 2 : 3; // the last two have two choices
+        int n = hardware_setting_choices(i);
         hw_settings[i] = (hw_settings[i] + dir + n) % n;
         hw_settings_dirty = true;
         system_screen();
@@ -1858,6 +1911,9 @@ static void system_change(int dir)
     else if ((sys_sel == sys_flash_row) && (dir > 0))
     {
         ui::message_draw(ui::icon_usb, "書き換えモード", "PCにUF2ファイルをコピー", ui::col::accent);
+        // charging allowed again before the reset (core0 owns the bus)
+        charger_release_request = true;
+        wait_core0([] { return !charger_release_request; }, 500);
         sleep_ms(1000);
         reset_usb_boot(0, 0);
     }
@@ -3235,6 +3291,7 @@ void core1()
         softvol = (u.soft_volume == 1);
         upsampling_mode = u.upsampling;
         upsampling_filter = u.ups_filter;
+        charge_while_playing_off = (u.charge_hold == 1);
         volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;
     }
