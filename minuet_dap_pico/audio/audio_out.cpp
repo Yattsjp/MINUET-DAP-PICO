@@ -18,6 +18,7 @@
 #include "hardware/sync.h"
 
 #include "audio_i2s_slave.pio.h"
+#include "upsampler.h"
 
 #ifndef PICO_AUDIO_I2S_DATA_PIN
 #define PICO_AUDIO_I2S_DATA_PIN 18
@@ -188,6 +189,7 @@ void audio_out_stop(void)
     reset_counters();
     restore_interrupts(save);
     pio_sm_set_pins(pio, sm, 0);
+    ups_reset(); // the next audio starts from silence
 }
 
 void audio_out_start(uint32_t prefill_frames)
@@ -283,10 +285,37 @@ uint32_t audio_out_buffered_frames(void)
     return (wr_periods - released_periods) * P + wr_partial;
 }
 
-uint32_t audio_out_free_frames(void)
+// frames of the ring that are free (output rate)
+static inline uint32_t ring_free(void)
 {
     uint32_t used = audio_out_buffered_frames();
     return (used >= RING) ? 0 : (RING - used);
+}
+
+// in frames of the written audio (before upsampling)
+uint32_t audio_out_free_frames(void)
+{
+    return ring_free() / (uint32_t)ups_factor();
+}
+
+void audio_out_set_upsampling(int factor, int filter)
+{
+    if ((factor != ups_factor()) || (filter != ups_filter()))
+    {
+        ups_configure(factor, filter);
+    }
+}
+
+int audio_out_upsampling_factor(void)
+{
+    return ups_factor();
+}
+
+static volatile uint32_t ups_busy = 0;
+
+uint32_t audio_out_upsampler_busy_us(void)
+{
+    return ups_busy;
 }
 
 uint32_t audio_out_underruns(void)
@@ -347,7 +376,7 @@ static inline int32_t apply_gain(int32_t s, int32_t g)
 // Returns how many frames can be written contiguously, and the destination
 static inline uint32_t chunk_limit(uint32_t want)
 {
-    uint32_t free = audio_out_free_frames();
+    uint32_t free = ring_free();
     uint32_t n = want;
     if (n > free)
     {
@@ -381,8 +410,81 @@ static inline void commit(uint32_t n)
     }
 }
 
+// copy frames that are already in bus format into the ring
+static void ring_put(const int32_t *lr, uint32_t frames)
+{
+    uint32_t done = 0;
+    while (done < frames)
+    {
+        uint32_t n = chunk_limit(frames - done);
+        if (n == 0)
+        {
+            break; // cannot happen: the caller checked the space
+        }
+        memcpy(&ring[wr_index * 2], lr + done * 2, n * 8);
+        commit(n);
+        done += n;
+    }
+}
+
+// Upsampled write: get(i, &l, &r) gives frame i as 32-bit MSB aligned
+// samples. The volume is applied first (a lower volume leaves room for the
+// filter's overshoot), then the 24-bit samples are upsampled into the ring.
+#define UPS_BLOCK 16
+static int32_t ups_in[UPS_BLOCK * 2];
+static int32_t ups_out[UPS_BLOCK * 4 * 2];
+
+template <class Get> static uint32_t write_upsampled(uint32_t frames, Get get)
+{
+    const uint32_t f = (uint32_t)ups_factor();
+    uint32_t done = 0;
+    uint32_t t0 = time_us_32();
+    while (done < frames)
+    {
+        uint32_t n = ring_free() / f;
+        if (n > UPS_BLOCK)
+        {
+            n = UPS_BLOCK;
+        }
+        if (n > frames - done)
+        {
+            n = frames - done;
+        }
+        if (n == 0)
+        {
+            break;
+        }
+        bool unity = gain_unity;
+        int32_t g = gain_q30;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            int32_t l, r;
+            get(done + i, l, r);
+            if (!unity)
+            {
+                l = apply_gain(l, g);
+                r = apply_gain(r, g);
+            }
+            ups_in[i * 2] = l >> 8;
+            ups_in[i * 2 + 1] = r >> 8;
+        }
+        ups_process(ups_in, n, ups_out);
+        ring_put(ups_out, n * f);
+        done += n;
+    }
+    ups_busy = ups_busy + (time_us_32() - t0);
+    return done;
+}
+
 uint32_t __time_critical_func(audio_out_write_s32)(const int32_t *lr, uint32_t frames)
 {
+    if (ups_factor() > 1)
+    {
+        return write_upsampled(frames, [lr](uint32_t i, int32_t &l, int32_t &r) {
+            l = lr[i * 2];
+            r = lr[i * 2 + 1];
+        });
+    }
     uint32_t done = 0;
     while (done < frames)
     {
@@ -413,6 +515,14 @@ uint32_t __time_critical_func(audio_out_write_s32)(const int32_t *lr, uint32_t f
 
 uint32_t __time_critical_func(audio_out_write_s16)(const int16_t *src, uint32_t frames, uint32_t channels)
 {
+    if (ups_factor() > 1)
+    {
+        return write_upsampled(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
+            const int16_t *s = src + i * channels;
+            l = ((int32_t)s[0]) << 16;
+            r = (channels == 2) ? (((int32_t)s[1]) << 16) : l;
+        });
+    }
     uint32_t done = 0;
     while (done < frames)
     {
@@ -447,6 +557,14 @@ uint32_t __time_critical_func(audio_out_write_s16)(const int16_t *src, uint32_t 
 
 uint32_t __time_critical_func(audio_out_write_s24le)(const uint8_t *src, uint32_t frames, uint32_t channels)
 {
+    if (ups_factor() > 1)
+    {
+        return write_upsampled(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
+            const uint8_t *s = src + i * channels * 3;
+            l = (int32_t)(((uint32_t)s[0] << 8) | ((uint32_t)s[1] << 16) | ((uint32_t)s[2] << 24));
+            r = (channels == 2) ? (int32_t)(((uint32_t)s[3] << 8) | ((uint32_t)s[4] << 16) | ((uint32_t)s[5] << 24)) : l;
+        });
+    }
     uint32_t done = 0;
     while (done < frames)
     {
@@ -486,6 +604,13 @@ uint32_t __time_critical_func(audio_out_write_s24le)(const uint8_t *src, uint32_
 uint32_t __time_critical_func(audio_out_write_planar)(const int32_t *left, const int32_t *right, uint32_t frames, uint32_t bits)
 {
     uint32_t shift = (bits >= 32) ? 0 : (32 - bits);
+    if (ups_factor() > 1)
+    {
+        return write_upsampled(frames, [left, right, shift](uint32_t i, int32_t &l, int32_t &r) {
+            l = (int32_t)((uint32_t)left[i] << shift);
+            r = (int32_t)((uint32_t)right[i] << shift);
+        });
+    }
     uint32_t done = 0;
     while (done < frames)
     {

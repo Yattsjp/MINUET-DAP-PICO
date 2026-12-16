@@ -266,6 +266,8 @@ void ui_settings_load(UiSettings *u)
     u->spec_style = read_number_file("spectrum_style.txt", u->spec_style, 0, 99);
     u->display_off = read_number_file("display_off.txt", u->display_off, 0, 9);
     u->soft_volume = read_number_file("soft_volume.txt", u->soft_volume, 0, 1);
+    u->upsampling = read_number_file("upsampling.txt", u->upsampling, 0, 2);
+    u->ups_filter = read_number_file("upsampling_filter.txt", u->ups_filter, 0, 2);
 }
 
 // only the files whose value changed are written
@@ -289,7 +291,9 @@ void ui_settings_save(const UiSettings &u)
              {"view.txt", u.view, on_card.view},
              {"spectrum_style.txt", u.spec_style, on_card.spec_style},
              {"display_off.txt", u.display_off, on_card.display_off},
-             {"soft_volume.txt", u.soft_volume, on_card.soft_volume}};
+             {"soft_volume.txt", u.soft_volume, on_card.soft_volume},
+             {"upsampling.txt", u.upsampling, on_card.upsampling},
+             {"upsampling_filter.txt", u.ups_filter, on_card.ups_filter}};
     for (auto &e : f)
     {
         if (e.value != e.old)

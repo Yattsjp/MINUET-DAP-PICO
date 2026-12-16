@@ -290,6 +290,11 @@ static void service_requests()
         seek_playback();
         seek = false;
     }
+    if (upsampling_changed)
+    {
+        upsampling_changed = false;
+        apply_upsampling();
+    }
 
     // read the next tag while the ring is well filled
     static uint32_t prefetch_checked = 0;

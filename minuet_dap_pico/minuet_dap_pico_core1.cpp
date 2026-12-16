@@ -915,7 +915,7 @@ static void spectrum_service()
         return;
     }
     last = now;
-    uint32_t rate = sampling_rate_pre;
+    uint32_t rate = bus_rate; // the ring holds audio at the bus rate (upsampled)
     uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
     float g = audio_out_get_gain();
     uint32_t ms_l = 0, ms_r = 0, pk_l = 0, pk_r = 0;
@@ -1435,6 +1435,8 @@ static void remember_ui()
     u.spec_style = g_player.spectrum_style();
     u.display_off = display_off_sel;
     u.soft_volume = softvol ? 1 : 0;
+    u.upsampling = upsampling_mode;
+    u.ups_filter = upsampling_filter;
     if (!(u == ui_saved))
     {
         ui_saved = u;
@@ -1442,9 +1444,35 @@ static void remember_ui()
     }
 }
 static const int sys_volume_row = sys_spec_first + ui::spectrum_styles + 1;
-static const int sys_hw_first = sys_volume_row + 2;
+// rows after the upsampling settings (shown for DACs fed I2S only): set by
+// system_build()
+static int sys_ups_row = -1, sys_ups_filter_row = -1;
+static int sys_hw_first = sys_volume_row + 2;
 static bool hw_settings_dirty = false;
-static const int sys_flash_row = sys_hw_first + hw_settings_num + 1;
+static int sys_flash_row = sys_hw_first + hw_settings_num + 1;
+
+// upsampling: names and notes (shown under the setting)
+static const char *const ups_mode_names[3] = {"オフ", "2倍", "4倍"};
+static const char *const ups_filter_names[3] = {"シャープ", "スロー", "最小位相"};
+static const char *const ups_mode_notes[3][3] = {
+    {"44.1/48kHzの曲を2倍か", "4倍にしてDACへ送ります", ""},
+    {"出力 88.2/96kHz", "CPU負荷：中", "変更時は一瞬途切れます"},
+    {"出力 176.4/192kHz", "CPU負荷：大 250MHz推奨", "音切れ時は2倍かオフに"},
+};
+static const char *const ups_filter_notes[3][2] = {
+    {"直線位相・急峻な標準型", "20kHzまで平坦"},
+    {"直線位相・緩やかな減衰", "20kHzで-1.7dB 超高域が残る"},
+    {"プリエコーなし(IIR)", "位相は高域で回ります"},
+};
+static const char *ups_quick_hint(bool filter_row)
+{
+    if (filter_row)
+    {
+        static const char *const h[3] = {"直線位相・急峻な標準型", "緩やかな減衰・柔らかめ", "プリエコーなし"};
+        return h[upsampling_filter % 3];
+    }
+    return "44.1/48kHzの曲のみ有効";
+}
 
 static const char *hw_setting_label(int i)
 {
@@ -1518,11 +1546,58 @@ static void system_build()
     it.label = "音量調整";
     it.value = softvol ? "デジタル" : "DAC";
     sys_items.push_back(it);
+    auto note = [&](const char *t) {
+        if (t[0])
+        {
+            ui::ListItem n;
+            n.kind = ui::list_info;
+            n.label = t;
+            sys_items.push_back(n);
+        }
+    };
+    sys_ups_row = sys_ups_filter_row = -1;
+    if (upsampling_available())
+    {
+        int m = upsampling_mode % 3, f = upsampling_filter % 3;
+        it = ui::ListItem();
+        it.kind = ui::list_value;
+        it.label = "アップサンプル";
+        it.value = ups_mode_names[m];
+        sys_ups_row = (int)sys_items.size();
+        sys_items.push_back(it);
+        for (const char *t : ups_mode_notes[m])
+        {
+            note(t);
+        }
+        if (m > 0)
+        {
+            it = ui::ListItem();
+            it.kind = ui::list_value;
+            it.label = "フィルタ";
+            it.value = ups_filter_names[f];
+            sys_ups_filter_row = (int)sys_items.size();
+            sys_items.push_back(it);
+            for (const char *t : ups_filter_notes[f])
+            {
+                note(t);
+            }
+        }
+    }
+    else if (!usb_dac_mode)
+    {
+        it = ui::ListItem();
+        it.kind = ui::list_info;
+        it.label = "アップサンプル";
+        it.value = "対象外";
+        sys_items.push_back(it);
+        note("I2C制御のDACでは使えません");
+    }
 
     it = ui::ListItem();
     it.kind = ui::list_header;
     it.label = "ハードウェア（再起動で反映）";
     sys_items.push_back(it);
+    sys_hw_first = (int)sys_items.size();
     for (int i = 0; i < hw_settings_num; i++)
     {
         it = ui::ListItem();
@@ -1539,6 +1614,7 @@ static void system_build()
     it = ui::ListItem();
     it.kind = ui::list_action;
     it.label = "書き換えモード（UF2）";
+    sys_flash_row = (int)sys_items.size();
     sys_items.push_back(it);
 
     it = ui::ListItem();
@@ -1611,9 +1687,22 @@ static void system_build_diag()
         snprintf(u, sizeof(u), "%lu回", (unsigned long)dropouts);
         info("音切れ", u);
         // diagnosis of the playback (for reports)
-        snprintf(u, sizeof(u), "%luHz %s", (unsigned long)sampling_rate_pre,
+        snprintf(u, sizeof(u), "%luHz %s", (unsigned long)bus_rate,
                  audio_out_started() ? "出力中" : (audio_out_running() ? "準備中" : "停止"));
         info("出力", u);
+        int uf = audio_out_upsampling_factor();
+        if (uf > 1)
+        {
+            // share of the time spent upsampling since the last refresh
+            static uint32_t busy_prev = 0, t_prev = 0;
+            uint32_t busy = audio_out_upsampler_busy_us(), t = time_us_32();
+            uint32_t load = (t != t_prev) ? (uint32_t)((uint64_t)(busy - busy_prev) * 100 / (t - t_prev)) : 0;
+            busy_prev = busy;
+            t_prev = t;
+            snprintf(u, sizeof(u), "%d倍 負荷%lu%%", uf, (unsigned long)load);
+            info("アップサンプル", u);
+            info("フィルタ", ups_filter_names[upsampling_filter % 3]);
+        }
         snprintf(u, sizeof(u), "%lu%%", (unsigned long)(audio_out_buffered_frames() * 100 / AUDIO_OUT_RING_FRAMES));
         info("バッファ", u);
         snprintf(u, sizeof(u), "%s / 誤り%lu",
@@ -1727,6 +1816,20 @@ static void system_change(int dir)
     else if (sys_sel == sys_display_off_row)
     {
         display_off_sel = (display_off_sel + dir + display_off_choices) % display_off_choices;
+        ui_settings_dirty = true;
+        system_screen();
+    }
+    else if ((sys_sel == sys_ups_row) && (sys_ups_row >= 0))
+    {
+        upsampling_mode = (upsampling_mode + dir + 3) % 3;
+        upsampling_changed = true; // core0 applies it to the playing track
+        ui_settings_dirty = true;
+        system_screen();
+    }
+    else if ((sys_sel == sys_ups_filter_row) && (sys_ups_filter_row >= 0))
+    {
+        upsampling_filter = (upsampling_filter + dir + 3) % 3;
+        upsampling_changed = true;
         ui_settings_dirty = true;
         system_screen();
     }
@@ -2336,6 +2439,8 @@ enum QuickId
     qm_shuffle,
     qm_bright,
     qm_filter,
+    qm_ups,
+    qm_ups_filter,
 };
 static vector<ui::ListItem> qm_items;
 static vector<int> qm_ids; // QuickId per row (-1: header)
@@ -2379,6 +2484,14 @@ static void quick_build()
     {
         row(qm_filter, ui::icon_sliders, trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter)));
     }
+    if (upsampling_available())
+    {
+        row(qm_ups, ui::icon_wave, string("アップサンプル ") + ups_mode_names[upsampling_mode % 3]);
+        if (upsampling_mode > 0)
+        {
+            row(qm_ups_filter, ui::icon_sliders, string("フィルタ ") + ups_filter_names[upsampling_filter % 3]);
+        }
+    }
     if (qm_sel < 1 || qm_sel >= (int)qm_items.size())
     {
         qm_sel = 1;
@@ -2388,7 +2501,10 @@ static void quick_build()
 static void quick_draw()
 {
     quick_build();
-    ui::list_draw(qm_items, qm_sel, 0, "R←→変更 R押す/L←閉じる");
+    int id = (qm_sel >= 0 && qm_sel < (int)qm_ids.size()) ? qm_ids[qm_sel] : -1;
+    // the upsampling rows show a note in place of the key guide
+    ui::list_draw(qm_items, qm_sel, 0,
+                  (id == qm_ups || id == qm_ups_filter) ? ups_quick_hint(id == qm_ups_filter) : "R←→変更 R押す/L←閉じる");
 }
 
 static void quick_open_menu()
@@ -2432,6 +2548,14 @@ static void quick_change(int dir)
         status_draw();
         break;
     }
+    case qm_ups:
+        upsampling_mode = (upsampling_mode + dir + 3) % 3;
+        upsampling_changed = true; // core0 applies it to the playing track
+        break;
+    case qm_ups_filter:
+        upsampling_filter = (upsampling_filter + dir + 3) % 3;
+        upsampling_changed = true;
+        break;
     case qm_bright:
         brightness_select -= dir; // right: brighter
         if (brightness_select < 0)
@@ -3109,6 +3233,8 @@ void core1()
         brightness_select = (u.brightness < brightness_levels) ? u.brightness : 0;
         display_off_sel = (u.display_off < display_off_choices) ? u.display_off : 0;
         softvol = (u.soft_volume == 1);
+        upsampling_mode = u.upsampling;
+        upsampling_filter = u.ups_filter;
         volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;
     }

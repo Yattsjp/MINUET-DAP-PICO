@@ -145,7 +145,14 @@ extern volatile bool seeking;
 extern volatile bool seek;
 
 extern uint8_t bit_pre;
-extern uint32_t sampling_rate_pre;
+extern uint32_t sampling_rate_pre; // rate of the current track
+extern uint32_t bus_rate;          // rate of the I2S bus (track rate x upsampling)
+// upsampling for DACs that are fed I2S only (System / quick menu)
+extern int upsampling_mode;               // 0 off, 1 x2, 2 x4
+extern int upsampling_filter;             // ups_filter_* (audio/upsampler.h)
+extern volatile bool upsampling_changed;  // core1 -> core0: apply now
+bool upsampling_available();
+int upsampling_factor(uint32_t rate);
 extern volatile bool decoder_begin_ok; // the last track's decoder started
 
 // recent playback events (core0 writes, the System screen shows them)
@@ -196,11 +203,13 @@ struct UiSettings
     int spec_style = 0;   // spectrum style of the spectrum view
     int display_off = 0;  // automatic display off: index of the time choice
     int soft_volume = 0;  // 1: digital volume instead of the DAC's
+    int upsampling = 0;   // 0 off, 1 x2, 2 x4 (DACs fed I2S only)
+    int ups_filter = 0;   // 0 sharp, 1 slow, 2 minimum phase
     bool operator==(const UiSettings &o) const
     {
         return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
                view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
-               soft_volume == o.soft_volume;
+               soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter;
     }
 };
 void settings_save_later_ui(const UiSettings &u);

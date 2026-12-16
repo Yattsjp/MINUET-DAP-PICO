@@ -20,11 +20,18 @@
 #include "i2c_devices.h"
 #include "playlist.h"
 #include "heap_util.h"
+#include "upsampler.h"
 #include <cstdarg>
 
 volatile file_type audio_type_pre = file_start; // format of the current decoder
 uint8_t bit_pre = 0;
-uint32_t sampling_rate_pre = 0;                 // rate the bus runs at
+uint32_t sampling_rate_pre = 0;                 // rate of the current track
+uint32_t bus_rate = 0;                          // rate the bus runs at (x upsampling)
+
+// upsampling (System / quick menu): 0 off, 1 x2, 2 x4; filter ups_filter_*
+int upsampling_mode = 0;
+int upsampling_filter = ups_filter_sharp;
+volatile bool upsampling_changed = false; // core1: apply to the playing track
 
 SdSource *source = NULL;
 AudioDecoder *decoder = NULL;
@@ -100,6 +107,7 @@ uint32_t volume_hold_until = 0;
 // new sample rate: let the queued audio finish, then change the clocks
 static void restart_bus(uint32_t rate)
 {
+    bus_rate = rate;
     if (audio_out_running())
     {
         audio_out_flush();
@@ -253,10 +261,12 @@ void start_current_track()
     // Same rate: the bus keeps running and the new track follows the queued
     // end of the previous one without a gap. The bit depth needs nothing.
     const uint32_t rate = pico_tag1->sampling_rate;
-    if ((rate != sampling_rate_pre) || !audio_out_running())
+    const int factor = upsampling_factor(rate);
+    if ((rate * (uint32_t)factor != bus_rate) || !audio_out_running())
     {
-        restart_bus(rate);
+        restart_bus(rate * (uint32_t)factor);
     }
+    audio_out_set_upsampling(factor, upsampling_filter);
     bit_pre = pico_tag1->bits_per_sample;
     sampling_rate_pre = rate;
     audio_type_pre = type;
@@ -345,6 +355,51 @@ static uint32_t byte_position(uint32_t ms, bool align_to_frame)
         }
     }
     return pos;
+}
+
+// ---------------------------------------------------------------------------
+// upsampling
+// ---------------------------------------------------------------------------
+
+// Only for DACs that are fed I2S alone: a DAC set up over I2C has filters
+// of its own to choose from.
+bool upsampling_available()
+{
+    return (dac1 != NULL) && (dac1->get_dac() == dac_general_i2s) && !usb_dac_mode;
+}
+
+// factor for a track of `rate` Hz: 44.1 / 48 kHz only (the upsampler would
+// be too heavy for higher rates)
+int upsampling_factor(uint32_t rate)
+{
+    if (!upsampling_available() || (upsampling_mode <= 0) || ((rate != 44100) && (rate != 48000)))
+    {
+        return 1;
+    }
+    return (upsampling_mode == 1) ? 2 : 4;
+}
+
+// the setting changed while a track plays: change the clocks if the output
+// rate is different and continue at the current time (like a seek)
+void apply_upsampling()
+{
+    if (!music_playing || !decoder || (sampling_rate_pre == 0))
+    {
+        return; // used by the next track
+    }
+    const int factor = upsampling_factor(sampling_rate_pre);
+    if ((factor == audio_out_upsampling_factor()) && (upsampling_filter == ups_filter()))
+    {
+        return;
+    }
+    drop_queued_audio();
+    const uint32_t out = sampling_rate_pre * (uint32_t)factor;
+    if (out != bus_rate)
+    {
+        restart_bus(out);
+    }
+    audio_out_set_upsampling(factor, upsampling_filter);
+    seek_playback();
 }
 
 // core1 has moved play_start to the wanted time

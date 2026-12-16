@@ -172,6 +172,7 @@ void audio_task_pico(int resolution, int sample_rate)
         nominal_fb = (uint32_t)(((uint64_t)sample_rate << 16) / 1000);
         fb_pending = true;
         audio_out_stop();
+        audio_out_set_upsampling(1, 0); // never in the USB-DAC mode
         set_clocks(sample_rate);
         sleep_ms(20); // let the clocks settle
         dac1->after_clock_change();

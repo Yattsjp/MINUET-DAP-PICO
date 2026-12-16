@@ -21,6 +21,7 @@ bool is_audio_name(const string &name);
 void start_current_track();      // open and start musics[music_select]
 void stop_playback();            // user stop (core1 request)
 void seek_playback();            // to the time core1 has set in play_start
+void apply_upsampling();         // the upsampling setting changed (core0)
 void track_finished();           // decoder reached the end of the track
 void playback_finished();        // nothing more to play
 void play_next_repeat_all();     // repeat-all: next file in the tree

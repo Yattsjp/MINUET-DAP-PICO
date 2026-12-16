@@ -55,8 +55,17 @@ void audio_out_clear(void);
 // Pad the last partial period with silence so that it gets played.
 void audio_out_flush(void);
 
-// Frames that can be written right now.
+// Frames that can be written right now (at the rate of the written audio:
+// with upsampling, the ring holds `factor` times as many frames).
 uint32_t audio_out_free_frames(void);
+
+// Upsampling of everything written from now on: factor 1 (off), 2 or 4,
+// filter: ups_filter_* (upsampler.h). The filter state is cleared when one
+// of them changes. The bus must run at the written rate x factor.
+void audio_out_set_upsampling(int factor, int filter);
+int audio_out_upsampling_factor(void);
+// time spent upsampling, microseconds (running total, for the load display)
+uint32_t audio_out_upsampler_busy_us(void);
 
 // Frames that are buffered and not yet played.
 uint32_t audio_out_buffered_frames(void);
