@@ -26,6 +26,8 @@
 #ifndef MINUET_DAP_PICO_H
 #define MINUET_DAP_PICO_H
 
+// FW_NAME and the two firmware images: version_minuet_dap_pico.h
+
 #include <stdio.h>
 #include <string>
 #include <string.h>

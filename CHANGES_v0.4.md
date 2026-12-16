@@ -1170,3 +1170,20 @@ DAP 側で 2 倍 / 4 倍にしてから送り、可聴帯域のフィルタ特�
   USB 給電中は ADC が約 4.4 V 以上を読むので発動しない。
 - USB 給電中の電池表示：PCA9536 で USB 給電中とわかるときは、電圧の代わりに
   「USB」と表示する（充電中・完了・停止中・エラーの区別は電池アイコンで）。
+
+## 63. Pico Pi DAP Zero シリーズ用の UF2（PPDZ）を別に作る
+
+同じソースから 2 つのファームウェアを作るようにしました（`MINUET_PPDZ` の有無）。
+
+| | MINUET_DAP_PICO.uf2 | MINUET_DAP_PICO_PPDZ.uf2 |
+|---|---|---|
+| 対象 | MINUET DAP PICO 基板 | Pico Pi DAP Zero シリーズ（標準基板・Model B） |
+| 名前（起動画面・USB） | MINUET DAP PICO | MINUET DAP PICO (PPDZ) |
+| 充電制御（PCA9536） | あり（見つかったとき） | なし（探さない） |
+| 低電圧の警告・停止 | あり | なし（しきい値が新しい基板の電源向けのため） |
+| バックライト PWM | 約 25 kHz | 約 2 MHz（元のまま） |
+| USB の申告電流 | 500 mA | 100 mA（元のまま） |
+| SD の設定フォルダ | .minuet_dap_pico | .ppdap（元のファームウェアと同じ名前） |
+
+それ以外（再生・アップサンプリング・UI・DAC / クロックの自動検出・外部クロック
+基板・FPGA ΔΣ DAC など）は共通です。Si5351A の駆動力は両方とも 8 mA（標準）。

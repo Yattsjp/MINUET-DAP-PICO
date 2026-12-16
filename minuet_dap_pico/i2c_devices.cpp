@@ -36,7 +36,7 @@
 
 string dac_data_string[12] = {
     "",
-    "        MINUET DAP PICO", // " Model B" added at start-up
+    "        " FW_NAME, // " Model B" added at start-up
     "            I2S DAC",
     "",
     version_minuet_dap_pico,

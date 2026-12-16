@@ -8,10 +8,14 @@ add_subdirectory(uac2)
 add_subdirectory(DAC)
 add_subdirectory(audio)
 
-#-- MINUET DAP PICO: one firmware for the Pico Pi DAP Zero boards --
+#-- Two firmware images from the same sources --
+#   MINUET_DAP_PICO       the MINUET DAP PICO boards
+#   MINUET_DAP_PICO_PPDZ  the Pico Pi DAP Zero series (MINUET_PPDZ: no charge
+#                         control / low battery standby, original backlight
+#                         PWM and USB current, settings in .ppdap)
 # (standard / Model B / external clock board / FPGA delta-sigma DAC are
 #  found at start-up or chosen on the System screen)
-add_executable(MINUET_DAP_PICO
+set(MINUET_SOURCES
         player_main.cpp
         player_engine.cpp
         player_settings.cpp
@@ -31,13 +35,14 @@ add_executable(MINUET_DAP_PICO
         charger.cpp
         )
 
-target_link_libraries(MINUET_DAP_PICO pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg pngle)
-
-# a failed malloc returns NULL (the decoders stop with an error) instead of
-# stopping the whole player
-target_compile_definitions(MINUET_DAP_PICO PRIVATE PICO_MALLOC_PANIC=0)
-
-pico_enable_stdio_usb(MINUET_DAP_PICO 1)
-
-pico_add_extra_outputs(MINUET_DAP_PICO)
+foreach(fw MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
+  add_executable(${fw} ${MINUET_SOURCES})
+  target_link_libraries(${fw} pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg pngle)
+  # a failed malloc returns NULL (the decoders stop with an error) instead of
+  # stopping the whole player
+  target_compile_definitions(${fw} PRIVATE PICO_MALLOC_PANIC=0)
+  pico_enable_stdio_usb(${fw} 1)
+  pico_add_extra_outputs(${fw})
+endforeach()
+target_compile_definitions(MINUET_DAP_PICO_PPDZ PRIVATE MINUET_PPDZ=1)
 #-------------------------------------

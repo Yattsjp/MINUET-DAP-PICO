@@ -125,7 +125,11 @@ uint32_t system_bat_time = 0;
 
 string pmp_file = "file.txt";
 string pmp_file2 = "file2.txt";
+#ifdef MINUET_PPDZ
+string pmp_path = ".ppdap"; // settings folder on the SD card (as the original firmware)
+#else
 string pmp_path = ".minuet_dap_pico"; // settings folder on the SD card
+#endif
 string pmp_vol = "volume.txt";
 string pmp_playing_mode = "playing_mode.txt";
 
@@ -1674,7 +1678,11 @@ static void system_build()
     }
     else
     {
+#ifdef MINUET_PPDZ
+        info("Board", board_model_b ? "PPDZ Model B" : "PPDZ 標準");
+#else
         info("Board", board_model_b ? "Model B" : "Standard");
+#endif
     }
     info("Version", trim(dac_data_string[4]));
     info("DAC", trim(dac_data_string[2]));
@@ -3325,6 +3333,9 @@ static void low_battery_standby()
 
 static void low_battery_service()
 {
+#ifdef MINUET_PPDZ
+    return; // the levels are for the MINUET DAP PICO boards
+#endif
     static uint32_t checked = 0, low_since = 0;
     static bool warned = false;
     uint32_t now = now_ms();

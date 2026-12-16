@@ -103,11 +103,17 @@ uint8_t const * tud_descriptor_device_cb(void)
 //---------------------------------------------------
 
 
-uint8_t const desc_configuration[] =
+// names and current of the firmware image (player_main.cpp)
+extern const char usb_device_name[];
+extern const char usb_dac_name[];
+extern const char usb_mic_name[];
+extern const uint16_t usb_max_power_ma;
+
+uint8_t desc_configuration[] =
 {
     // Interface count, string index, total length, attribute, power in mA
-    // 500 mA: the charger of the MINUET DAP PICO board draws up to that
-    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x00, 500),
+    // (the power is set from usb_max_power_ma below)
+    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x00, 100),
 
     // Interface number, string index, EP Out & EP In address, EP size
     TUD_AUDIO_SPEAKER_STEREO_FB_DESCRIPTOR(ITF_NUM_AUDIO_STREAMING_SPK, EPNUM_AUDIO_OUT, EPNUM_AUDIO_IN | 0x80),
@@ -122,6 +128,7 @@ uint8_t const desc_configuration[] =
 uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
 {
   (void)index; // for multiple configurations
+  desc_configuration[8] = (uint8_t)(usb_max_power_ma / 2); // bMaxPower, 2 mA units
   return desc_configuration;
 }
 
@@ -163,11 +170,11 @@ uint8_t const* tud_descriptor_device_qualifier_cb(void)
 char const* string_desc_arr [] =
 {
   (const char[]) { 0x09, 0x04 },  // 0: is supported language is English (0x0409)
-  "MINUET DAP PICO",              // 1: Manufacturer
-  "MINUET DAP PICO",              // 2: Product
+  usb_device_name,                // 1: Manufacturer
+  usb_device_name,                // 2: Product
   "000001",                       // 3: Serials, should use chip ID
-  "MINUET DAP PICO USB DAC",      // 4: Audio Interface
-  "MINUET DAP PICO Microphone",   // 5: Audio Interface
+  usb_dac_name,                   // 4: Audio Interface
+  usb_mic_name,                   // 5: Audio Interface
 };
 
 static uint16_t _desc_str[32];

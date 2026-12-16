@@ -70,6 +70,9 @@ static bool configure(bool stop_charging)
 
 bool charger_probe()
 {
+#ifdef MINUET_PPDZ
+    return false; // the Pico Pi DAP Zero series has no charge control
+#endif
     bus = get_i2c_port(sda_pin2, scl_pin2);
     for (int t = 0; t < 3; t++)
     {

@@ -27,6 +27,19 @@
 #define VERSION_MINUET_DAP_PICO_H
 
 #include <string>
+
+// Two firmware images are built from these sources (CMakeLists.txt):
+//   MINUET_DAP_PICO.uf2       the MINUET DAP PICO boards (charge control,
+//                             low battery standby, 25 kHz backlight PWM, ...)
+//   MINUET_DAP_PICO_PPDZ.uf2  the Pico Pi DAP Zero series (standard, Model B):
+//                             MINUET_PPDZ is defined, the parts that depend on
+//                             the new boards are left out and the original
+//                             behaviour is kept
+#ifdef MINUET_PPDZ
+#define FW_NAME "MINUET DAP PICO (PPDZ)"
+#else
+#define FW_NAME "MINUET DAP PICO"
+#endif
 using namespace std;
 
 static const string version_minuet_dap_pico = "      Version 0.4.0-beta";

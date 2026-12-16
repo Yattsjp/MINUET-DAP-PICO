@@ -21,6 +21,16 @@
 #include "charger.h"
 #include "hardware/clocks.h"
 
+// USB names and current (uac2/usb_descriptors.cpp)
+extern const char usb_device_name[] = FW_NAME;
+extern const char usb_dac_name[] = FW_NAME " USB DAC";
+extern const char usb_mic_name[] = FW_NAME " Microphone";
+#ifdef MINUET_PPDZ
+extern const uint16_t usb_max_power_ma = 100; // as the original firmware
+#else
+extern const uint16_t usb_max_power_ma = 500; // the charger of the board draws up to that
+#endif
+
 // ---------------------------------------------------------------------------
 // system clock: 200 MHz at 1.15 V gives the decoders headroom (FLAC 192 kHz /
 // 24 bit). The I2S bus is clocked from outside, so no audio clock changes.
@@ -103,7 +113,7 @@ static void start_dac_and_clock()
     board_model_b = (hw_settings[hw_board] == 0) ? model_b_found : (hw_settings[hw_board] == 2);
     if (board_model_b)
     {
-        dac_data_string[1] = "    MINUET DAP PICO Model B";
+        dac_data_string[1] = "    " FW_NAME " Model B";
     }
 
     // ---- clock generator and DAC bus ----
@@ -210,9 +220,12 @@ static void start_backlight()
     gpio_set_function(TFT_BL, GPIO_FUNC_PWM);
     pwm_config cfg = pwm_get_default_config();
     pwm_config_set_wrap(&cfg, 100); // level = brightness in %
+#ifndef MINUET_PPDZ
     // about 25 kHz (above hearing, few switching edges for the slow
-    // backlight transistor), from the system clock (200 / 250 MHz)
+    // backlight transistor of the MINUET DAP PICO board), from the system
+    // clock (200 / 250 MHz); the Pico Pi DAP Zero keeps its original 2 MHz
     pwm_config_set_clkdiv(&cfg, (float)clock_get_hz(clk_sys) / (25000.0f * 101.0f));
+#endif
     pwm_init(pwm_gpio_to_slice_num(TFT_BL), &cfg, true);
     pwm_set_gpio_level(TFT_BL, 0);  // core1 switches it on
 }
