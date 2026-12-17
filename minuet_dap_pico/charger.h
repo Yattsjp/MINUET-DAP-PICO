@@ -2,7 +2,7 @@
 // Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Charge control of the MINUET DAP PICO (Si5351A) board: a PCA9536 I2C
- * GPIO expander (0x41) on the on-board I2C bus (GPIO 24 / 25, the bus of the
+ * GPIO expander (0x41) on the on-board I2C bus (MINUET_PIN_CLK_SDA / SCL, the bus of the
  * Si5351A):
  *
  *   IO0  out  CHG_DIS   H = charging stopped (charger CE), L = may charge

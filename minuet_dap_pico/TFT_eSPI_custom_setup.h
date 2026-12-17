@@ -123,12 +123,13 @@
 
 // For the Pico use these #define lines
 #define TFT_MISO  -1
-#define TFT_MOSI  7
-#define TFT_SCLK  6
-#define TFT_CS   22  // Chip select control pin
-#define TFT_DC   4  // Data Command control pin
+// GPIO numbers: boards/board_pins.h
+#define TFT_MOSI  MINUET_PIN_LCD_MOSI
+#define TFT_SCLK  MINUET_PIN_LCD_SCK
+#define TFT_CS   MINUET_PIN_LCD_CS  // Chip select control pin
+#define TFT_DC   MINUET_PIN_LCD_DC  // Data Command control pin
 #define TFT_RST  -1  // Reset pin (could connect to Arduino RESET pin)
-#define TFT_BL   5  // LED back-light
+#define TFT_BL   MINUET_PIN_LCD_BL  // LED back-light
 
 //#define TOUCH_CS 21     // Chip select pin (T_CS) of touch screen
 

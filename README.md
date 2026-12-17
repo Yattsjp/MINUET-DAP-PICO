@@ -50,10 +50,10 @@ make -j
 ```
 
 The first `cmake` run fetches and builds picotool (it makes the UF2 files).
-The images above are for the RP2040. A trial build for the RP2350 (the coming
-MINUET DAP PICO board; its pin map is not in the firmware yet):
-`cmake .. -DPICO_PLATFORM=rp2350-arm-s -DPICO_BOARD=pico2` in another build
-folder.
+The images above are for the RP2040. For the coming MINUET DAP PICO board
+(RP2354B, S02 draft) build in another folder with
+`cmake .. -DPICO_PLATFORM=rp2350-arm-s` (its board header and pins are chosen
+automatically). GPIO numbers: `minuet_dap_pico/boards/` (see HARDWARE_NOTES.md).
 
 Two firmware images are written to `build/minuet_dap_pico/`:
 

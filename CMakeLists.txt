@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.12)
 
+# RP2350 (cmake -DPICO_PLATFORM=rp2350-arm-s): the MINUET DAP PICO RP2354B
+# board, its pico-sdk board header is minuet_dap_pico/boards/sdk
+if(PICO_PLATFORM MATCHES "^rp2350" AND NOT PICO_BOARD)
+  set(PICO_BOARD minuet_dap_pico_s02)
+endif()
+list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/minuet_dap_pico/boards/sdk)
+
 include(pico_sdk_import.cmake)
 
 project(PicoPiDAP)
@@ -30,12 +37,16 @@ set(INCLUDE_DIR
   ${PICO_SDK_PATH}
 )
 
+# GPIO numbers of the board: minuet_dap_pico/boards/board_pins.h, included
+# into every C / C++ file (the libraries too). The RP2350 build is the coming
+# MINUET DAP PICO board (RP2354B, S02 draft); the RP2040 build the Pico Pi DAP
+# Zero series and the MINUET DAP PICO (Si5351A) boards up to rev 0.4.
+if(PICO_PLATFORM MATCHES "^rp2350")
+  add_compile_definitions(MINUET_BOARD_S02=1)
+endif()
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/minuet_dap_pico/boards/board_pins.h>")
+
 add_compile_definitions(
-        PICO_AUDIO_I2S_CLOCK_PIN_BASE=19
-        PICO_AUDIO_I2S_DATA_PIN=18
-        PICO_SD_CLK_PIN=10
-        PICO_SD_CMD_PIN=11
-        PICO_SD_DAT0_PIN=12
         ARDUINO_ARCH_RP2040
         sdio_4pin=1
         CFG_TUSB_MCU=OPT_MCU_RP2040

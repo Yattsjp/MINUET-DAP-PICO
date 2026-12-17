@@ -1226,3 +1226,29 @@ DAP 側で 2 倍 / 4 倍にしてから送り、可聴帯域のフィルタ特�
   cmake で SDK が取得・ビルドする。pico-sdk 1.3.1 用のパッチは削除。
 - 実機での確認が必要：USB-DAC（Windows / macOS / Linux での再生と音切れ）、
   SD の読み込み、起動、各ボードの検出。
+
+## 65. GPIO 番号をヘッダーに集約・RP2354B（S02 案）のピン割り当て
+
+- ファームウェアの GPIO 番号を `minuet_dap_pico/boards/` のヘッダーにまとめた
+  （プログラムには番号を書かない）。基板設計の途中でピンが変わっても、
+  ヘッダーを直すだけで済む。
+  - `pins_ppdz.h`：RP2040（Pico Pi DAP Zero シリーズ、rev 0.4 までの MINUET 基板）
+  - `pins_minuet_s02.h`：RP2354B の新基板（S02 回路図の minuet_s02_pins.h から）
+  - `board_pins.h`：どちらかを選び、SD / I2S / 液晶のライブラリが使う名前
+    （PICO_SD_*、PICO_AUDIO_I2S_*、TFT_*）もここから決める。CMake で全ファイルに
+    読み込ませる（-include）。
+  - ビルド時の検査：SD の DAT0〜3 が連続、I2S の BCK = LRCK + 1、SD・I2S・液晶の
+    D/C と CS が GPIO 0〜31（PIO の GPIO ベース 0、32 bit のマスクで操作して
+    いるため）、I2C の SDA が偶数番号で SCL がその次。
+  - RP2040 の 2 つの UF2 は、集約の前後でバイナリが完全に同じ（動作は変わらない）。
+- RP2350 でビルドすると（`-DPICO_PLATFORM=rp2350-arm-s`）、新基板の pico-sdk 用
+  ボード定義（`boards/sdk/minuet_dap_pico_s02.h`：RP2354B、GPIO 48 本、内蔵
+  フラッシュ 2 MB、12 MHz 水晶、LED・UART なし）と S02 のピンが自動で選ばれる。
+  この基板は常に Model B 型（オンボードの I2C に Si5351A と PCA9536）として扱い、
+  ホールドは GPIO 0。
+- S02 の割り当てで確認したこと：SD ドライバは CLK・CMD・DAT0 を別々に受け取る
+  ので、CLK / CMD がデータ線の後ろにあっても変更は不要。I2C は GPIO 32 / 33 が
+  I2C0、34 / 35 が I2C1 で、ファームウェアの割り当てと一致。電池電圧は
+  GPIO 43 = ADC 3（RP2040 の GPIO 29 と同じチャンネル番号）。ファームウェアは
+  SD に PIO1、I2S に PIO0 を使う（回路図の候補と逆だが、どちらでも動く）。
+- 新基板用の UF2 はまだ配布しない（基板がないため実機未確認）。

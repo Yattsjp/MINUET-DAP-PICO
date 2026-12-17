@@ -111,7 +111,7 @@ volatile uint32_t pause_time = 0;
 
 volatile bool let_music_stop = false;
 
-uint8_t buttons_pin[10] = {8, 21, 0, 27, 26, 17, 9, 16, 1, 28};
+uint8_t buttons_pin[10] = MINUET_BUTTON_PINS; // boards/board_pins.h
 
 
 float conversion_factor = 3.3f / (1 << 12);
@@ -263,7 +263,11 @@ static uint32_t vol_highlight_until = 0;
 // hold switch on (pin pulled to GND): keys locked
 static bool hold_on()
 {
-    return board_model_b && !gpio_get(hold_pin_model_b);
+#if MINUET_HOLD_ONLY_MODEL_B
+    return board_model_b && !gpio_get(hold_pin);
+#else
+    return !gpio_get(hold_pin);
+#endif
 }
 
 static void status_draw()
@@ -3390,8 +3394,8 @@ void core1()
 {
     // ADC for battery voltage sensing
     adc_init();
-    adc_gpio_init(29);
-    adc_select_input(3);
+    adc_gpio_init(MINUET_PIN_VBAT_SENSE);
+    adc_select_input(MINUET_VBAT_ADC_CHANNEL);
 
     // tft
     tft.init();
@@ -3427,9 +3431,9 @@ void core1()
     // Raspberry Pi Pico GPIO 23 sets the power supply mode: not touched)
     if (board_model_b)
     {
-        gpio_init(hold_pin_model_b); // its slide switch
-        gpio_set_dir(hold_pin_model_b, GPIO_IN);
-        gpio_pull_up(hold_pin_model_b);
+        gpio_init(hold_pin); // its slide switch
+        gpio_set_dir(hold_pin, GPIO_IN);
+        gpio_pull_up(hold_pin);
     }
     last_activity_ms = now_ms();
 

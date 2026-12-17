@@ -11,6 +11,35 @@ Pin use of the firmware, for the schematic of a new board.
 > (b) I2C の GPIO エキスパンダ（例：PCA9536 / TCA9534、I2C は GPIO 2 / 3）を使う、
 > (c) GPIO 23〜25 が使える RP2040 基板（Model B と同じ）にする、のどれかが必要。
 
+All GPIO numbers of the firmware are in `minuet_dap_pico/boards/` (one header per
+board; the program has no pin numbers of its own). ファームウェアの GPIO 番号は
+すべて `minuet_dap_pico/boards/` のヘッダーにまとめてある（基板ごとに 1 つ）。
+
+- `pins_ppdz.h` — RP2040: Pico Pi DAP Zero series, MINUET DAP PICO (Si5351A) up to rev 0.4
+- `pins_minuet_s02.h` — RP2354B: the coming MINUET DAP PICO board (S02 draft)
+- `board_pins.h` — chooses one (RP2350 build = S02) and checks the rules below
+
+Rules checked at build time: SD DAT0..3 consecutive; I2S BCK = LRCK + 1; SD, I2S
+and LCD DC / CS on GPIO 0..31 (PIO GPIO base 0, 32-bit SIO masks); I2C SDA on an
+even GPIO with SCL right after it.
+
+## MINUET DAP PICO, RP2354B (S02 draft)
+
+| GPIO | Use |
+|---|---|
+| 0 | Hold switch (to GND = hold) |
+| 1 / 3 / 4 / 5 / 6 | Right stick: right / down / up / push / left |
+| 20 / 21 / 22 / 23 / 24 | Left stick: right / down / up / push / left |
+| 2 | LCD backlight (PWM) |
+| 16 / 17 / 18 / 19 | LCD D/C, CS (software), SPI0 SCK, MOSI |
+| 8 / 9 / 10 / 11 | SD DAT0..3 (4-bit SDIO on a PIO) |
+| 12 / 13 | SD CLK / CMD |
+| 28 | I2S DATA (out) |
+| 29 / 30 | I2S LRCK / BCK (in, from the Si5351A) |
+| 32 / 33 | I2C0 SDA / SCL: on-board bus (Si5351A 0x60, PCA9536 0x41) |
+| 34 / 35 | I2C1 SDA / SCL: DAC bus |
+| 43 | Battery voltage (ADC 3) |
+
 ## Raspberry Pi Pico (standard board / 標準基板)
 
 | GPIO | Use / 用途 | Note |

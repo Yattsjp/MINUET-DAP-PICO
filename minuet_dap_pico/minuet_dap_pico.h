@@ -256,36 +256,18 @@ extern uint32_t mclk_48k;
 
 extern volatile bool wait_core1_setup;
 
-#ifdef i2c_sda_pin
-#define sda_pin i2c_sda_pin
-#else
-#define sda_pin 2
-#endif
+// GPIO numbers: boards/board_pins.h (included into every file by CMake)
+// DAC bus, and the on-board bus of the Model B type boards (Si5351A, PCA9536)
+#define sda_pin MINUET_PIN_I2C_SDA
+#define scl_pin MINUET_PIN_I2C_SCL
+#define sda_pin2 MINUET_PIN_CLK_SDA
+#define scl_pin2 MINUET_PIN_CLK_SCL
 
-#ifdef i2c_scl_pin
-#define scl_pin i2c_scl_pin
-#else
-#define scl_pin 3
-#endif
-
-// Model B: on-board Si5351A on its own I2C pins
-#ifdef i2c_sda_pin2
-#define sda_pin2 i2c_sda_pin2
-#else
-#define sda_pin2 24
-#endif
-
-#ifdef i2c_scl_pin2
-#define scl_pin2 i2c_scl_pin2
-#else
-#define scl_pin2 25
-#endif
-
-// Hold switch (all keys locked while it connects the pin to GND): the Model B
-// slide switch (GPIO 23). The SD card runs on a 4-bit bus (GPIO 12-15), so
-// a Raspberry Pi Pico has no free pin for one on the standard board (GPIO 14,
-// used before, is DAT2 of the card: it read the card's data as "hold").
-#define hold_pin_model_b 23
+// Hold switch (all keys locked while it connects the pin to GND):
+// MINUET_PIN_HOLD_SW. On the Pico Pi DAP Zero only the Model B has one (its
+// slide switch); the SD card uses GPIO 12-15 there (GPIO 14, used before, is
+// DAT2 of the card: it read the card's data as "hold").
+#define hold_pin MINUET_PIN_HOLD_SW
 
 // One firmware for every board: found at start-up, the System screen can
 // override it (hardware settings, 0 = automatic, used after a restart).

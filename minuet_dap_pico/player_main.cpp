@@ -110,7 +110,13 @@ static void start_dac_and_clock()
 {
     // ---- board ----
     bool model_b_found = detect_model_b();
+#ifdef MINUET_BOARD_FIXED_MODEL_B
+    // this board always has the on-board I2C bus (Si5351A, PCA9536)
+    (void)model_b_found;
+    board_model_b = true;
+#else
     board_model_b = (hw_settings[hw_board] == 0) ? model_b_found : (hw_settings[hw_board] == 2);
+#endif
     if (board_model_b)
     {
         dac_data_string[1] = "    " FW_NAME " Model B";
