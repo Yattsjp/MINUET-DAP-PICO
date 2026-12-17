@@ -16,8 +16,10 @@
 
 #include "usb_serial.h"
 
-static_assert(PICO_STDIO_USB_LOW_PRIORITY_IRQ > RTC_IRQ, ""); // note RTC_IRQ is currently the last one
 static mutex_t stdio_usb_mutex;
+// low priority (software) IRQ that runs tud_task() in the background: a free
+// user IRQ, claimed at start-up (RP2040 and RP2350)
+static int low_priority_irq = -1;
 
 static void low_priority_worker_irq(void) {
     // if the mutex is already owned, then we are in user code
@@ -30,7 +32,7 @@ static void low_priority_worker_irq(void) {
 }
 
 static int64_t timer_task(__unused alarm_id_t id, __unused void *user_data) {
-    irq_set_pending(PICO_STDIO_USB_LOW_PRIORITY_IRQ);
+    irq_set_pending((uint)low_priority_irq);
     return PICO_STDIO_USB_TASK_INTERVAL_US;
 }
 
@@ -68,7 +70,7 @@ static void stdio_usb_out_chars(const char *buf, int length) {
     mutex_exit(&stdio_usb_mutex);
 }
 
-int stdio_usb_in_chars(char *buf, int length) {
+static int stdio_usb_in_chars(char *buf, int length) {
     uint32_t owner;
     if (!mutex_try_enter(&stdio_usb_mutex, &owner)) {
         if (owner == get_core_num()) return PICO_ERROR_NO_DATA; // would deadlock otherwise
@@ -83,7 +85,8 @@ int stdio_usb_in_chars(char *buf, int length) {
     return rc;
 }
 
-stdio_driver_t stdio_usb = {
+// (not called stdio_usb: that is the name of the pico-sdk's own driver)
+static stdio_driver_t usb_serial_driver = {
     .out_chars = stdio_usb_out_chars,
     .in_chars = stdio_usb_in_chars,
 #if PICO_STDIO_ENABLE_CRLF_SUPPORT
@@ -99,13 +102,14 @@ bool usb_serial_init(void) {
     // initialize TinyUSB
     // tusb_init();
 
-    irq_set_exclusive_handler(PICO_STDIO_USB_LOW_PRIORITY_IRQ, low_priority_worker_irq);
-    irq_set_enabled(PICO_STDIO_USB_LOW_PRIORITY_IRQ, true);
+    low_priority_irq = user_irq_claim_unused(true);
+    irq_set_exclusive_handler((uint)low_priority_irq, low_priority_worker_irq);
+    irq_set_enabled((uint)low_priority_irq, true);
 
     mutex_init(&stdio_usb_mutex);
     bool rc = add_alarm_in_us(PICO_STDIO_USB_TASK_INTERVAL_US, timer_task, NULL, true);
     if (rc) {
-        stdio_set_driver_enabled(&stdio_usb, true);
+        stdio_set_driver_enabled(&usb_serial_driver, true);
 #if PICO_STDIO_USB_CONNECT_WAIT_TIMEOUT_MS
 #if PICO_STDIO_USB_CONNECT_WAIT_TIMEOUT_MS > 0
         absolute_time_t until = make_timeout_time_ms(PICO_STDIO_USB_CONNECT_WAIT_TIMEOUT_MS);
@@ -113,7 +117,7 @@ bool usb_serial_init(void) {
         absolute_time_t until = at_the_end_of_time;
 #endif
         do {
-            if (stdio_usb_connected()) {
+            if (usb_serial_connected()) {
 #if PICO_STDIO_USB_POST_CONNECT_WAIT_DELAY_MS != 0
                 sleep_ms(PICO_STDIO_USB_POST_CONNECT_WAIT_DELAY_MS);
 #endif
@@ -129,7 +133,9 @@ bool usb_serial_init(void) {
 // Enable / disable the 1 ms interrupt that runs tud_task() in the background.
 // Must be disabled when the application calls tud_task() itself.
 void usb_serial_background_task(bool enable) {
-    irq_set_enabled(PICO_STDIO_USB_LOW_PRIORITY_IRQ, enable);
+    if (low_priority_irq >= 0) {
+        irq_set_enabled((uint)low_priority_irq, enable);
+    }
 }
 
 // tud_task() for an application loop: takes the stdio lock so that a printf
@@ -140,7 +146,7 @@ void usb_serial_tud_task(void) {
     mutex_exit(&stdio_usb_mutex);
 }
 
-bool stdio_usb_connected(void) {
+bool usb_serial_connected(void) {
     return tud_cdc_connected();
 }
 // #else

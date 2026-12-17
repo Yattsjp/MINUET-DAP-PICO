@@ -108,9 +108,9 @@ int uac2_main(void)
   return 0;
 }
 
-bool tud_audio_fb_done_cb(uint8_t rhport)
+void tud_audio_fb_done_cb(uint8_t func_id)
 {
-  return true;
+  (void)func_id;
 }
 
 //--------------------------------------------------------------------+
@@ -363,18 +363,28 @@ bool tud_audio_rx_done_pre_read_cb(uint8_t rhport, uint16_t n_bytes_received, ui
   (void)ep_out;
   (void)cur_alt_setting;
 
-  spk_data_size = tud_audio_read(&spk_buf[spk_buf_cnt][0], n_bytes_received);
-
-  if (spk_data_size)
-  {
-    got_audio_buffer(n_bytes_received);
-  }
-
+  (void)n_bytes_received;
   return true;
 }
 
+// The packet is in the FIFO only now (the pre-read callback comes before it
+// is copied there): read it here and pass on the bytes actually read. Reading
+// in the pre-read callback gave the previous packet with the size of the new
+// one, one frame off whenever the packet size changed (176 / 180 bytes at
+// 44.1 kHz).
 bool tud_audio_rx_done_post_read_cb(uint8_t rhport, uint16_t n_bytes_received, uint8_t func_id, uint8_t ep_out, uint8_t cur_alt_setting)
 {
+  (void)rhport;
+  (void)n_bytes_received;
+  (void)func_id;
+  (void)ep_out;
+  (void)cur_alt_setting;
+
+  spk_data_size = tud_audio_read(&spk_buf[spk_buf_cnt][0], sizeof(spk_buf[0]));
+  if (spk_data_size)
+  {
+    got_audio_buffer(spk_data_size);
+  }
   return true;
 }
 

@@ -41,13 +41,19 @@ display key work. See CHANGES_v0.4.md sections 31 to 33.
 Requires `arm-none-eabi-gcc`, CMake and git.
 
 ```sh
-./scripts/setup_deps.sh --sdk      # libraries at tested commits + patches, pico-sdk 1.3.1
-export PICO_SDK_PATH=<printed path>/pico-sdk
+./scripts/setup_deps.sh --sdk      # libraries at tested commits + patches, pico-sdk 2.3.1
+export PICO_SDK_PATH=<printed path>/pico-sdk-2
 mkdir build
 cd build
 cmake ..          # option: -DSYS_CLOCK_KHZ=200000 (SD fast reads / 250 MHz: System screen)
 make -j
 ```
+
+The first `cmake` run fetches and builds picotool (it makes the UF2 files).
+The images above are for the RP2040. A trial build for the RP2350 (the coming
+MINUET DAP PICO board; its pin map is not in the firmware yet):
+`cmake .. -DPICO_PLATFORM=rp2350-arm-s -DPICO_BOARD=pico2` in another build
+folder.
 
 Two firmware images are written to `build/minuet_dap_pico/`:
 
@@ -60,7 +66,8 @@ One image serves every board: the Model B and an FPGA delta-sigma DAC are
 found at start-up, an external clock board is chosen on the System screen
 (Hardware section, applied after a restart).
 
-pico-sdk **1.3.1** is required (newer SDKs clash with `usb_serial.c`).
+pico-sdk **2.3.1** is used (TinyUSB 0.18). pico-sdk 1.3.1 is no longer
+supported.
 Without `setup_deps.sh` the libraries are:
 
 ```sh

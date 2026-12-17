@@ -119,7 +119,7 @@ bool usb_serial_init(void);
  *
  *  \return true if stdio is connected over CDC
  */
-bool stdio_usb_connected(void);
+bool usb_serial_connected(void);
 
 /*! \brief Enable / disable the background interrupt that runs tud_task()
  */

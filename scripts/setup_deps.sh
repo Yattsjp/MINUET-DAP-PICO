@@ -5,8 +5,8 @@
 #   ./scripts/setup_deps.sh            # in the repository root
 #
 # Optional: SDK_DIR=/path/to/sdk ./scripts/setup_deps.sh --sdk
-#   also fetches pico-sdk 1.3.1 into $SDK_DIR and
-#   patches the SDK host tools (pioasm / elf2uf2) for GCC 13 or newer.
+#   also fetches pico-sdk 2.3.1 (with its TinyUSB) into $SDK_DIR/pico-sdk-2.
+#   picotool is fetched and built by the SDK at the first cmake run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,14 +42,10 @@ clone SPI_pico     https://github.com/nzc21489/SPI_pico.git     b0724f8f97060b18
 if [ "${1:-}" = "--sdk" ]; then
     SDK_DIR="${SDK_DIR:-$ROOT/../sdk}"
     mkdir -p "$SDK_DIR"
-    if [ ! -d "$SDK_DIR/pico-sdk" ]; then
-        git clone -q --depth 1 -b 1.3.1 https://github.com/raspberrypi/pico-sdk.git "$SDK_DIR/pico-sdk"
-        git -C "$SDK_DIR/pico-sdk" submodule update -q --init --depth 1 lib/tinyusb
-    fi
-    if git -C "$SDK_DIR/pico-sdk" apply --check "$ROOT/patches/pico-sdk-1.3.1-host-tools-gcc13.patch" 2>/dev/null; then
-        git -C "$SDK_DIR/pico-sdk" apply "$ROOT/patches/pico-sdk-1.3.1-host-tools-gcc13.patch"
-        echo "pico-sdk: host tools patched for GCC 13"
+    if [ ! -d "$SDK_DIR/pico-sdk-2" ]; then
+        git clone -q --depth 1 -b 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$SDK_DIR/pico-sdk-2"
+        git -C "$SDK_DIR/pico-sdk-2" submodule update -q --init --depth 1 lib/tinyusb
     fi
     echo
-    echo "export PICO_SDK_PATH=$SDK_DIR/pico-sdk"
+    echo "export PICO_SDK_PATH=$SDK_DIR/pico-sdk-2"
 fi

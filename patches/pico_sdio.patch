@@ -1,5 +1,5 @@
 diff --git a/sdio.c b/sdio.c
-index ef796d3..13d9b71 100644
+index ef796d3..2fac9b2 100644
 --- a/sdio.c
 +++ b/sdio.c
 @@ -123,6 +123,20 @@ inline static int safe_wait_tx_not_full(pio_hw_t *pio, uint sm) {
@@ -23,7 +23,19 @@ index ef796d3..13d9b71 100644
  inline static int safe_dma_wait_for_finish(pio_hw_t *pio, uint sm, uint chan) {
      int wooble = 0;
      while (dma_channel_is_busy(chan)) {
-@@ -315,12 +329,26 @@ static int __time_critical_func(finish_read)(uint dma_channel, int sm, uint16_t
+@@ -258,7 +272,11 @@ static __attribute__((used)) __noinline void spoop() {
+     channel_config_set_transfer_data_size(&config, DMA_SIZE_8);
+     dma_channel_set_config(dma_channel, &config, false);
+ 
++#if PICO_RP2040
++    // a raw RP2040 control word for the (unused) channel 3; the RP2350 has
++    // another layout of this register
+     *(volatile uint32_t *)(DMA_BASE + DMA_CH3_AL1_CTRL_OFFSET) = 0x00089831;
++#endif
+ }
+ static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_length, bool enable)
+ {
+@@ -315,12 +333,26 @@ static int __time_critical_func(finish_read)(uint dma_channel, int sm, uint16_t
          *sniffed_crc = (uint16_t)dma_hw->sniff_data;
      }
      if (sm == SD_DAT_SM) {
@@ -53,7 +65,7 @@ index ef796d3..13d9b71 100644
              sd_pio->rxf[SD_DAT_SM];
          }
      }
-@@ -626,12 +654,18 @@ static int sd_init( bool _allow_four_data_pins)
+@@ -626,12 +658,18 @@ static int sd_init( bool _allow_four_data_pins)
          return -1;
      }
  
@@ -73,18 +85,18 @@ index ef796d3..13d9b71 100644
      }
      while (!(byte_buf[1] & 0x80u)); // repeat while nbusy bit is low
      // printf("Card ready\r\n");
-@@ -711,11 +745,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
+@@ -711,11 +749,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
      *p++ = 0;
      *p++ = 0;
      int rc = sd_readblocks_scatter_async(ctrl_words, block, block_count);
 -    if (rc == SD_OK)
 +    if (rc != SD_OK)
-     {
--//        printf("waiting for finish\n");
++    {
 +        sd_recover_data_sm();
 +    }
 +    else
-+    {
+     {
+-//        printf("waiting for finish\n");
 +        absolute_time_t until = make_timeout_time_ms(250);
          while (!sd_scatter_read_complete(&rc))
          {
@@ -97,7 +109,7 @@ index ef796d3..13d9b71 100644
              tight_loop_contents();
          }
  //        for(int i=0;i<block_count;i++)
-@@ -768,8 +812,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
+@@ -768,8 +816,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
      }
  
      // todo further state checks
@@ -112,7 +124,7 @@ index ef796d3..13d9b71 100644
      }
      assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
      assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
-@@ -983,16 +1032,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
+@@ -983,16 +1036,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
      *p++ = 0;
  
      // todo further state checks
@@ -141,7 +153,7 @@ index ef796d3..13d9b71 100644
      }
  
      assert(sector_count);
-@@ -1094,8 +1150,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
+@@ -1094,8 +1154,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
      *p++ = 0;
  
      // todo further state checks

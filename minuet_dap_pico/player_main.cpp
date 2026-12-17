@@ -428,12 +428,15 @@ int main()
 
     start_dac_and_clock();
 
-    board_init();
+    // TinyUSB's board_init() is not called: it only sets up the Pico LED
+    // (GPIO 25, the on-board I2C clock of a Model B type board) and, with the
+    // pico-sdk 2.x TinyUSB, a UART stdio on GPIO 0 / 1 (key pins here; every
+    // printf would wait for the UART)
     tusb_init();
     usb_serial_init();
 
     start_backlight();
-    start_buttons(); // board_init() takes GPIO 0/1 for its UART
+    start_buttons();
     start_card(skip);
     change_volume(volume);
 

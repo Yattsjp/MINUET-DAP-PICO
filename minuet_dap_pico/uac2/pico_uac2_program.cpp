@@ -43,6 +43,15 @@
 #include "si5351.h"
 #include "minuet_dap_pico.h"
 
+// Feedback to the host, from a 16.16 value (samples per 1 ms frame). The
+// device runs at full speed, where the endpoint carries 10.14: the value is
+// converted here, giving the same 4 bytes on the bus as the TinyUSB of
+// pico-sdk 1.3 did (newer TinyUSB sends the value as it is given).
+static void send_feedback(uint32_t fb_16_16)
+{
+    tud_audio_fb_set((fb_16_16 >> 2) & 0xFFFFFF);
+}
+
 volatile uint8_t spk_buf_cnt = 0;
 volatile bool uac_runnnig = false;
 volatile int feedback = 0x300000;
@@ -60,7 +69,7 @@ static int32_t level_filtered = 0;            // buffered frames, 8.8 fixed poin
 static uint32_t last_fb_ms = 0;
 static volatile uint32_t dropped_frames = 0;
 // The feedback value may only be sent while the streaming interface (and so
-// its feedback endpoint) is open. tud_audio_fb_set() with no open feedback
+// its feedback endpoint) is open. send_feedback() with no open feedback
 // endpoint queues the value on endpoint 0 and breaks the control transfer
 // in progress (this happened on the host's "set sample rate" request).
 static volatile bool itf_open = false;
@@ -160,7 +169,7 @@ void audio_task_pico(int resolution, int sample_rate)
     {
         fb_pending = false;
         feedback = nominal_fb;
-        tud_audio_fb_set(nominal_fb);
+        send_feedback(nominal_fb);
     }
 
     if (clocks_pending && stream_active && (sample_rate > 0))
@@ -211,7 +220,7 @@ void audio_task_pico(int resolution, int sample_rate)
         if (((int32_t)fb != feedback) && itf_open)
         {
             feedback = fb;
-            tud_audio_fb_set(fb);
+            send_feedback(fb);
         }
     }
 

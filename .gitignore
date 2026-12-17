@@ -1,4 +1,5 @@
 build/
+build-*/
 pico_tag/
 TFT_eSPI/
 TJpg_Decoder/

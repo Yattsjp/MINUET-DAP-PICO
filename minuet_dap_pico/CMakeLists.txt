@@ -41,7 +41,9 @@ foreach(fw MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
   # a failed malloc returns NULL (the decoders stop with an error) instead of
   # stopping the whole player
   target_compile_definitions(${fw} PRIVATE PICO_MALLOC_PANIC=0)
-  pico_enable_stdio_usb(${fw} 1)
+  # USB serial: usb_serial.c (the USB device is shared with the USB-DAC, so
+  # the pico-sdk's own USB stdio is not used)
+  pico_enable_stdio_usb(${fw} 0)
   pico_add_extra_outputs(${fw})
 endforeach()
 target_compile_definitions(MINUET_DAP_PICO_PPDZ PRIVATE MINUET_PPDZ=1)
