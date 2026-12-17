@@ -35,7 +35,13 @@ set(MINUET_SOURCES
         charger.cpp
         )
 
-foreach(fw MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
+# the Pico Pi DAP Zero series is RP2040 only
+if(PICO_PLATFORM MATCHES "^rp2350")
+  set(MINUET_IMAGES MINUET_DAP_PICO)
+else()
+  set(MINUET_IMAGES MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
+endif()
+foreach(fw ${MINUET_IMAGES})
   add_executable(${fw} ${MINUET_SOURCES})
   target_link_libraries(${fw} pico_stdlib pico_multicore fatfs sd_pico hardware_i2c hardware_adc pico_tag tft_espi TJpg_Decoder hardware_pwm si5351 tinyusb_device tinyusb_board pico_uac2 dac audio_out hardware_vreg pngle)
   # a failed malloc returns NULL (the decoders stop with an error) instead of
@@ -46,5 +52,7 @@ foreach(fw MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
   pico_enable_stdio_usb(${fw} 0)
   pico_add_extra_outputs(${fw})
 endforeach()
-target_compile_definitions(MINUET_DAP_PICO_PPDZ PRIVATE MINUET_PPDZ=1)
+if(TARGET MINUET_DAP_PICO_PPDZ)
+  target_compile_definitions(MINUET_DAP_PICO_PPDZ PRIVATE MINUET_PPDZ=1)
+endif()
 #-------------------------------------
