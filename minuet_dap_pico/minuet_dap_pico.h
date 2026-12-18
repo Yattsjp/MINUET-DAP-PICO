@@ -209,8 +209,15 @@ struct UiSettings
     int upsampling = 0;   // 0 off, 1 x2, 2 x4 (DACs fed I2S only)
     int ups_filter = 0;   // 0 sharp, 1 slow, 2 minimum phase
     int charge_hold = 0;  // 1: no charging while playing (MINUET DAP PICO board)
+    int eq_on = 0;        // equalizer (eq_settings.h)
+    int eq_preset = 0;
+    int eq_band[MINUET_EQ_BANDS][4] = {}; // custom bands: type, Hz, 0.1 dB, Q x 10
     bool operator==(const UiSettings &o) const
     {
+        if (eq_on != o.eq_on || eq_preset != o.eq_preset || memcmp(eq_band, o.eq_band, sizeof(eq_band)) != 0)
+        {
+            return false;
+        }
         return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
                view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
                soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter &&

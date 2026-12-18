@@ -19,6 +19,7 @@
 
 #include "audio_i2s_slave.pio.h"
 #include "upsampler.h"
+#include "eq.h"
 
 #ifndef PICO_AUDIO_I2S_DATA_PIN
 #define PICO_AUDIO_I2S_DATA_PIN 18
@@ -160,6 +161,7 @@ static void reset_counters(void)
 
 void audio_out_stop(void)
 {
+    eq_reset(); // the next audio starts from silence
     if (!initialised)
     {
         return;
@@ -311,6 +313,24 @@ int audio_out_upsampling_factor(void)
     return ups_factor();
 }
 
+static volatile uint32_t src_rate = 0; // rate of the written audio
+
+void audio_out_set_source_rate(uint32_t rate)
+{
+    src_rate = rate;
+}
+
+uint32_t audio_out_source_rate(void)
+{
+    return src_rate;
+}
+
+// the samples go through the equalizer and/or the upsampler
+static inline bool dsp_on(void)
+{
+    return (ups_factor() > 1) || eq_active(src_rate);
+}
+
 static volatile uint32_t ups_busy = 0;
 
 uint32_t audio_out_upsampler_busy_us(void)
@@ -427,24 +447,33 @@ static void ring_put(const int32_t *lr, uint32_t frames)
     }
 }
 
-// Upsampled write: get(i, &l, &r) gives frame i as 32-bit MSB aligned
-// samples. The volume is applied first (a lower volume leaves room for the
-// filter's overshoot), then the 24-bit samples are upsampled into the ring.
-#define UPS_BLOCK 16
-static int32_t ups_in[UPS_BLOCK * 2];
-static int32_t ups_out[UPS_BLOCK * 4 * 2];
+// Processed write (equalizer and/or upsampling): get(i, &l, &r) gives frame
+// i as 32-bit MSB aligned samples. The volume is applied first (a lower volume
+// leaves room for the filters' overshoot). The equalizer works on 27-bit
+// samples (24 bits + 3 below), the upsampler on 24-bit ones; what goes over
+// full scale is clipped there.
+#define DSP_BLOCK 32
+static int32_t dsp_buf[DSP_BLOCK * 2];
+static int32_t ups_out[DSP_BLOCK * 4 * 2];
 
-template <class Get> static uint32_t write_upsampled(uint32_t frames, Get get)
+static inline int32_t sat27(int32_t v)
+{
+    return v > (1 << 26) - 1 ? (1 << 26) - 1 : (v < -(1 << 26) ? -(1 << 26) : v);
+}
+
+template <class Get> static uint32_t write_processed(uint32_t frames, Get get)
 {
     const uint32_t f = (uint32_t)ups_factor();
+    const uint32_t rate = src_rate;
+    const bool eq = eq_active(rate);
     uint32_t done = 0;
     uint32_t t0 = time_us_32();
     while (done < frames)
     {
         uint32_t n = ring_free() / f;
-        if (n > UPS_BLOCK)
+        if (n > DSP_BLOCK)
         {
-            n = UPS_BLOCK;
+            n = DSP_BLOCK;
         }
         if (n > frames - done)
         {
@@ -456,6 +485,7 @@ template <class Get> static uint32_t write_upsampled(uint32_t frames, Get get)
         }
         bool unity = gain_unity;
         int32_t g = gain_q30;
+        const int sh = eq ? 5 : 8; // to 27 or 24 bits
         for (uint32_t i = 0; i < n; i++)
         {
             int32_t l, r;
@@ -465,11 +495,28 @@ template <class Get> static uint32_t write_upsampled(uint32_t frames, Get get)
                 l = apply_gain(l, g);
                 r = apply_gain(r, g);
             }
-            ups_in[i * 2] = l >> 8;
-            ups_in[i * 2 + 1] = r >> 8;
+            dsp_buf[i * 2] = l >> sh;
+            dsp_buf[i * 2 + 1] = r >> sh;
         }
-        ups_process(ups_in, n, ups_out);
-        ring_put(ups_out, n * f);
+        if (eq)
+        {
+            eq_process(dsp_buf, n, rate);
+            const int out_sh = (f > 1) ? -3 : 5;
+            for (uint32_t i = 0; i < n * 2; i++)
+            {
+                int32_t v = sat27(dsp_buf[i]);
+                dsp_buf[i] = (out_sh > 0) ? (int32_t)((uint32_t)v << 5) : (v >> 3);
+            }
+        }
+        if (f > 1)
+        {
+            ups_process(dsp_buf, n, ups_out);
+            ring_put(ups_out, n * f);
+        }
+        else
+        {
+            ring_put(dsp_buf, n);
+        }
         done += n;
     }
     ups_busy = ups_busy + (time_us_32() - t0);
@@ -478,9 +525,9 @@ template <class Get> static uint32_t write_upsampled(uint32_t frames, Get get)
 
 uint32_t __time_critical_func(audio_out_write_s32)(const int32_t *lr, uint32_t frames)
 {
-    if (ups_factor() > 1)
+    if (dsp_on())
     {
-        return write_upsampled(frames, [lr](uint32_t i, int32_t &l, int32_t &r) {
+        return write_processed(frames, [lr](uint32_t i, int32_t &l, int32_t &r) {
             l = lr[i * 2];
             r = lr[i * 2 + 1];
         });
@@ -515,9 +562,9 @@ uint32_t __time_critical_func(audio_out_write_s32)(const int32_t *lr, uint32_t f
 
 uint32_t __time_critical_func(audio_out_write_s16)(const int16_t *src, uint32_t frames, uint32_t channels)
 {
-    if (ups_factor() > 1)
+    if (dsp_on())
     {
-        return write_upsampled(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
+        return write_processed(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
             const int16_t *s = src + i * channels;
             l = ((int32_t)s[0]) << 16;
             r = (channels == 2) ? (((int32_t)s[1]) << 16) : l;
@@ -557,9 +604,9 @@ uint32_t __time_critical_func(audio_out_write_s16)(const int16_t *src, uint32_t 
 
 uint32_t __time_critical_func(audio_out_write_s24le)(const uint8_t *src, uint32_t frames, uint32_t channels)
 {
-    if (ups_factor() > 1)
+    if (dsp_on())
     {
-        return write_upsampled(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
+        return write_processed(frames, [src, channels](uint32_t i, int32_t &l, int32_t &r) {
             const uint8_t *s = src + i * channels * 3;
             l = (int32_t)(((uint32_t)s[0] << 8) | ((uint32_t)s[1] << 16) | ((uint32_t)s[2] << 24));
             r = (channels == 2) ? (int32_t)(((uint32_t)s[3] << 8) | ((uint32_t)s[4] << 16) | ((uint32_t)s[5] << 24)) : l;
@@ -604,9 +651,9 @@ uint32_t __time_critical_func(audio_out_write_s24le)(const uint8_t *src, uint32_
 uint32_t __time_critical_func(audio_out_write_planar)(const int32_t *left, const int32_t *right, uint32_t frames, uint32_t bits)
 {
     uint32_t shift = (bits >= 32) ? 0 : (32 - bits);
-    if (ups_factor() > 1)
+    if (dsp_on())
     {
-        return write_upsampled(frames, [left, right, shift](uint32_t i, int32_t &l, int32_t &r) {
+        return write_processed(frames, [left, right, shift](uint32_t i, int32_t &l, int32_t &r) {
             l = (int32_t)((uint32_t)left[i] << shift);
             r = (int32_t)((uint32_t)right[i] << shift);
         });

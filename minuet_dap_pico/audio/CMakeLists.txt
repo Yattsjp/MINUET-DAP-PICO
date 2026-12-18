@@ -4,6 +4,8 @@ add_library(audio_out STATIC
     audio_out.cpp
     upsampler.cpp
     ups_fir.S
+    eq.cpp
+    eq_m0.S
     sd_source.cpp
     flac_decoder.cpp
     m4a_decoder.cpp

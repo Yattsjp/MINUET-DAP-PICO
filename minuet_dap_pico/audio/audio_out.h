@@ -68,7 +68,12 @@ uint32_t audio_out_free_frames(void);
 // of them changes. The bus must run at the written rate x factor.
 void audio_out_set_upsampling(int factor, int filter);
 int audio_out_upsampling_factor(void);
-// time spent upsampling, microseconds (running total, for the load display)
+// Rate of the audio written from now on (Hz): the equalizer (eq.h) works
+// when eq_active(rate). Otherwise, without upsampling, the samples go to the
+// bus untouched.
+void audio_out_set_source_rate(uint32_t rate);
+uint32_t audio_out_source_rate(void);
+// time spent in the equalizer and upsampling, microseconds (running total, for the load display)
 uint32_t audio_out_upsampler_busy_us(void);
 
 // Frames that are buffered and not yet played.

@@ -34,6 +34,7 @@
 #include "m4a_tag.h"
 #include "ui/spectrum.h"
 #include "audio_out.h"
+#include "eq_settings.h"
 #include "audio_decoder.h"
 #include "playlist.h"
 #include "pngle.h"
@@ -1459,6 +1460,15 @@ static void remember_ui()
     u.upsampling = upsampling_mode;
     u.ups_filter = upsampling_filter;
     u.charge_hold = charge_while_playing_off ? 1 : 0;
+    u.eq_on = eq_on ? 1 : 0;
+    u.eq_preset = eq_preset;
+    for (int i = 0; i < MINUET_EQ_BANDS; i++)
+    {
+        u.eq_band[i][0] = eq_custom[i].type;
+        u.eq_band[i][1] = eq_custom[i].freq;
+        u.eq_band[i][2] = eq_custom[i].gain;
+        u.eq_band[i][3] = eq_custom[i].q;
+    }
     if (!(u == ui_saved))
     {
         ui_saved = u;
@@ -1517,16 +1527,111 @@ static const char *hw_setting_value(int i, int v)
     return names[i][(v >= 0 && v < hardware_setting_choices(i)) ? v : 0];
 }
 
+// ---- equalizer page (System › 音声 › イコライザー) ----
+static bool sys_eq = false;  // the equalizer page is shown
+static int sys_eq_row = -1;  // its row on the main page
+static vector<int> sys_eq_ids; // what each row of the page changes (-1: nothing)
+enum
+{
+    eqr_on = 1,
+    eqr_preset,
+    eqr_copy,  // the shown preset into the custom bands
+    eqr_reset, // the custom bands back to flat
+    eqr_band = 100, // + band * 4 + field (type, frequency, gain, Q)
+};
+// 1/3 octave frequencies, Q x 10
+static const uint16_t eq_freqs[] = {20,   25,   31,   40,   50,   63,   80,   100,  125,   160,   200,
+                                    250,  315,  400,  500,  630,  800,  1000, 1250, 1600,  2000,  2500,
+                                    3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000};
+static const uint8_t eq_qs[] = {3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 25, 30, 40, 50, 70, 100};
+static const int eq_shelf_q_max = 7; // shelves: Q up to 1.0 (no bump)
+
+static string eq_freq_text(int f)
+{
+    char b[16];
+    if (f >= 1000)
+    {
+        if (f % 1000 == 0)
+        {
+            snprintf(b, sizeof(b), "%dkHz", f / 1000);
+        }
+        else if (f % 100 == 0)
+        {
+            snprintf(b, sizeof(b), "%d.%dkHz", f / 1000, (f % 1000) / 100);
+        }
+        else
+        {
+            snprintf(b, sizeof(b), "%d.%02dkHz", f / 1000, (f % 1000) / 10);
+        }
+    }
+    else
+    {
+        snprintf(b, sizeof(b), "%dHz", f);
+    }
+    return b;
+}
+
+static string eq_db_text(int tenth)
+{
+    char b[16];
+    int a = tenth < 0 ? -tenth : tenth;
+    snprintf(b, sizeof(b), "%s%d.%ddB", tenth < 0 ? "-" : (tenth > 0 ? "+" : "±"), a / 10, a % 10);
+    return b;
+}
+
+// step through a table: the next entry above / below v
+template <class T, size_t N> static int eq_step(const T (&t)[N], int v, int dir, size_t n = N)
+{
+    if (dir > 0)
+    {
+        for (size_t i = 0; i < n; i++)
+        {
+            if (t[i] > v)
+            {
+                return t[i];
+            }
+        }
+        return t[n - 1];
+    }
+    for (size_t i = n; i-- > 0;)
+    {
+        if (t[i] < v)
+        {
+            return t[i];
+        }
+    }
+    return t[0];
+}
+
+// short summary for the main page / quick menu
+static string eq_summary()
+{
+    return eq_on ? string(eq_preset_name(eq_preset)) : string("オフ");
+}
+
+static void eq_changed()
+{
+    eq_settings_apply(); // works out the coefficients (core1)
+    ui_settings_dirty = true;
+}
+
 static bool sys_diag = false;       // the diagnosis page is shown
 static int sys_diag_row = -1;       // its row on the main page
 static int sys_main_sel = 1, sys_main_top = 0;
 static void system_build_diag();
+static void system_build_eq();
+static void system_screen();
 
 static void system_build()
 {
     if (sys_diag)
     {
         system_build_diag();
+        return;
+    }
+    if (sys_eq)
+    {
+        system_build_eq();
         return;
     }
     sys_items.clear();
@@ -1589,6 +1694,10 @@ static void system_build()
         it.value = ups_mode_names[m];
         sys_ups_row = (int)sys_items.size();
         sys_items.push_back(it);
+        if (eq_blocks_upsampling() && (m > 0))
+        {
+            note("イコライザー使用中は停止");
+        }
         for (const char *t : ups_mode_notes[m])
         {
             note(t);
@@ -1616,6 +1725,13 @@ static void system_build()
         sys_items.push_back(it);
         note("I2C制御のDACでは使えません");
     }
+
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "イコライザー";
+    it.value = eq_summary() + " ›";
+    sys_eq_row = (int)sys_items.size();
+    sys_items.push_back(it);
 
     sys_charge_row = -1;
     if (charger_present)
@@ -1727,6 +1843,139 @@ static void system_build()
     info("Copyright", "2022 nzc21489");
     info("", "2026 bunashimezy");
     info("Others", "THIRD_PARTY_LICENSES");
+}
+
+// the equalizer page
+static void system_build_eq()
+{
+    sys_items.clear();
+    sys_eq_ids.clear();
+    auto add = [&](ui::ListKind k, const string &label, const string &value, int id) {
+        ui::ListItem it;
+        it.kind = k;
+        it.label = label;
+        it.value = value;
+        sys_items.push_back(it);
+        sys_eq_ids.push_back(id);
+    };
+    auto note = [&](const char *t) { add(ui::list_info, t, "", -1); };
+    add(ui::list_header, "イコライザー", "", -1);
+    add(ui::list_value, "イコライザー", eq_on ? "オン" : "オフ", eqr_on);
+    add(ui::list_value, "プリセット", eq_preset_name(eq_preset), eqr_preset);
+#if PICO_RP2040
+    note("48kHzまでの曲に効きます");
+    note("使用中はアップサンプル停止");
+#else
+    note("192kHzまでの曲に効きます");
+#endif
+    note("音割れしないよう自動で減衰");
+    uint32_t rate = audio_out_source_rate();
+    if (eq_on && (eq_preset != eq_preset_flat))
+    {
+        if ((rate > 0) && !eq_active(rate))
+        {
+            char b[32];
+            snprintf(b, sizeof(b), "%lu.%lukHz: 素通し", (unsigned long)(rate / 1000),
+                     (unsigned long)((rate % 1000) / 100));
+            add(ui::list_info, "今の曲", b, -1);
+        }
+        else if (rate > 0)
+        {
+            add(ui::list_info, "減衰", eq_db_text(eq_preamp_tenth_db()), -1);
+        }
+    }
+    if ((eq_preset != eq_preset_custom) && (eq_preset != eq_preset_flat))
+    {
+        add(ui::list_action, "カスタムにコピー", "", eqr_copy);
+    }
+    if (eq_preset == eq_preset_custom)
+    {
+        static const char *const types[3] = {"ピーク", "低域シェルフ", "高域シェルフ"};
+        for (int b = 0; b < MINUET_EQ_BANDS; b++)
+        {
+            const EqBand &e = eq_custom[b];
+            char h[24];
+            snprintf(h, sizeof(h), "バンド%d", b + 1);
+            add(ui::list_header, h, "", -1);
+            add(ui::list_value, "種類", types[e.type % 3], eqr_band + b * 4);
+            add(ui::list_value, "周波数", eq_freq_text(e.freq), eqr_band + b * 4 + 1);
+            add(ui::list_value, "ゲイン", eq_db_text(e.gain), eqr_band + b * 4 + 2);
+            char q[16];
+            snprintf(q, sizeof(q), "%d.%d", e.q / 10, e.q % 10);
+            add(ui::list_value, e.type == eq_peak ? "Q（幅）" : "傾き", q, eqr_band + b * 4 + 3);
+        }
+        add(ui::list_header, "", "", -1);
+        add(ui::list_action, "カスタムをリセット", "", eqr_reset);
+    }
+}
+
+static void eq_page_change(int dir)
+{
+    if (sys_sel < 0 || sys_sel >= (int)sys_eq_ids.size())
+    {
+        return;
+    }
+    int id = sys_eq_ids[sys_sel];
+    if (id == eqr_on)
+    {
+        eq_on = !eq_on;
+    }
+    else if (id == eqr_preset)
+    {
+        eq_preset = (eq_preset + dir + eq_presets) % eq_presets;
+        if (eq_preset != eq_preset_flat)
+        {
+            eq_on = true;
+        }
+    }
+    else if ((id == eqr_copy) && (dir > 0))
+    {
+        EqBand b[MINUET_EQ_BANDS];
+        int n = eq_preset_bands(eq_preset, b);
+        eq_custom_reset();
+        for (int i = 0; i < n && i < MINUET_EQ_BANDS; i++)
+        {
+            eq_custom[i] = b[i];
+        }
+        eq_preset = eq_preset_custom;
+        eq_on = true;
+    }
+    else if ((id == eqr_reset) && (dir > 0))
+    {
+        eq_custom_reset();
+    }
+    else if (id >= eqr_band)
+    {
+        EqBand &e = eq_custom[(id - eqr_band) / 4];
+        switch ((id - eqr_band) % 4)
+        {
+        case 0:
+            e.type = (uint8_t)((e.type + dir + 3) % 3);
+            if ((e.type != eq_peak) && (e.q > eq_qs[eq_shelf_q_max - 1]))
+            {
+                e.q = eq_qs[eq_shelf_q_max - 1];
+            }
+            break;
+        case 1:
+            e.freq = (uint16_t)eq_step(eq_freqs, e.freq, dir);
+            break;
+        case 2:
+        {
+            int g = e.gain + dir * 5; // 0.5 dB
+            e.gain = (int16_t)(g > 120 ? 120 : (g < -120 ? -120 : g));
+            break;
+        }
+        default:
+            e.q = (uint8_t)eq_step(eq_qs, e.q, dir, e.type == eq_peak ? sizeof(eq_qs) : eq_shelf_q_max);
+            break;
+        }
+    }
+    else
+    {
+        return;
+    }
+    eq_changed();
+    system_screen();
 }
 
 // the diagnosis page (System › 情報 › 診断情報): for reports of problems
@@ -1856,6 +2105,21 @@ static void system_change(int dir)
     if (sys_diag)
     {
         return; // information only
+    }
+    if (sys_eq)
+    {
+        eq_page_change(dir);
+        return;
+    }
+    if ((sys_sel == sys_eq_row) && (dir > 0))
+    {
+        sys_main_sel = sys_sel;
+        sys_main_top = sys_top;
+        sys_eq = true;
+        sys_sel = 1;
+        sys_top = 0;
+        system_screen();
+        return;
     }
     if ((sys_sel == sys_diag_row) && (dir > 0))
     {
@@ -1994,6 +2258,7 @@ void home_select()
         key_num = 100;
         key_count = 100;
         sys_diag = false;
+        sys_eq = false;
         sys_sel = 1;
         sys_top = 0;
         system_screen();
@@ -2512,6 +2777,8 @@ enum QuickId
     qm_filter,
     qm_ups,
     qm_ups_filter,
+    qm_eq,
+    qm_eq_preset,
 };
 static vector<ui::ListItem> qm_items;
 static vector<int> qm_ids; // QuickId per row (-1: header)
@@ -2555,6 +2822,11 @@ static void quick_build()
     {
         row(qm_filter, ui::icon_sliders, trim(dac1->get_digital_filter_strs(digital_filter < 0 ? 0 : digital_filter)));
     }
+    row(qm_eq, ui::icon_sliders, string("EQ ") + (eq_on ? "オン" : "オフ"));
+    if (eq_on)
+    {
+        row(qm_eq_preset, ui::icon_sliders, string("EQ ") + eq_preset_name(eq_preset));
+    }
     if (upsampling_available())
     {
         row(qm_ups, ui::icon_wave, string("アップサンプル ") + ups_mode_names[upsampling_mode % 3]);
@@ -2574,8 +2846,16 @@ static void quick_draw()
     quick_build();
     int id = (qm_sel >= 0 && qm_sel < (int)qm_ids.size()) ? qm_ids[qm_sel] : -1;
     // the upsampling rows show a note in place of the key guide
-    ui::list_draw(qm_items, qm_sel, 0,
-                  (id == qm_ups || id == qm_ups_filter) ? ups_quick_hint(id == qm_ups_filter) : "R←→変更 R押す/L←閉じる");
+    const char *hint = "R←→変更 R押す/L←閉じる";
+    if (id == qm_ups || id == qm_ups_filter)
+    {
+        hint = (eq_blocks_upsampling() && id == qm_ups) ? "EQ使用中は停止" : ups_quick_hint(id == qm_ups_filter);
+    }
+    else if (id == qm_eq_preset)
+    {
+        hint = "カスタムはSystemで編集";
+    }
+    ui::list_draw(qm_items, qm_sel, 0, hint);
 }
 
 static void quick_open_menu()
@@ -2622,6 +2902,14 @@ static void quick_change(int dir)
     case qm_ups:
         upsampling_mode = (upsampling_mode + dir + 3) % 3;
         upsampling_changed = true; // core0 applies it to the playing track
+        break;
+    case qm_eq:
+        eq_on = !eq_on;
+        eq_changed();
+        break;
+    case qm_eq_preset:
+        eq_preset = (eq_preset + dir + eq_presets) % eq_presets;
+        eq_changed();
         break;
     case qm_ups_filter:
         upsampling_filter = (upsampling_filter + dir + 3) % 3;
@@ -3004,11 +3292,11 @@ static void system_keys()
     {
         system_move(1);
     }
-    else if (k_press(k_rl))
+    else if (sys_eq ? k_repeat(k_rl) : k_press(k_rl))
     {
         system_change(-1);
     }
-    else if (k_press(k_rr) || (k_released(k_rc, time_center_long) == 1))
+    else if ((sys_eq ? k_repeat(k_rr) : k_press(k_rr)) || (k_released(k_rc, time_center_long) == 1))
     {
         system_change(1);
     }
@@ -3018,10 +3306,11 @@ static void system_keys()
     }
     else if (k_press(k_ll))
     {
-        if (sys_diag)
+        if (sys_diag || sys_eq)
         {
             // back to the main page, where it was left
             sys_diag = false;
+            sys_eq = false;
             sys_sel = sys_main_sel;
             sys_top = sys_main_top;
             system_screen();
@@ -3421,6 +3710,20 @@ void core1()
         upsampling_mode = u.upsampling;
         upsampling_filter = u.ups_filter;
         charge_while_playing_off = (u.charge_hold == 1);
+        eq_custom_reset();
+        for (int i = 0; i < MINUET_EQ_BANDS; i++)
+        {
+            if (u.eq_band[i][1] != 0) // saved
+            {
+                eq_custom[i].type = (uint8_t)u.eq_band[i][0];
+                eq_custom[i].freq = (uint16_t)u.eq_band[i][1];
+                eq_custom[i].gain = (int16_t)u.eq_band[i][2];
+                eq_custom[i].q = (uint8_t)u.eq_band[i][3];
+            }
+        }
+        eq_on = (u.eq_on == 1);
+        eq_preset = (u.eq_preset < eq_presets) ? u.eq_preset : eq_preset_flat;
+        eq_settings_apply();
         volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;
     }

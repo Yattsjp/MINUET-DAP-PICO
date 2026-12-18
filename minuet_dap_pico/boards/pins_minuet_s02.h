@@ -63,3 +63,4 @@
 #define MINUET_AUDIO_OUT_PERIODS 64         // output ring: 64 x 256 frames (128 KB)
 #define MINUET_DHEAP_SIZE (160 * 1024)      // decoder heap (FLAC blocks of 16384)
 #define MINUET_SD_CACHE_BYTES 32768         // SD read-ahead blocks (2 of them)
+#define MINUET_EQ_BANDS 10                  // equalizer bands

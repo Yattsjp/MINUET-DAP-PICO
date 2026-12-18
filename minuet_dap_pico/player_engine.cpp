@@ -21,6 +21,7 @@
 #include "playlist.h"
 #include "heap_util.h"
 #include "upsampler.h"
+#include "eq_settings.h"
 #include <cstdarg>
 
 volatile file_type audio_type_pre = file_start; // format of the current decoder
@@ -271,6 +272,7 @@ void start_current_track()
     {
         restart_bus(rate * (uint32_t)factor);
     }
+    audio_out_set_source_rate(rate); // the equalizer works for this rate
     audio_out_set_upsampling(factor, upsampling_filter);
     bit_pre = pico_tag1->bits_per_sample;
     sampling_rate_pre = rate;
@@ -377,7 +379,8 @@ bool upsampling_available()
 // be too heavy for higher rates)
 int upsampling_factor(uint32_t rate)
 {
-    if (!upsampling_available() || (upsampling_mode <= 0) || ((rate != 44100) && (rate != 48000)))
+    if (!upsampling_available() || (upsampling_mode <= 0) || ((rate != 44100) && (rate != 48000)) ||
+        eq_blocks_upsampling())
     {
         return 1;
     }

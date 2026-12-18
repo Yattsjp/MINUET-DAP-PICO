@@ -184,6 +184,7 @@ void audio_task_pico(int resolution, int sample_rate)
         fb_pending = true;
         audio_out_stop();
         audio_out_set_upsampling(1, 0); // never in the USB-DAC mode
+        audio_out_set_source_rate(sample_rate); // the equalizer works for this rate
         set_clocks(sample_rate);
         sleep_ms(20); // let the clocks settle
         dac1->after_clock_change();

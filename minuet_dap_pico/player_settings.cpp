@@ -269,6 +269,35 @@ void ui_settings_load(UiSettings *u)
     u->upsampling = read_number_file("upsampling.txt", u->upsampling, 0, 2);
     u->ups_filter = read_number_file("upsampling_filter.txt", u->ups_filter, 0, 2);
     u->charge_hold = read_number_file("charge_hold.txt", u->charge_hold, 0, 1);
+    u->eq_on = read_number_file("eq.txt", u->eq_on, 0, 1);
+    u->eq_preset = read_number_file("eq_preset.txt", u->eq_preset, 0, 99);
+    // custom bands: one line each, "type Hz 0.1dB Qx10"
+    string t = read_text_file("eq_custom.txt");
+    const char *c = t.c_str();
+    for (int i = 0; i < MINUET_EQ_BANDS && *c; i++)
+    {
+        int v[4];
+        char *e;
+        bool ok = true;
+        for (int k = 0; k < 4; k++)
+        {
+            long x = strtol(c, &e, 10);
+            ok = ok && (e != c);
+            v[k] = (int)x;
+            c = e;
+        }
+        if (!ok)
+        {
+            break;
+        }
+        if (v[0] >= 0 && v[0] < 3 && v[1] >= 10 && v[1] <= 24000 && v[2] >= -120 && v[2] <= 120 && v[3] >= 3 && v[3] <= 100)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                u->eq_band[i][k] = v[k];
+            }
+        }
+    }
 }
 
 // only the files whose value changed are written
@@ -295,13 +324,26 @@ void ui_settings_save(const UiSettings &u)
              {"soft_volume.txt", u.soft_volume, on_card.soft_volume},
              {"upsampling.txt", u.upsampling, on_card.upsampling},
              {"upsampling_filter.txt", u.ups_filter, on_card.ups_filter},
-             {"charge_hold.txt", u.charge_hold, on_card.charge_hold}};
+             {"charge_hold.txt", u.charge_hold, on_card.charge_hold},
+             {"eq.txt", u.eq_on, on_card.eq_on},
+             {"eq_preset.txt", u.eq_preset, on_card.eq_preset}};
     for (auto &e : f)
     {
         if (e.value != e.old)
         {
             write_number_file(e.name, e.value);
         }
+    }
+    if (memcmp(u.eq_band, on_card.eq_band, sizeof(u.eq_band)) != 0)
+    {
+        string t;
+        char line[40];
+        for (int i = 0; i < MINUET_EQ_BANDS; i++)
+        {
+            snprintf(line, sizeof(line), "%d %d %d %d\n", u.eq_band[i][0], u.eq_band[i][1], u.eq_band[i][2], u.eq_band[i][3]);
+            t += line;
+        }
+        write_text_file("eq_custom.txt", t);
     }
     on_card = u;
 }

@@ -33,6 +33,7 @@ set(MINUET_SOURCES
         m4a_tag.cpp
         playlist.cpp
         charger.cpp
+        eq_settings.cpp
         )
 
 # the Pico Pi DAP Zero series is RP2040 only

@@ -61,3 +61,4 @@
 #define MINUET_AUDIO_OUT_PERIODS 32         // output ring: 32 x 256 frames (64 KB)
 #define MINUET_DHEAP_SIZE (56 * 1024)       // decoder heap
 #define MINUET_SD_CACHE_BYTES 8192          // SD read-ahead blocks (2 of them)
+#define MINUET_EQ_BANDS 5                   // equalizer bands (about 9% CPU each at 48 kHz)
