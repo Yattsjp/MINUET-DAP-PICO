@@ -39,7 +39,7 @@ void eq_settings_service(void);
 // loudness compensation now (0.1 dB), for the display
 void eq_loudness_now(int *bass, int *treble);
 // RP2040: rough CPU use of the settings at 48 kHz / 200 MHz, % (measured:
-// 8.5 % per band, 18 % for the crossfeed)
+// 8.5 % per band, 11 % for the crossfeed)
 int eq_cpu_estimate(void);
 // RP2040: no upsampling while any of them works (the CPU cannot do both)
 bool eq_blocks_upsampling(void);

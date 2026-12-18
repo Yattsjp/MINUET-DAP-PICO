@@ -33,7 +33,11 @@ enum EqType
     eq_peak = 0,
     eq_low_shelf = 1,
     eq_high_shelf = 2,
-    eq_types
+    eq_types,
+    // internal (loudness compensation): a first-order low shelf (gain, centre
+    // freq) and a first-order high shelf (q = its gain in 0.1 dB, centre
+    // 6 kHz) in one biquad
+    eq_loudness_pair = 10
 };
 
 struct EqBand

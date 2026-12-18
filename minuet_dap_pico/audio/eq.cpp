@@ -49,6 +49,11 @@ struct Biquad
     int32_t sh;    // b scaled by 2^-sh (the band computes y / 2^sh)
 };
 static_assert(sizeof(Biquad) == 44, "eq_m0.S: c[10] then sh");
+// crossfeed for eq_xf_m0.S: lo b0, -a1; hi b1, b0, -a1 (Q28, split)
+struct XfeedM0
+{
+    int32_t c[10];
+};
 #else
 struct Biquad
 {
@@ -68,6 +73,9 @@ struct Prepared
     Biquad bq[EQ_STAGES];
     bool xf = false;        // crossfeed
     Biquad xlo, xhi;        // its low pass (to the other side) and direct filter
+#if defined(__ARM_ARCH_6M__)
+    XfeedM0 xm;             // the same for eq_xf_m0.S
+#endif
     int32_t pre_q = 1 << EQ_QA; // preamp (<= 1)
     int pre_tenth = 0;
 };
@@ -114,6 +122,10 @@ static inline void unlock(uint32_t)
 static Prepared work;
 static int32_t st[EQ_STAGES][2][6]; // per band, channel: x1, x2, y1, y2, e1, e2 (remainders)
 static int32_t xst[2][2][6];         // crossfeed: low pass, direct; per channel
+#if defined(__ARM_ARCH_6M__)
+static int32_t xst_m0[2][8]; // the same for eq_xf_m0.S, per channel
+extern "C" void eq_xfeed_m0(const XfeedM0 *q, int32_t *st, int32_t *lr, uint32_t n);
+#endif
 
 static int32_t to_q(double v, int bits)
 {
@@ -148,7 +160,24 @@ static void design(const EqBand &b, double fs, double *c)
     double q = (b.q < 30 ? 30 : (b.q > 1000 ? 1000 : b.q)) / 100.0;
     double alpha = sw / (2.0 * q);
     double b0, b1, b2, a0, a1, a2;
-    if (b.type == eq_low_shelf || b.type == eq_high_shelf)
+    if (b.type == eq_loudness_pair)
+    {
+        // gentle (6 dB / octave) shelves suit the equal-loudness contours:
+        // H(s) = (s + w sqrt(G)) / (s + w / sqrt(G)) (bass, G at DC) times
+        // T (s + w / sqrt(T)) / (s + w sqrt(T)) (treble, T at high frequencies),
+        // bilinear with the centres prewarped
+        double gb = pow(10.0, g / 200.0);
+        int tq = (int16_t)b.q;
+        double gt = pow(10.0, (tq > 120 ? 120 : (tq < -120 ? -120 : tq)) / 200.0);
+        double kb = tan(M_PI * f / fs), ft = 6000.0 < 0.4 * fs ? 6000.0 : 0.4 * fs, kt = tan(M_PI * ft / fs);
+        // first order (s + p) / (s + q) with s = (1 - z^-1) / (1 + z^-1), scaled by k
+        double nb0 = 1 + kb * sqrt(gb), nb1 = kb * sqrt(gb) - 1, db0 = 1 + kb / sqrt(gb), db1 = kb / sqrt(gb) - 1;
+        double nt0 = gt * (1 + kt / sqrt(gt)), nt1 = gt * (kt / sqrt(gt) - 1), dt0 = 1 + kt * sqrt(gt),
+               dt1 = kt * sqrt(gt) - 1;
+        b0 = nb0 * nt0, b1 = nb0 * nt1 + nb1 * nt0, b2 = nb1 * nt1;
+        a0 = db0 * dt0, a1 = db0 * dt1 + db1 * dt0, a2 = db1 * dt1;
+    }
+    else if (b.type == eq_low_shelf || b.type == eq_high_shelf)
     {
         double sa = 2.0 * sqrt(A) * alpha;
         if (b.type == eq_low_shelf)
@@ -294,6 +323,15 @@ static void compute(const Settings &set, uint32_t rate, uint32_t gen, Prepared &
         crossfeed_design(set.xfeed, (double)rate, xlo, xhi);
         to_biquad(xlo, out.xlo);
         to_biquad(xhi, out.xhi);
+#if defined(__ARM_ARCH_6M__)
+        const double v[5] = {xlo[0], -xlo[3], xhi[1], xhi[0], -xhi[3]};
+        for (int j = 0; j < 5; j++)
+        {
+            int32_t v28 = to_q(v[j], EQ_QA);
+            out.xm.c[j * 2] = v28 >> 15;
+            out.xm.c[j * 2 + 1] = v28 & 0x7FFF;
+        }
+#endif
     }
     out.enabled = (m > 0) || out.xf;
 
@@ -347,6 +385,9 @@ static void adopt(const Prepared &p)
     if (p.xf != work.xf)
     {
         memset(xst, 0, sizeof(xst));
+#if defined(__ARM_ARCH_6M__)
+        memset(xst_m0, 0, sizeof(xst_m0));
+#endif
     }
     work = p;
 }
@@ -422,6 +463,9 @@ void eq_reset(void)
 {
     memset(st, 0, sizeof(st));
     memset(xst, 0, sizeof(xst));
+#if defined(__ARM_ARCH_6M__)
+    memset(xst_m0, 0, sizeof(xst_m0));
+#endif
 }
 
 #if defined(__ARM_ARCH_6M__)
@@ -526,6 +570,13 @@ static void band_m0(const Biquad *q, int32_t *st6, int32_t *p, uint32_t n)
 #endif
 #endif
 
+#if defined(EQ_HOST_TEST) && defined(__arm__)
+extern int eq_use_ref;
+#define EQ_USE_REF eq_use_ref // emulator test: the C reference instead
+#else
+#define EQ_USE_REF 0
+#endif
+
 // one band over n frames, both channels (s: its state per channel)
 static void __time_critical_func(run_band)(const Biquad &q, int32_t (*s)[6], int32_t *lr, uint32_t n)
 {
@@ -605,6 +656,13 @@ void __time_critical_func(eq_process)(int32_t *lr, uint32_t n, uint32_t rate)
 #endif
     }
     // crossfeed: L = direct(L) + low pass(R), R = direct(R) + low pass(L)
+#if defined(__ARM_ARCH_6M__) && (!defined(EQ_HOST_TEST) || defined(__arm__))
+    if (work.xf && !EQ_USE_REF)
+    {
+        eq_xfeed_m0(&work.xm, &xst_m0[0][0], lr, n); // the same as below, faster
+    }
+    else
+#endif
     if (work.xf)
     {
         static int32_t cross[32 * 2];

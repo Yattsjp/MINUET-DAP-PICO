@@ -89,7 +89,8 @@ void eq_custom_reset(void)
 // ---- loudness compensation ----------------------------------------------------
 // Below 15 dB of attenuation (volume 85) bass and treble are raised more and
 // more as the volume goes down (weak / medium / strong: 0.2 / 0.3 / 0.4 dB of
-// bass per dB), up to +10 dB bass, the treble 40 % of it.
+// bass per dB), up to +10 dB bass, the treble 40 % of it; first-order shelves
+// centred at 150 Hz and 6 kHz.
 static int loud_bass = 0, loud_treble = 0; // 0.1 dB, as applied
 static uint8_t loud_volume = 255;
 
@@ -118,8 +119,8 @@ int eq_cpu_estimate(void)
     {
         bands += (b[i].gain != 0);
     }
-    bands += (loudness_level > 0) ? 2 : 0; // when the volume is down
-    return (bands * 17 + 1) / 2 + ((crossfeed_level > 0) ? 18 : 0);
+    bands += (loudness_level > 0) ? 1 : 0; // when the volume is down
+    return (bands * 17 + 1) / 2 + ((crossfeed_level > 0) ? 11 : 0);
 }
 
 bool eq_blocks_upsampling(void)
@@ -141,11 +142,8 @@ void eq_settings_apply(void)
     int nl = 0;
     if (loud_bass > 0)
     {
-        b[n + nl++] = EqBand{eq_low_shelf, 100, (int16_t)loud_bass, 70};
-        if (loud_treble > 0)
-        {
-            b[n + nl++] = EqBand{eq_high_shelf, 10000, (int16_t)loud_treble, 70};
-        }
+        // both in one biquad (eq_loudness_pair): bass shelf centred at 150 Hz
+        b[n + nl++] = EqBand{eq_loudness_pair, 150, (int16_t)loud_bass, (uint16_t)loud_treble};
     }
     // with the digital volume, the attenuation leaves room for the raise:
     // no preamp for it (with the DAC's volume the whole level goes down)
