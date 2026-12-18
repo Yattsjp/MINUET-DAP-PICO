@@ -145,16 +145,21 @@ namespace ui
             level = (s.vbat_mv - 3300) / 9;
             level = level < 0 ? 0 : (level > 100 ? 100 : level);
         }
-        // with charge control: charging = the bolt blinks, done = full with the
-        // bolt, stopped while playing = amber bolt
+        // with charge control, from USB: the ADC measures the USB supply (the
+        // PowerPath output), not the battery, so no level is shown, only a bolt:
+        // charging = it blinks, not charging (done or stopped: CHG_N high alone
+        // does not mean full) = white, stopped while playing = amber
         uint16_t bolt = 0;
+        if (s.charge >= 2 && s.charge <= 5)
+        {
+            level = 0;
+        }
         if (s.charge == 2)
         {
-            bolt = s.blink ? col::text : 0;
+            bolt = s.blink ? col::accent : 0;
         }
         else if (s.charge == 3)
         {
-            level = 100;
             bolt = col::text;
         }
         else if (s.charge == 4)

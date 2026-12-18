@@ -23,7 +23,8 @@ enum ChargeState
     charge_none = 0,     // no charge control on this board
     charge_battery,      // no USB power
     charge_charging,     // USB power, charging
-    charge_full,         // USB power, not charging (done)
+    charge_idle,         // USB power, not charging: done, or stopped by the charger
+                         // (CHG_N high alone does not mean a full battery)
     charge_held,         // USB power, charging stopped while playing
     charge_fault,        // charge timer fault (CHG_N keeps toggling)
     charge_unknown,      // the expander does not answer (I2C failed 3 times)
@@ -32,7 +33,7 @@ enum ChargeState
 // true when the state says the board runs from USB
 static inline bool charge_on_usb(uint8_t s)
 {
-    return (s == charge_charging) || (s == charge_full) || (s == charge_held) || (s == charge_fault);
+    return (s == charge_charging) || (s == charge_idle) || (s == charge_held) || (s == charge_fault);
 }
 
 extern bool charger_present;                // PCA9536 found at start-up

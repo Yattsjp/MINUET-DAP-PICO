@@ -54,7 +54,11 @@ public:
     void prefetch_service();
     bool prefetch_pending() const { return pf_state == pf_requested; }
 
+#ifdef MINUET_SD_CACHE_BYTES
+    static const uint32_t cache_bytes = MINUET_SD_CACHE_BYTES; // boards/: more on the RP2350
+#else
     static const uint32_t cache_bytes = 8192;
+#endif
 
 private:
     enum

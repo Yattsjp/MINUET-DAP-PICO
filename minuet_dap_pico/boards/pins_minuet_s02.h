@@ -53,6 +53,13 @@
 #define MINUET_PIN_CLK_SDA 32u
 #define MINUET_PIN_CLK_SCL 33u
 
-// battery voltage: GPIO 43 = ADC 3 on the RP2354B
+// battery voltage: GPIO 43 = ADC 3 on the RP2354B; divider 200 k / 100 k
+// (ADC voltage x 3) from SYS_SW, the BQ24074 PowerPath output: from USB it is
+// the USB supply, not the battery
 #define MINUET_PIN_VBAT_SENSE 43u
 #define MINUET_VBAT_ADC_CHANNEL 3u
+
+// ---- memory (RP2354B, 520 KB SRAM) ----
+#define MINUET_AUDIO_OUT_PERIODS 64         // output ring: 64 x 256 frames (128 KB)
+#define MINUET_DHEAP_SIZE (160 * 1024)      // decoder heap (FLAC blocks of 16384)
+#define MINUET_SD_CACHE_BYTES 32768         // SD read-ahead blocks (2 of them)

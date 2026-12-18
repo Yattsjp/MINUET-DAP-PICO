@@ -218,7 +218,7 @@ void charger_service()
     }
     else
     {
-        st = chg ? charge_charging : charge_full;
+        st = chg ? charge_charging : charge_idle;
     }
     charger_state = st;
 }

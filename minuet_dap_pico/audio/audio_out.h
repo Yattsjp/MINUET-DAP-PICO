@@ -28,7 +28,11 @@ extern "C" {
 
 // number of periods in the ring
 #ifndef AUDIO_OUT_PERIODS
+#ifdef MINUET_AUDIO_OUT_PERIODS
+#define AUDIO_OUT_PERIODS MINUET_AUDIO_OUT_PERIODS // boards/: more on the RP2350
+#else
 #define AUDIO_OUT_PERIODS 32
+#endif
 #endif
 
 #define AUDIO_OUT_RING_FRAMES (AUDIO_OUT_PERIOD_FRAMES * AUDIO_OUT_PERIODS)

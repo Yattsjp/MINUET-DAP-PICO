@@ -60,7 +60,9 @@ volatile int bit_uac2 = 0;
 volatile int freq_uac2 = 0;
 
 // target fill level of the ring while streaming
-#define UAC_TARGET_FRAMES (AUDIO_OUT_RING_FRAMES / 2)
+// fill level the feedback aims at: half of the RP2040 ring (4096 frames) on
+// every chip, so the USB latency stays the same with the larger RP2350 ring
+#define UAC_TARGET_FRAMES ((AUDIO_OUT_RING_FRAMES / 2) < 4096 ? (AUDIO_OUT_RING_FRAMES / 2) : 4096)
 
 static volatile bool stream_active = false;   // data is arriving
 static volatile bool clocks_pending = false;  // clocks must be (re)configured

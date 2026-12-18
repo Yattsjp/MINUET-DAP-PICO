@@ -1632,7 +1632,9 @@ static void system_build()
         sys_items.push_back(it);
         note("USB給電で再生中の雑音対策");
         note("一時停止は60秒後に充電再開");
-        static const char *const cs[7] = {"", "電池", "充電中", "充電完了", "停止中（再生中）", "充電エラー", "不明（通信エラー）"};
+        // not charging from USB: done, or stopped by the charger (CHG_N high
+        // alone does not tell which)
+        static const char *const cs[7] = {"", "電池", "充電中", "充電なし（完了/停止）", "停止中（再生中）", "充電エラー", "不明（通信エラー）"};
         it = ui::ListItem();
         it.kind = ui::list_info;
         it.label = "状態";
@@ -1712,7 +1714,8 @@ static void system_build()
         }
     }
     get_v_bat();
-    info("Battery", v_bat_string);
+    // from USB the voltage is the USB supply (PowerPath output), not the battery
+    info("Battery", (charger_present && charge_on_usb(charger_state)) ? string("USB給電中") : v_bat_string);
     it = ui::ListItem();
     it.kind = ui::list_action;
     it.label = "診断情報";

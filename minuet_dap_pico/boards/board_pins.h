@@ -12,7 +12,9 @@
  *                      rev 0.4, which use the Model B pins
  *   pins_minuet_s02.h  RP2354B: the coming MINUET DAP PICO board (S02 draft)
  *
- * Names: MINUET_PIN_* (GPIO numbers, not package pins).
+ * Names: MINUET_PIN_* (GPIO numbers, not package pins). The board headers
+ * also give the buffer sizes for the chip's memory (MINUET_AUDIO_OUT_PERIODS,
+ * MINUET_DHEAP_SIZE, MINUET_SD_CACHE_BYTES).
  */
 #pragma once
 

@@ -108,16 +108,20 @@ uint32_t volume_hold_until = 0;
 // new sample rate: let the queued audio finish, then change the clocks
 static void restart_bus(uint32_t rate)
 {
-    bus_rate = rate;
     if (audio_out_running())
     {
         audio_out_flush();
-        absolute_time_t until = make_timeout_time_ms(400);
+        // as long as the queued audio lasts at the old rate (larger ring on the
+        // RP2350), at least 400 ms
+        uint32_t old = bus_rate ? bus_rate : 44100;
+        uint32_t ms = (uint32_t)((uint64_t)AUDIO_OUT_RING_FRAMES * 1000 / old) + 100;
+        absolute_time_t until = make_timeout_time_ms(ms > 400 ? ms : 400);
         while ((audio_out_buffered_frames() > 0) && !time_reached(until))
         {
             tight_loop_contents();
         }
     }
+    bus_rate = rate;
     // Rate change without a click: the DAC gets zeros for a while at the old
     // rate, is muted, the clocks stop cleanly (low) and start again on the
     // new rate, and the DAC gets zeros again until it has locked; only then

@@ -28,6 +28,6 @@ target_link_libraries(audio_out pico_stdlib hardware_pio hardware_dma hardware_i
 # libraries get it through dec_heap_redirect.h (see the top CMakeLists.txt)
 add_library(dec_heap STATIC dec_heap.c)
 target_include_directories(dec_heap PUBLIC ${CMAKE_CURRENT_LIST_DIR})
-target_compile_definitions(dec_heap PRIVATE DHEAP_SIZE=57344)
+# size: MINUET_DHEAP_SIZE of the board header (minuet_dap_pico/boards)
 target_link_libraries(dec_heap pico_stdlib)
 target_link_libraries(audio_out dec_heap)

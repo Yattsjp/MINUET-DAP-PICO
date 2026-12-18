@@ -1,5 +1,5 @@
 diff --git a/sdio.c b/sdio.c
-index ef796d3..2fac9b2 100644
+index ef796d3..3abe252 100644
 --- a/sdio.c
 +++ b/sdio.c
 @@ -123,6 +123,20 @@ inline static int safe_wait_tx_not_full(pio_hw_t *pio, uint sm) {
@@ -23,7 +23,48 @@ index ef796d3..2fac9b2 100644
  inline static int safe_dma_wait_for_finish(pio_hw_t *pio, uint sm, uint chan) {
      int wooble = 0;
      while (dma_channel_is_busy(chan)) {
-@@ -258,7 +272,11 @@ static __attribute__((used)) __noinline void spoop() {
+@@ -159,7 +173,6 @@ static inline int acquiesce_sm(int sm) {
+ }
+ 
+ static int __time_critical_func(start_single_dma)(uint dma_channel, uint sm, uint32_t *buf, uint byte_length, bool bswap, bool sniff) {
+-    gpio_set_mask(1);
+     uint word_length = (byte_length + 3) / 4;
+     dma_channel_config c = dma_channel_get_default_config(dma_channel);
+     channel_config_set_bswap(&c, bswap);
+@@ -181,7 +194,6 @@ static int __time_critical_func(start_single_dma)(uint dma_channel, uint sm, uin
+         dma_hw->sniff_data = 0;
+     }
+     dma_channel_start(dma_channel);
+-    gpio_clr_mask(1);
+     return SD_OK;
+ }
+ 
+@@ -217,14 +229,12 @@ static void __time_critical_func(start_chain_dma_read_with_address_size_only)(ui
+             false
+     );
+ 
+-    gpio_set_mask(1);
+ //    if (sniff)
+ //    {
+ //        dma_enable_sniffer(sd_data_dma_channel, DMA_SNIFF_CTRL_CALC_VALUE_CRC16);
+ //        dma_hw->sniff_data = 0;
+ //    }
+     dma_channel_start(sd_chain_dma_channel);
+-    gpio_clr_mask(1);
+ }
+ 
+ static void __time_critical_func(start_chain_dma_read_with_full_cb)(uint sm, uint32_t *buf) {
+@@ -245,9 +255,7 @@ static void __time_critical_func(start_chain_dma_read_with_full_cb)(uint sm, uin
+             4, // send 4 words to ctrl block of data chain per transfer
+             false
+     );
+-    gpio_set_mask(1);
+     dma_channel_start(sd_chain_dma_channel);
+-    gpio_clr_mask(1);
+ }
+ static __attribute__((used)) __noinline void spoop() {
+     int dma_channel = 3;
+@@ -258,13 +266,16 @@ static __attribute__((used)) __noinline void spoop() {
      channel_config_set_transfer_data_size(&config, DMA_SIZE_8);
      dma_channel_set_config(dma_channel, &config, false);
  
@@ -35,7 +76,35 @@ index ef796d3..2fac9b2 100644
  }
  static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_length, bool enable)
  {
-@@ -315,12 +333,26 @@ static int __time_critical_func(finish_read)(uint dma_channel, int sm, uint16_t
+     spoop();
+     int rc;
+-    gpio_set_mask(1);
+     assert(!(3u & (uintptr_t)buf)); // in all fairness we should receive into a buffer from the pool
+     uint bit_length = byte_length * 8;
+     if (sm == SD_DAT_SM) {
+@@ -286,8 +297,6 @@ static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_len
+         pio_sm_put(sd_pio, sm, sd_pio_cmd(sd_cmd_or_dat_offset_state_receive_bits, bit_length - 1));
+         pio_sm_set_wrap(sd_pio, sm, sd_cmd_or_dat_wrap_target, sd_cmd_or_dat_wrap);
+     }
+-    gpio_clr_mask(1);
+-    gpio_set_mask(1);
+     if (enable) pio_sm_set_enabled(sd_pio, sm, true);
+     if (bit_length & 31u)
+     {
+@@ -302,30 +311,41 @@ static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_len
+     pio_sm_put(sd_pio, sm, sd_pio_cmd(sd_cmd_or_dat_offset_state_inline_instruction, pio_encode_jmp(
+             sm == SD_DAT_SM ? sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd
+                             : sd_cmd_or_dat_offset_no_arg_state_wait_high)));
+-    gpio_clr_mask(1);
+     return SD_OK;
+ }
+ 
+ static int __time_critical_func(finish_read)(uint dma_channel, int sm, uint16_t *suffixed_crc, uint16_t *sniffed_crc)
+ {
+-    gpio_set_mask(1);
+     int rc = safe_dma_wait_for_finish(sd_pio, sm, dma_channel);
+     if (rc != SD_OK) return rc;
+     if (sniffed_crc) {
          *sniffed_crc = (uint16_t)dma_hw->sniff_data;
      }
      if (sm == SD_DAT_SM) {
@@ -65,7 +134,12 @@ index ef796d3..2fac9b2 100644
              sd_pio->rxf[SD_DAT_SM];
          }
      }
-@@ -626,12 +658,18 @@ static int sd_init( bool _allow_four_data_pins)
+     assert(pio_sm_is_rx_fifo_empty(sd_pio, sm));
+-    gpio_clr_mask(1);
+     return SD_OK;
+ }
+ 
+@@ -626,12 +646,18 @@ static int sd_init( bool _allow_four_data_pins)
          return -1;
      }
  
@@ -85,7 +159,7 @@ index ef796d3..2fac9b2 100644
      }
      while (!(byte_buf[1] & 0x80u)); // repeat while nbusy bit is low
      // printf("Card ready\r\n");
-@@ -711,11 +749,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
+@@ -711,11 +737,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
      *p++ = 0;
      *p++ = 0;
      int rc = sd_readblocks_scatter_async(ctrl_words, block, block_count);
@@ -109,7 +183,7 @@ index ef796d3..2fac9b2 100644
              tight_loop_contents();
          }
  //        for(int i=0;i<block_count;i++)
-@@ -768,8 +816,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
+@@ -768,8 +804,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
      }
  
      // todo further state checks
@@ -124,7 +198,17 @@ index ef796d3..2fac9b2 100644
      }
      assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
      assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
-@@ -983,16 +1036,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
+@@ -859,9 +900,7 @@ static void __time_critical_func(start_chain_dma_write)(uint sm, uint32_t *buf)
+             4, // send 4 words to ctrl block of data chain per transfer
+             false
+     );
+-    gpio_set_mask(1);
+     dma_channel_start(sd_chain_dma_channel);
+-    gpio_clr_mask(1);
+ }
+ 
+ static __unused uint8_t flapulent[1024];
+@@ -983,16 +1022,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
      *p++ = 0;
  
      // todo further state checks
@@ -153,7 +237,7 @@ index ef796d3..2fac9b2 100644
      }
  
      assert(sector_count);
-@@ -1094,8 +1154,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
+@@ -1094,8 +1140,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
      *p++ = 0;
  
      // todo further state checks

@@ -23,7 +23,7 @@ Rules checked at build time: SD DAT0..3 consecutive; I2S BCK = LRCK + 1; SD, I2S
 and LCD DC / CS on GPIO 0..31 (PIO GPIO base 0, 32-bit SIO masks); I2C SDA on an
 even GPIO with SCL right after it.
 
-## MINUET DAP PICO, RP2354B (S02 draft)
+## MINUET DAP PICO, RP2354B (pins fixed with board B07)
 
 | GPIO | Use |
 |---|---|
@@ -38,7 +38,18 @@ even GPIO with SCL right after it.
 | 29 / 30 | I2S LRCK / BCK (in, from the Si5351A) |
 | 32 / 33 | I2C0 SDA / SCL: on-board bus (Si5351A 0x60, PCA9536 0x41) |
 | 34 / 35 | I2C1 SDA / SCL: DAC bus |
-| 43 | Battery voltage (ADC 3) |
+| 43 | Battery voltage (ADC 3): SYS_SW (charger PowerPath output) through 200 k / 100 k, x 3 |
+
+- PIO0: I2S, PIO1: SD card.
+- Hold: input, internal pull-up, active low.
+- GPIO 43 measures SYS_SW, the PowerPath output of the charger: from USB it is the
+  USB supply, so no battery level is worked out then.
+- PCA9536 (0x41): IO0 CHG_DIS (out), IO1 DAC_MUTE (input, not fitted), IO2 PGOOD_N,
+  IO3 CHG_N (inputs). CHG_N high alone is not taken as a full battery.
+- No SWD test pads (from B06): firmware is written over USB (BOOTSEL, or System ›
+  書き換えモード).
+- Memory: output ring 128 KB, decoder heap 160 KB, SD read-ahead 2 x 32 KB
+  (MINUET_* sizes in pins_minuet_s02.h).
 
 ## Raspberry Pi Pico (standard board / 標準基板)
 

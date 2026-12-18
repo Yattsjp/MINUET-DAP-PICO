@@ -12,7 +12,11 @@
 #include <string.h>
 
 #ifndef DHEAP_SIZE
+#ifdef MINUET_DHEAP_SIZE
+#define DHEAP_SIZE MINUET_DHEAP_SIZE // boards/: more on the RP2350
+#else
 #define DHEAP_SIZE (64 * 1024)
+#endif
 #endif
 
 // room kept in the general heap when the decoder heap is full

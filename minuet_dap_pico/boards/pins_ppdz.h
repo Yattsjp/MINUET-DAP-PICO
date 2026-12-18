@@ -56,3 +56,8 @@
 // battery voltage (VSYS / 3)
 #define MINUET_PIN_VBAT_SENSE 29u
 #define MINUET_VBAT_ADC_CHANNEL 3u
+
+// ---- memory (RP2040, 264 KB SRAM) ----
+#define MINUET_AUDIO_OUT_PERIODS 32         // output ring: 32 x 256 frames (64 KB)
+#define MINUET_DHEAP_SIZE (56 * 1024)       // decoder heap
+#define MINUET_SD_CACHE_BYTES 8192          // SD read-ahead blocks (2 of them)
