@@ -35,6 +35,7 @@
 #include "ui/spectrum.h"
 #include "audio_out.h"
 #include "eq_settings.h"
+#include <algorithm>
 #include "audio_decoder.h"
 #include "playlist.h"
 #include "pngle.h"
@@ -1462,6 +1463,8 @@ static void remember_ui()
     u.charge_hold = charge_while_playing_off ? 1 : 0;
     u.eq_on = eq_on ? 1 : 0;
     u.eq_preset = eq_preset;
+    u.crossfeed = crossfeed_level;
+    u.loudness = loudness_level;
     for (int i = 0; i < MINUET_EQ_BANDS; i++)
     {
         u.eq_band[i][0] = eq_custom[i].type;
@@ -1527,7 +1530,7 @@ static const char *hw_setting_value(int i, int v)
     return names[i][(v >= 0 && v < hardware_setting_choices(i)) ? v : 0];
 }
 
-// ---- equalizer page (System › 音声 › イコライザー) ----
+// ---- sound page (System › 音声 › 音質調整): equalizer, crossfeed, loudness ----
 static bool sys_eq = false;  // the equalizer page is shown
 static int sys_eq_row = -1;  // its row on the main page
 static vector<int> sys_eq_ids; // what each row of the page changes (-1: nothing)
@@ -1537,13 +1540,60 @@ enum
     eqr_preset,
     eqr_copy,  // the shown preset into the custom bands
     eqr_reset, // the custom bands back to flat
+    eqr_file,  // AutoEQ file to read
+    eqr_load,  // read it
+    eqr_xfeed,
+    eqr_loud,
     eqr_band = 100, // + band * 4 + field (type, frequency, gain, Q)
 };
 // 1/3 octave frequencies, Q x 10
 static const uint16_t eq_freqs[] = {20,   25,   31,   40,   50,   63,   80,   100,  125,   160,   200,
                                     250,  315,  400,  500,  630,  800,  1000, 1250, 1600,  2000,  2500,
                                     3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000};
-static const uint8_t eq_qs[] = {3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 25, 30, 40, 50, 70, 100};
+static const uint16_t eq_qs[] = {30, 40, 50, 60, 70, 80, 100, 120, 140, 170, 200, 250, 300, 400, 500, 700, 1000};
+// AutoEQ files in EQ_AUTOEQ_DIR (read when the page opens)
+static vector<string> eq_files;
+static int eq_file_sel = 0;
+static string eq_load_result;
+
+static void eq_scan_files()
+{
+    eq_files.clear();
+    DIR d;
+    FILINFO fi;
+    if (f_opendir(&d, EQ_AUTOEQ_DIR) == FR_OK)
+    {
+        while (f_readdir(&d, &fi) == FR_OK && fi.fname[0] && eq_files.size() < 64)
+        {
+            string n = fi.fname;
+            if (!(fi.fattrib & AM_DIR) && n.size() > 4 &&
+                (n.compare(n.size() - 4, 4, ".txt") == 0 || n.compare(n.size() - 4, 4, ".TXT") == 0))
+            {
+                eq_files.push_back(n);
+            }
+        }
+        f_closedir(&d);
+    }
+    std::sort(eq_files.begin(), eq_files.end());
+    if (eq_file_sel >= (int)eq_files.size())
+    {
+        eq_file_sel = 0;
+    }
+}
+
+static string eq_q_text(int q)
+{
+    char b[12];
+    if (q % 10 == 0)
+    {
+        snprintf(b, sizeof(b), "%d.%d", q / 100, (q % 100) / 10);
+    }
+    else
+    {
+        snprintf(b, sizeof(b), "%d.%02d", q / 100, q % 100);
+    }
+    return b;
+}
 static const int eq_shelf_q_max = 7; // shelves: Q up to 1.0 (no bump)
 
 static string eq_freq_text(int f)
@@ -1603,10 +1653,27 @@ template <class T, size_t N> static int eq_step(const T (&t)[N], int v, int dir,
     return t[0];
 }
 
-// short summary for the main page / quick menu
+// short summary for the main page
 static string eq_summary()
 {
-    return eq_on ? string(eq_preset_name(eq_preset)) : string("オフ");
+    string t;
+    auto add = [&](const char *w) {
+        t += t.empty() ? "" : "・";
+        t += w;
+    };
+    if (eq_on && eq_preset != eq_preset_flat)
+    {
+        add("EQ");
+    }
+    if (crossfeed_level > 0)
+    {
+        add("クロス");
+    }
+    if (loudness_level > 0)
+    {
+        add("ラウド");
+    }
+    return t.empty() ? string("オフ") : t;
 }
 
 static void eq_changed()
@@ -1728,7 +1795,7 @@ static void system_build()
 
     it = ui::ListItem();
     it.kind = ui::list_value;
-    it.label = "イコライザー";
+    it.label = "音質調整";
     it.value = eq_summary() + " ›";
     sys_eq_row = (int)sys_items.size();
     sys_items.push_back(it);
@@ -1845,7 +1912,7 @@ static void system_build()
     info("Others", "THIRD_PARTY_LICENSES");
 }
 
-// the equalizer page
+// the sound page
 static void system_build_eq()
 {
     sys_items.clear();
@@ -1859,35 +1926,91 @@ static void system_build_eq()
         sys_eq_ids.push_back(id);
     };
     auto note = [&](const char *t) { add(ui::list_info, t, "", -1); };
-    add(ui::list_header, "イコライザー", "", -1);
-    add(ui::list_value, "イコライザー", eq_on ? "オン" : "オフ", eqr_on);
-    add(ui::list_value, "プリセット", eq_preset_name(eq_preset), eqr_preset);
+    add(ui::list_header, "音質調整", "", -1);
 #if PICO_RP2040
     note("48kHzまでの曲に効きます");
     note("使用中はアップサンプル停止");
+    {
+        int cpu = eq_cpu_estimate();
+        if (cpu > 0)
+        {
+            char b[16];
+            snprintf(b, sizeof(b), "約%d%%", cpu);
+            add(ui::list_info, "CPU負荷（目安）", b, -1);
+            if (cpu >= 45)
+            {
+                note("重いので音切れ時はCPU 250MHzに");
+            }
+        }
+    }
 #else
     note("192kHzまでの曲に効きます");
 #endif
-    note("音割れしないよう自動で減衰");
     uint32_t rate = audio_out_source_rate();
-    if (eq_on && (eq_preset != eq_preset_flat))
+    if ((rate > 0) && !eq_active(rate) && (eq_summary() != "オフ"))
     {
-        if ((rate > 0) && !eq_active(rate))
+        char b[32];
+        snprintf(b, sizeof(b), "%lu.%lukHz: 素通し", (unsigned long)(rate / 1000), (unsigned long)((rate % 1000) / 100));
+        add(ui::list_info, "今の曲", b, -1);
+    }
+    else if ((rate > 0) && eq_active(rate) && eq_preamp_tenth_db() < 0)
+    {
+        add(ui::list_info, "音割れ防止の減衰", eq_db_text(eq_preamp_tenth_db()), -1);
+    }
+
+    add(ui::list_header, "クロスフィード（ヘッドホン）", "", -1);
+    add(ui::list_value, "強さ", eq_level_name(crossfeed_level), eqr_xfeed);
+    note("左右の音を少し混ぜて");
+    note("頭の中の定位をやわらげます");
+    note("スピーカーでは不要です");
+
+    add(ui::list_header, "ラウドネス補正", "", -1);
+    add(ui::list_value, "効き", eq_level_name(loudness_level), eqr_loud);
+    note("小音量で低音・高音を補います");
+    note("音量85未満で効き始めます");
+    if (loudness_level > 0)
+    {
+        int lb, lt;
+        eq_loudness_now(&lb, &lt);
+        add(ui::list_info, "今の補正", "低" + eq_db_text(lb) + " 高" + eq_db_text(lt), -1);
+        if (!softvol)
         {
-            char b[32];
-            snprintf(b, sizeof(b), "%lu.%lukHz: 素通し", (unsigned long)(rate / 1000),
-                     (unsigned long)((rate % 1000) / 100));
-            add(ui::list_info, "今の曲", b, -1);
-        }
-        else if (rate > 0)
-        {
-            add(ui::list_info, "減衰", eq_db_text(eq_preamp_tenth_db()), -1);
+            note("DAC音量では全体が少し下がります");
         }
     }
+
+    add(ui::list_header, "イコライザー", "", -1);
+    add(ui::list_value, "イコライザー", eq_on ? "オン" : "オフ", eqr_on);
+    add(ui::list_value, "プリセット", eq_preset_name(eq_preset), eqr_preset);
     if ((eq_preset != eq_preset_custom) && (eq_preset != eq_preset_flat))
     {
         add(ui::list_action, "カスタムにコピー", "", eqr_copy);
     }
+
+    add(ui::list_header, "AutoEQ読込（カスタムへ）", "", -1);
+    if (eq_files.empty())
+    {
+        note("SDの /EQ/ にAutoEQの");
+        note("ParametricEQ.txtを置いてください");
+    }
+    else
+    {
+        string n = eq_files[eq_file_sel];
+        if (n.size() > 22)
+        {
+            n = n.substr(0, 20) + "…";
+        }
+        add(ui::list_value, "ファイル", n, eqr_file);
+        add(ui::list_action, "読み込む", "", eqr_load);
+#if MINUET_EQ_BANDS < 10
+        note("5バンドを超える分は小さい順に省略");
+#endif
+    }
+    if (!eq_load_result.empty())
+    {
+        add(ui::list_info, "結果", eq_load_result, -1);
+    }
+
     if (eq_preset == eq_preset_custom)
     {
         static const char *const types[3] = {"ピーク", "低域シェルフ", "高域シェルフ"};
@@ -1900,9 +2023,7 @@ static void system_build_eq()
             add(ui::list_value, "種類", types[e.type % 3], eqr_band + b * 4);
             add(ui::list_value, "周波数", eq_freq_text(e.freq), eqr_band + b * 4 + 1);
             add(ui::list_value, "ゲイン", eq_db_text(e.gain), eqr_band + b * 4 + 2);
-            char q[16];
-            snprintf(q, sizeof(q), "%d.%d", e.q / 10, e.q % 10);
-            add(ui::list_value, e.type == eq_peak ? "Q（幅）" : "傾き", q, eqr_band + b * 4 + 3);
+            add(ui::list_value, e.type == eq_peak ? "Q（幅）" : "傾き", eq_q_text(e.q), eqr_band + b * 4 + 3);
         }
         add(ui::list_header, "", "", -1);
         add(ui::list_action, "カスタムをリセット", "", eqr_reset);
@@ -1944,6 +2065,39 @@ static void eq_page_change(int dir)
     {
         eq_custom_reset();
     }
+    else if (id == eqr_xfeed)
+    {
+        crossfeed_level = (crossfeed_level + dir + 4) % 4;
+    }
+    else if (id == eqr_loud)
+    {
+        loudness_level = (loudness_level + dir + 4) % 4;
+    }
+    else if ((id == eqr_file) && !eq_files.empty())
+    {
+        int n = (int)eq_files.size();
+        eq_file_sel = (eq_file_sel + dir + n) % n;
+        eq_load_result.clear();
+        system_screen();
+        return;
+    }
+    else if ((id == eqr_load) && (dir > 0) && !eq_files.empty())
+    {
+        int total = 0;
+        bool clipped = false;
+        int got = eq_import_autoeq((string(EQ_AUTOEQ_DIR "/") + eq_files[eq_file_sel]).c_str(), &total, &clipped);
+        if (got == 0)
+        {
+            eq_load_result = "読めませんでした";
+            system_screen();
+            return;
+        }
+        char b[40];
+        snprintf(b, sizeof(b), "%dバンド%s%s", got, (total > got) ? "（省略あり）" : "", clipped ? " ±12dBに制限" : "");
+        eq_load_result = b;
+        eq_preset = eq_preset_custom;
+        eq_on = true;
+    }
     else if (id >= eqr_band)
     {
         EqBand &e = eq_custom[(id - eqr_band) / 4];
@@ -1966,7 +2120,7 @@ static void eq_page_change(int dir)
             break;
         }
         default:
-            e.q = (uint8_t)eq_step(eq_qs, e.q, dir, e.type == eq_peak ? sizeof(eq_qs) : eq_shelf_q_max);
+            e.q = (uint16_t)eq_step(eq_qs, e.q, dir, e.type == eq_peak ? sizeof(eq_qs) / sizeof(eq_qs[0]) : eq_shelf_q_max);
             break;
         }
     }
@@ -2113,6 +2267,8 @@ static void system_change(int dir)
     }
     if ((sys_sel == sys_eq_row) && (dir > 0))
     {
+        eq_scan_files();
+        eq_load_result.clear();
         sys_main_sel = sys_sel;
         sys_main_top = sys_top;
         sys_eq = true;
@@ -2779,6 +2935,8 @@ enum QuickId
     qm_ups_filter,
     qm_eq,
     qm_eq_preset,
+    qm_xfeed,
+    qm_loud,
 };
 static vector<ui::ListItem> qm_items;
 static vector<int> qm_ids; // QuickId per row (-1: header)
@@ -2827,6 +2985,8 @@ static void quick_build()
     {
         row(qm_eq_preset, ui::icon_sliders, string("EQ ") + eq_preset_name(eq_preset));
     }
+    row(qm_xfeed, ui::icon_sliders, string("クロスフィード ") + eq_level_name(crossfeed_level));
+    row(qm_loud, ui::icon_sliders, string("ラウドネス ") + eq_level_name(loudness_level));
     if (upsampling_available())
     {
         row(qm_ups, ui::icon_wave, string("アップサンプル ") + ups_mode_names[upsampling_mode % 3]);
@@ -2854,6 +3014,14 @@ static void quick_draw()
     else if (id == qm_eq_preset)
     {
         hint = "カスタムはSystemで編集";
+    }
+    else if (id == qm_xfeed)
+    {
+        hint = "ヘッドホン用 左右を少し混ぜる";
+    }
+    else if (id == qm_loud)
+    {
+        hint = "小音量で低音・高音を補う";
     }
     ui::list_draw(qm_items, qm_sel, 0, hint);
 }
@@ -2909,6 +3077,14 @@ static void quick_change(int dir)
         break;
     case qm_eq_preset:
         eq_preset = (eq_preset + dir + eq_presets) % eq_presets;
+        eq_changed();
+        break;
+    case qm_xfeed:
+        crossfeed_level = (crossfeed_level + dir + 4) % 4;
+        eq_changed();
+        break;
+    case qm_loud:
+        loudness_level = (loudness_level + dir + 4) % 4;
         eq_changed();
         break;
     case qm_ups_filter:
@@ -3723,6 +3899,8 @@ void core1()
         }
         eq_on = (u.eq_on == 1);
         eq_preset = (u.eq_preset < eq_presets) ? u.eq_preset : eq_preset_flat;
+        crossfeed_level = u.crossfeed;
+        loudness_level = u.loudness;
         eq_settings_apply();
         volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;
@@ -3830,6 +4008,7 @@ void core1()
 
         player_state_service(); // settings are written from this core, not the audio core
         low_battery_service();
+        eq_settings_service(); // the loudness compensation follows the volume
 
         if (display_on)
         {

@@ -37,6 +37,8 @@
 // int64 (up to 192 kHz): a in Q30; b in Q30, Q29 or Q28 by its largest value
 #define EQ_QA 30
 #endif
+// bands of the user + 2 of the loudness compensation
+#define EQ_STAGES (MINUET_EQ_BANDS + 2)
 #define LIMIT ((1 << 28) - 1) // +6 dB over full scale (after the preamp): beyond it clipped
 
 // ---- coefficients --------------------------------------------------------------
@@ -61,9 +63,11 @@ struct Prepared
     uint32_t gen = 0xFFFFFFFF; // of the settings
     uint32_t rate = 0;
     bool enabled = false;
-    int n = 0;                    // bands with a non-zero gain, packed
-    uint8_t key[MINUET_EQ_BANDS]; // their index in the settings
-    Biquad bq[MINUET_EQ_BANDS];
+    int n = 0;              // bands with a non-zero gain, packed
+    uint8_t key[EQ_STAGES]; // their index in the settings
+    Biquad bq[EQ_STAGES];
+    bool xf = false;        // crossfeed
+    Biquad xlo, xhi;        // its low pass (to the other side) and direct filter
     int32_t pre_q = 1 << EQ_QA; // preamp (<= 1)
     int pre_tenth = 0;
 };
@@ -73,9 +77,14 @@ struct Prepared
 // works them out in eq_set for the rate in use and leaves them in `staged`;
 // core0 only takes them over. Only after a change of rate does core0 work
 // them out itself (the bus restarts then anyway).
-static EqBand set_bands[MINUET_EQ_BANDS];
-static int set_n = 0;
-static bool set_enabled = false;
+struct Settings
+{
+    EqBand b[EQ_STAGES];
+    int n = 0;
+    int n_nopre = 0; // the last n_nopre bands are left out of the preamp
+    int xfeed = 0;   // crossfeed 0 (off) .. 3
+};
+static Settings set_s;
 static volatile uint32_t set_gen = 0; // changed by eq_set
 static Prepared staged;               // by core1, for staged.rate
 #if defined(__arm__) && !defined(EQ_HOST_TEST)
@@ -103,7 +112,8 @@ static inline void unlock(uint32_t)
 
 // ---- working copy (core0) --------------------------------------------------------
 static Prepared work;
-static int32_t st[MINUET_EQ_BANDS][2][6]; // per band, channel: x1, x2, y1, y2, e1, e2 (remainders)
+static int32_t st[EQ_STAGES][2][6]; // per band, channel: x1, x2, y1, y2, e1, e2 (remainders)
+static int32_t xst[2][2][6];         // crossfeed: low pass, direct; per channel
 
 static int32_t to_q(double v, int bits)
 {
@@ -135,7 +145,7 @@ static void design(const EqBand &b, double fs, double *c)
     double A = pow(10.0, g / 400.0); // gain in 0.1 dB, A = 10^(dB/40)
     double w0 = 2.0 * M_PI * f / fs;
     double cw = cos(w0), sw = sin(w0);
-    double q = (b.q < 3 ? 3 : (b.q > 100 ? 100 : b.q)) / 10.0;
+    double q = (b.q < 30 ? 30 : (b.q > 1000 ? 1000 : b.q)) / 100.0;
     double alpha = sw / (2.0 * q);
     double b0, b1, b2, a0, a1, a2;
     if (b.type == eq_low_shelf || b.type == eq_high_shelf)
@@ -193,57 +203,111 @@ static double response_db(const double (*c)[5], int n, double f, double fs)
     return 10.0 * log10(p);
 }
 
+// fixed point biquad from double coefficients (b0, b1, b2, a1, a2)
+static void to_biquad(const double *c, Biquad &q)
+{
+    double bmax = fabs(c[0]);
+    bmax = fabs(c[1]) > bmax ? fabs(c[1]) : bmax;
+    bmax = fabs(c[2]) > bmax ? fabs(c[2]) : bmax;
+#if defined(__ARM_ARCH_6M__)
+    q.sh = bmax < 1.99 ? 0 : (bmax < 3.99 ? 1 : 2);
+    static const uint8_t order[5] = {2, 1, 0, 4, 3};
+    for (int j = 0; j < 5; j++)
+    {
+        int o = order[j];
+        double v = (o < 3) ? ldexp(c[o], -q.sh) : -c[o];
+        int32_t v28 = to_q(v, EQ_QA);
+        q.c[j * 2] = v28 >> 15;
+        q.c[j * 2 + 1] = v28 & 0x7FFF;
+    }
+#else
+    q.bsh = bmax < 1.99 ? 0 : (bmax < 3.99 ? 1 : 2);
+    int qb = 30 - q.bsh;
+    q.b0 = to_q(c[0], qb);
+    q.b1 = to_q(c[1], qb);
+    q.b2 = to_q(c[2], qb);
+    q.a1 = to_q(c[3], EQ_QA);
+    q.a2 = to_q(c[4], EQ_QA);
+#endif
+}
+
+// Crossfeed after the bs2b design (Boris Mikhaylov): the other channel
+// through a first-order low pass, the direct one through a first-order shelf
+// that keeps the sum about level. Levels: cut-off Hz, feed dB.
+static void crossfeed_design(int level, double fs, double *lo, double *hi)
+{
+    static const double fc[4] = {0, 650, 700, 700}, feed[4] = {0, 9.5, 6.0, 4.5}; // weak .. strong
+    int l = level < 1 ? 1 : (level > 3 ? 3 : level);
+    double gb_lo = feed[l] * -5.0 / 6.0 - 3.0, gb_hi = feed[l] / 6.0 - 3.0;
+    double g_lo = pow(10.0, gb_lo / 20.0), g_hi = 1.0 - pow(10.0, gb_hi / 20.0);
+    double fc_hi = fc[l] * pow(2.0, (gb_lo - 20.0 * log10(g_hi)) / 12.0);
+    double x = exp(-2.0 * M_PI * fc[l] / fs);
+    lo[0] = g_lo * (1.0 - x), lo[1] = 0, lo[2] = 0, lo[3] = -x, lo[4] = 0;
+    x = exp(-2.0 * M_PI * fc_hi / fs);
+    hi[0] = 1.0 - g_hi * (1.0 - x), hi[1] = -x, hi[2] = 0, hi[3] = -x, hi[4] = 0;
+}
+
+// |H| in dB of a mono signal through the crossfeed (direct + the other side)
+static double crossfeed_db(const double *lo, const double *hi, double f, double fs)
+{
+    double w = 2.0 * M_PI * f / fs, cr = cos(w), ci = -sin(w);
+    // first order: (b0 + b1 z^-1) / (1 + a1 z^-1)
+    auto h = [&](const double *c, double &re, double &im) {
+        double nr = c[0] + c[1] * cr, ni = c[1] * ci, dr = 1 + c[3] * cr, di = c[3] * ci;
+        double d = dr * dr + di * di;
+        re = (nr * dr + ni * di) / d;
+        im = (ni * dr - nr * di) / d;
+    };
+    double r1, i1, r2, i2;
+    h(lo, r1, i1);
+    h(hi, r2, i2);
+    return 10.0 * log10((r1 + r2) * (r1 + r2) + (i1 + i2) * (i1 + i2));
+}
+
 // coefficients and preamp of settings for a rate
-static void compute(const EqBand *b, int n, bool en, uint32_t rate, uint32_t gen, Prepared &out)
+static void compute(const Settings &set, uint32_t rate, uint32_t gen, Prepared &out)
 {
     out.gen = gen;
     out.rate = rate;
-    out.enabled = en;
-    double c[MINUET_EQ_BANDS][5];
-    int m = 0;
-    for (int i = 0; i < n; i++)
+    double c[EQ_STAGES][5];
+    int m = 0, m_pre = 0;
+    for (int i = 0; i < set.n; i++)
     {
-        if (b[i].gain == 0)
+        if (set.b[i].gain == 0)
         {
             continue; // flat: left out
         }
-        design(b[i], (double)rate, c[m]);
-        double bmax = fabs(c[m][0]);
-        bmax = fabs(c[m][1]) > bmax ? fabs(c[m][1]) : bmax;
-        bmax = fabs(c[m][2]) > bmax ? fabs(c[m][2]) : bmax;
-        Biquad &q = out.bq[m];
-#if defined(__ARM_ARCH_6M__)
-        q.sh = bmax < 1.99 ? 0 : (bmax < 3.99 ? 1 : 2);
-        static const uint8_t order[5] = {2, 1, 0, 4, 3};
-        for (int j = 0; j < 5; j++)
-        {
-            int o = order[j];
-            double v = (o < 3) ? ldexp(c[m][o], -q.sh) : -c[m][o];
-            int32_t v28 = to_q(v, EQ_QA);
-            q.c[j * 2] = v28 >> 15;
-            q.c[j * 2 + 1] = v28 & 0x7FFF;
-        }
-#else
-        q.bsh = bmax < 1.99 ? 0 : (bmax < 3.99 ? 1 : 2);
-        int qb = 30 - q.bsh;
-        q.b0 = to_q(c[m][0], qb);
-        q.b1 = to_q(c[m][1], qb);
-        q.b2 = to_q(c[m][2], qb);
-        q.a1 = to_q(c[m][3], EQ_QA);
-        q.a2 = to_q(c[m][4], EQ_QA);
-#endif
+        design(set.b[i], (double)rate, c[m]);
+        to_biquad(c[m], out.bq[m]);
         out.key[m] = (uint8_t)i;
         m++;
+        if (i < set.n - set.n_nopre)
+        {
+            m_pre = m; // (the bands left out of the preamp are the last ones)
+        }
     }
     out.n = m;
+    double xlo[5], xhi[5];
+    out.xf = set.xfeed > 0;
+    if (out.xf)
+    {
+        crossfeed_design(set.xfeed, (double)rate, xlo, xhi);
+        to_biquad(xlo, out.xlo);
+        to_biquad(xhi, out.xhi);
+    }
+    out.enabled = (m > 0) || out.xf;
 
     // preamp: the highest point of the response (20 Hz .. 20 kHz) brought to 0 dB
     double peak = 0;
     double fmax = 20000.0 < 0.45 * rate ? 20000.0 : 0.45 * rate;
-    for (int k = 0; k <= 96 && m > 0; k++)
+    for (int k = 0; k <= 96 && (m_pre > 0 || out.xf); k++)
     {
         double f = 20.0 * pow(fmax / 20.0, k / 96.0);
-        double db = response_db(c, m, f, (double)rate);
+        double db = (m_pre > 0) ? response_db(c, m_pre, f, (double)rate) : 0.0;
+        if (out.xf)
+        {
+            db += crossfeed_db(xlo, xhi, f, (double)rate);
+        }
         if (db > peak)
         {
             peak = db;
@@ -261,7 +325,7 @@ static void compute(const EqBand *b, int n, bool en, uint32_t rate, uint32_t gen
 // when another band is changed)
 static void adopt(const Prepared &p)
 {
-    static int32_t old_state[MINUET_EQ_BANDS][2][6];
+    static int32_t old_state[EQ_STAGES][2][6];
     memcpy(old_state, st, sizeof(st));
     for (int m = 0; m < p.n; m++)
     {
@@ -280,15 +344,24 @@ static void adopt(const Prepared &p)
             memset(st[m], 0, sizeof(st[m]));
         }
     }
+    if (p.xf != work.xf)
+    {
+        memset(xst, 0, sizeof(xst));
+    }
     work = p;
 }
 
-void eq_set(const EqBand *bands, int n, bool enabled, uint32_t rate)
+void eq_set(const EqBand *bands, int n, int n_nopre, int crossfeed, uint32_t rate)
 {
-    if (n > MINUET_EQ_BANDS)
+    static Settings ns; // core1 only
+    n = n < 0 ? 0 : (n > EQ_STAGES ? EQ_STAGES : n);
+    for (int i = 0; i < n; i++)
     {
-        n = MINUET_EQ_BANDS;
+        ns.b[i] = bands[i];
     }
+    ns.n = n;
+    ns.n_nopre = n_nopre < 0 ? 0 : (n_nopre > n ? n : n_nopre);
+    ns.xfeed = crossfeed;
 #if defined(__arm__) && !defined(EQ_HOST_TEST)
     if (!set_lock)
     {
@@ -296,12 +369,7 @@ void eq_set(const EqBand *bands, int n, bool enabled, uint32_t rate)
     }
 #endif
     uint32_t s = lock();
-    for (int i = 0; i < n; i++)
-    {
-        set_bands[i] = bands[i];
-    }
-    set_n = n;
-    set_enabled = enabled;
+    set_s = ns;
     uint32_t gen = set_gen + 1;
     set_gen = gen;
     unlock(s);
@@ -310,7 +378,7 @@ void eq_set(const EqBand *bands, int n, bool enabled, uint32_t rate)
         return; // core0 works them out for the rate it gets
     }
     static Prepared tmp; // core1 only
-    compute(bands, n, enabled, rate, gen, tmp);
+    compute(ns, rate, gen, tmp);
     s = lock();
     if (set_gen == gen) // not changed meanwhile
     {
@@ -332,22 +400,17 @@ static void update(uint32_t rate)
     }
     else
     {
-        EqBand b[MINUET_EQ_BANDS];
-        int n = set_n;
-        bool en = set_enabled;
-        for (int i = 0; i < n; i++)
-        {
-            b[i] = set_bands[i];
-        }
+        static Settings cur;
+        cur = set_s;
         unlock(s);
-        compute(b, n, en, rate, gen, tmp);
+        compute(cur, rate, gen, tmp);
     }
     adopt(tmp);
 }
 
 bool eq_active(uint32_t rate)
 {
-    return set_enabled && (set_n > 0) && (rate > 0) && (rate <= MINUET_EQ_MAX_RATE);
+    return ((set_s.n > 0) || (set_s.xfeed > 0)) && (rate > 0) && (rate <= MINUET_EQ_MAX_RATE);
 }
 
 int eq_preamp_tenth_db(void)
@@ -358,6 +421,7 @@ int eq_preamp_tenth_db(void)
 void eq_reset(void)
 {
     memset(st, 0, sizeof(st));
+    memset(xst, 0, sizeof(xst));
 }
 
 #if defined(__ARM_ARCH_6M__)
@@ -381,11 +445,12 @@ void eq_reset(void)
         m &= 0x7FFF;                                                                                                   \
     } while (0)
 
+#endif
+
 static inline int32_t clip(int32_t v) // to -2^28 .. 2^28 - 1 (as eq_m0.S)
 {
     return v > LIMIT ? LIMIT : (v < -LIMIT - 1 ? -LIMIT - 1 : v);
 }
-#endif
 
 #if defined(__ARM_ARCH_6M__)
 extern "C" void eq_band_m0(const Biquad *q, int32_t *st6, int32_t *p, uint32_t n); // eq_m0.S
@@ -461,6 +526,60 @@ static void band_m0(const Biquad *q, int32_t *st6, int32_t *p, uint32_t n)
 #endif
 #endif
 
+// one band over n frames, both channels (s: its state per channel)
+static void __time_critical_func(run_band)(const Biquad &q, int32_t (*s)[6], int32_t *lr, uint32_t n)
+{
+#if defined(__ARM_ARCH_6M__)
+#if defined(EQ_HOST_TEST)
+#if defined(__arm__)
+    extern int eq_use_ref; // emulator test: the C reference instead
+    if (!eq_use_ref)
+    {
+        eq_band_m0(&q, s[0], lr, n);
+        eq_band_m0(&q, s[1], lr + 1, n);
+        return;
+    }
+#endif
+    band_m0(&q, s[0], lr, n);
+    band_m0(&q, s[1], lr + 1, n);
+#else
+    eq_band_m0(&q, s[0], lr, n);
+    eq_band_m0(&q, s[1], lr + 1, n);
+#endif
+#else
+    // Direct form I with second-order error feedback: the sum is exact and
+    // its remainders come back as 2 e1 - e2. The rounding noise is then
+    // shaped by (1 - 1/z)^2 / A(z), about flat, where plain rounding gives
+    // 1 / A(z): +60 dB or more near a low frequency pole, and a dead band.
+    for (int ch = 0; ch < 2; ch++)
+    {
+        int32_t *t = s[ch];
+        int32_t x1 = t[0], x2 = t[1], y1 = t[2], y2 = t[3], e1 = t[4], e2 = t[5];
+        for (uint32_t i = 0; i < n; i++)
+        {
+            int32_t x = lr[i * 2 + ch];
+            int64_t acc = (((int64_t)q.b0 * x + (int64_t)q.b1 * x1 + (int64_t)q.b2 * x2) * (1 << q.bsh)) -
+                          (int64_t)q.a1 * y1 - (int64_t)q.a2 * y2 + 2 * (int64_t)e1 - e2;
+            int64_t y64 = acc >> EQ_QA;
+            e2 = e1;
+            e1 = (int32_t)(acc - y64 * ((int64_t)1 << EQ_QA));
+            int32_t y = (int32_t)y64;
+            if (y64 > LIMIT || y64 < -LIMIT)
+            {
+                y = (y64 > 0) ? LIMIT : -LIMIT;
+                e1 = e2 = 0;
+            }
+            x2 = x1;
+            x1 = x;
+            y2 = y1;
+            y1 = y;
+            lr[i * 2 + ch] = y;
+        }
+        t[0] = x1, t[1] = x2, t[2] = y1, t[3] = y2, t[4] = e1, t[5] = e2;
+    }
+#endif
+}
+
 void __time_critical_func(eq_process)(int32_t *lr, uint32_t n, uint32_t rate)
 {
     if ((set_gen != work.gen) || (rate != work.rate))
@@ -471,73 +590,41 @@ void __time_critical_func(eq_process)(int32_t *lr, uint32_t n, uint32_t rate)
     {
         return;
     }
-    const int nb = work.n;
-    const int32_t pre = work.pre_q;
-    const Biquad *bq = work.bq;
-#if defined(__ARM_ARCH_6M__)
     // preamp
+    const int32_t pre = work.pre_q;
     for (uint32_t i = 0; i < n * 2; i++)
     {
+#if defined(__ARM_ARCH_6M__)
         int32_t h = 0, m = 0;
         uint32_t l = 0;
         EQ_MAC(pre >> 15, pre & 0x7FFF, lr[i]);
         m += (int32_t)(l >> 15) + (1 << 12); // rounded
         lr[i] = h * 4 + (m >> 13);
-    }
-    for (int k = 0; k < nb; k++)
-    {
-#if defined(EQ_HOST_TEST) && !defined(__arm__)
-        band_m0(&bq[k], st[k][0], lr, n);
-        band_m0(&bq[k], st[k][1], lr + 1, n);
 #else
-#if defined(EQ_HOST_TEST)
-        extern int eq_use_ref; // emulator test: the C reference instead
-        if (eq_use_ref)
-        {
-            band_m0(&bq[k], st[k][0], lr, n);
-            band_m0(&bq[k], st[k][1], lr + 1, n);
-            continue;
-        }
-#endif
-        eq_band_m0(&bq[k], st[k][0], lr, n);
-        eq_band_m0(&bq[k], st[k][1], lr + 1, n);
+        lr[i] = (int32_t)(((int64_t)pre * lr[i] + (1 << (EQ_QA - 1))) >> EQ_QA);
 #endif
     }
-#else
-    for (uint32_t i = 0; i < n; i++)
+    // crossfeed: L = direct(L) + low pass(R), R = direct(R) + low pass(L)
+    if (work.xf)
     {
-        for (int ch = 0; ch < 2; ch++)
+        static int32_t cross[32 * 2];
+        for (uint32_t o = 0; o < n; o += 32)
         {
-            int32_t x = (int32_t)(((int64_t)pre * lr[i * 2 + ch] + (1 << (EQ_QA - 1))) >> EQ_QA);
-            for (int k = 0; k < nb; k++)
+            uint32_t k = (n - o < 32) ? n - o : 32;
+            int32_t *p = lr + o * 2;
+            memcpy(cross, p, k * 8);
+            run_band(work.xlo, xst[0], cross, k);
+            run_band(work.xhi, xst[1], p, k);
+            for (uint32_t j = 0; j < k; j++)
             {
-                // Direct form I with second-order error feedback: the sum is
-                // exact and its remainders come back as 2 e1 - e2. The rounding
-                // noise is then shaped by (1 - 1/z)^2 / A(z), about flat, where
-                // plain rounding gives 1 / A(z): +60 dB or more near a low
-                // frequency pole, and a dead band (a stuck offset).
-                const Biquad &q = bq[k];
-                int32_t *s = st[k][ch];
-                int32_t y;
-                int64_t acc = (((int64_t)q.b0 * x + (int64_t)q.b1 * s[0] + (int64_t)q.b2 * s[1]) * (1 << q.bsh)) -
-                              (int64_t)q.a1 * s[2] - (int64_t)q.a2 * s[3] + 2 * (int64_t)s[4] - s[5];
-                int64_t y64 = acc >> EQ_QA;
-                s[5] = s[4];
-                s[4] = (int32_t)(acc - y64 * ((int64_t)1 << EQ_QA));
-                y = (int32_t)y64;
-                if (y64 > LIMIT || y64 < -LIMIT)
-                {
-                    y = (y64 > 0) ? LIMIT : -LIMIT;
-                    s[4] = s[5] = 0;
-                }
-                s[1] = s[0];
-                s[0] = x;
-                s[3] = s[2];
-                s[2] = y;
-                x = y;
+                int32_t l = clip(p[j * 2] + cross[j * 2 + 1]);
+                p[j * 2 + 1] = clip(p[j * 2 + 1] + cross[j * 2]);
+                p[j * 2] = l;
             }
-            lr[i * 2 + ch] = x;
         }
     }
-#endif
+    for (int k = 0; k < work.n; k++)
+    {
+        run_band(work.bq[k], st[k], lr, n);
+    }
 }

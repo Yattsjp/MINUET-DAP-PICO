@@ -2,7 +2,8 @@
 // Copyright (c) 2026 bunashimezy (@bushes0)
 /*
  * Parametric equalizer: up to MINUET_EQ_BANDS biquads per channel (peaking,
- * low shelf, high shelf; coefficients after R. Bristow-Johnson's cookbook).
+ * low shelf, high shelf; coefficients after R. Bristow-Johnson's cookbook),
+ * 2 more for the loudness compensation, and a headphone crossfeed.
  *
  * Samples: 24-bit audio with 3 more bits (full scale = 2^26), in place.
  * A preamp (negative gain) is taken from the highest point of the response,
@@ -40,15 +41,18 @@ struct EqBand
     uint8_t type = eq_peak;
     uint16_t freq = 1000;  // Hz
     int16_t gain = 0;      // 0.1 dB (-120 .. +120)
-    uint8_t q = 10;        // 0.1 (3 .. 100); for shelves the slope
+    uint16_t q = 100;      // 0.01 (30 .. 1000); for shelves the slope
 };
 
-// new settings (core1); n bands, enabled = the equalizer is used. rate: the
-// rate in use (0: unknown), the coefficients are worked out for it here.
-void eq_set(const EqBand *bands, int n, bool enabled, uint32_t rate);
+// new settings (core1): n bands (up to MINUET_EQ_BANDS + 2), of which the
+// last n_nopre are left out of the preamp (loudness compensation: the volume
+// leaves room for it); crossfeed 0 (off) .. 3 (strong). rate: the rate in use
+// (0: unknown), the coefficients are worked out for it here. With no bands and
+// no crossfeed the audio is not touched.
+void eq_set(const EqBand *bands, int n, int n_nopre, int crossfeed, uint32_t rate);
 
-// is the equalizer working for audio of `rate` Hz (enabled, bands set, rate
-// not above the limit of the chip)
+// is the equalizer working for audio of `rate` Hz (bands or crossfeed set,
+// rate not above the limit of the chip)
 bool eq_active(uint32_t rate);
 
 // stereo interleaved samples (27-bit scale), n frames, at `rate` Hz (core0)

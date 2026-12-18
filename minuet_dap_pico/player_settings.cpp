@@ -271,7 +271,9 @@ void ui_settings_load(UiSettings *u)
     u->charge_hold = read_number_file("charge_hold.txt", u->charge_hold, 0, 1);
     u->eq_on = read_number_file("eq.txt", u->eq_on, 0, 1);
     u->eq_preset = read_number_file("eq_preset.txt", u->eq_preset, 0, 99);
-    // custom bands: one line each, "type Hz 0.1dB Qx10"
+    u->crossfeed = read_number_file("crossfeed.txt", u->crossfeed, 0, 3);
+    u->loudness = read_number_file("loudness.txt", u->loudness, 0, 3);
+    // custom bands: one line each, "type Hz 0.1dB Qx100"
     string t = read_text_file("eq_custom.txt");
     const char *c = t.c_str();
     for (int i = 0; i < MINUET_EQ_BANDS && *c; i++)
@@ -290,7 +292,7 @@ void ui_settings_load(UiSettings *u)
         {
             break;
         }
-        if (v[0] >= 0 && v[0] < 3 && v[1] >= 10 && v[1] <= 24000 && v[2] >= -120 && v[2] <= 120 && v[3] >= 3 && v[3] <= 100)
+        if (v[0] >= 0 && v[0] < 3 && v[1] >= 10 && v[1] <= 24000 && v[2] >= -120 && v[2] <= 120 && v[3] >= 30 && v[3] <= 1000)
         {
             for (int k = 0; k < 4; k++)
             {
@@ -326,7 +328,9 @@ void ui_settings_save(const UiSettings &u)
              {"upsampling_filter.txt", u.ups_filter, on_card.ups_filter},
              {"charge_hold.txt", u.charge_hold, on_card.charge_hold},
              {"eq.txt", u.eq_on, on_card.eq_on},
-             {"eq_preset.txt", u.eq_preset, on_card.eq_preset}};
+             {"eq_preset.txt", u.eq_preset, on_card.eq_preset},
+             {"crossfeed.txt", u.crossfeed, on_card.crossfeed},
+             {"loudness.txt", u.loudness, on_card.loudness}};
     for (auto &e : f)
     {
         if (e.value != e.old)

@@ -211,10 +211,12 @@ struct UiSettings
     int charge_hold = 0;  // 1: no charging while playing (MINUET DAP PICO board)
     int eq_on = 0;        // equalizer (eq_settings.h)
     int eq_preset = 0;
-    int eq_band[MINUET_EQ_BANDS][4] = {}; // custom bands: type, Hz, 0.1 dB, Q x 10
+    int crossfeed = 0;    // 0 off .. 3 strong
+    int loudness = 0;     // 0 off .. 3 strong
+    int eq_band[MINUET_EQ_BANDS][4] = {}; // custom bands: type, Hz, 0.1 dB, Q x 100
     bool operator==(const UiSettings &o) const
     {
-        if (eq_on != o.eq_on || eq_preset != o.eq_preset || memcmp(eq_band, o.eq_band, sizeof(eq_band)) != 0)
+        if (eq_on != o.eq_on || eq_preset != o.eq_preset || crossfeed != o.crossfeed || loudness != o.loudness || memcmp(eq_band, o.eq_band, sizeof(eq_band)) != 0)
         {
             return false;
         }
