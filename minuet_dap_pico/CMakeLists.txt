@@ -69,6 +69,6 @@ if(NOT PICO_PLATFORM MATCHES "^rp2350")
           DAC/es9039.cpp
           )
   target_compile_definitions(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG PRIVATE MINUET_PPDZ=1)
-  target_link_libraries(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG pico_stdlib hardware_i2c hardware_pwm tft_espi)
+  target_link_libraries(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG pico_stdlib hardware_i2c hardware_pwm hardware_adc hardware_vreg tft_espi)
   pico_add_extra_outputs(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG)
 endif()

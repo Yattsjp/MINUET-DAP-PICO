@@ -13,7 +13,8 @@
  * - the DAC stays muted (volume registers at minimum, DAC MUTE set)
  *
  * The frequencies shown are the ones set, not measured.
- * R push: run the diagnosis again.
+ * R push: run the diagnosis again. L push: load test (200 MHz, full
+ * backlight, lowest VSYS) and the Model B probe of the player.
  */
 #include <stdio.h>
 #include <stdarg.h>
@@ -25,6 +26,9 @@
 #include "hardware/clocks.h"
 #include "hardware/structs/vreg_and_chip_reset.h"
 #include "hardware/watchdog.h"
+#include "hardware/adc.h"
+#include "hardware/vreg.h"
+#include "hardware/spi.h"
 #include "TFT_eSPI.h"
 #include "pico_i2c.h"
 #include "si5351.h"
@@ -36,6 +40,8 @@
 static const uint SDA = MINUET_PIN_I2C_SDA; // GPIO 2
 static const uint SCL = MINUET_PIN_I2C_SCL; // GPIO 3
 static const uint KEY_R_PUSH = MINUET_PIN_KEY_R_PUSH;
+static const uint KEY_L_PUSH = MINUET_PIN_KEY_L_PUSH;
+static const uint8_t key_pins[10] = MINUET_BUTTON_PINS;
 static i2c_inst_t *const BUS = i2c1;        // GPIO 2 / 3 = I2C1
 
 static const uint32_t I2C_HZ = 100000;
@@ -564,6 +570,75 @@ static void step_readback()
     set_step(14, tout ? st_timeout : (ok ? st_ok : st_fail));
 }
 
+// battery / VSYS: GPIO 29 through 1/3
+static float vsys()
+{
+    uint32_t sum = 0;
+    for (int i = 0; i < 16; i++)
+    {
+        sum += adc_read();
+    }
+    return (sum / 16.0f) * 3.3f / 4096.0f * 3.0f;
+}
+
+// keys read low (pressed) at the moment: a pin pulled by the DAC board?
+static void log_keys()
+{
+    char line[48];
+    int len = snprintf(line, sizeof(line), "KEYS LOW:");
+    int n = 0;
+    for (int i = 0; i < 10; i++)
+    {
+        if (!gpio_get(key_pins[i]))
+        {
+            len += snprintf(line + len, sizeof(line) - len, " GP%u", key_pins[i]);
+            n++;
+        }
+    }
+    if (n == 0)
+    {
+        snprintf(line + len, sizeof(line) - len, " none");
+    }
+    dlog("%s  VSYS %.2fV", line, vsys());
+}
+
+// L push: the load of the player at start-up (200 MHz at 1.15 V, full
+// backlight) and the Model B probe on GPIO 24 / 25, with the lowest VSYS
+static void load_test()
+{
+    log_count = 0;
+    draw_log();
+    dlog("LOAD TEST  VSYS %.2fV", vsys());
+    pwm_set_gpio_level(TFT_BL, 100);
+    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    sleep_ms(2);
+    bool clk = set_sys_clock_khz(200000, false);
+    spi_set_baudrate(spi0, SPI_FREQUENCY); // the LCD clock follows clk_peri = clk_sys
+    dlog("200MHz %s, BL 100%%", clk ? "OK" : "FAIL");
+    float vmin = 9.0f;
+    uint32_t t0 = time_us_32();
+    while (time_us_32() - t0 < 3000000)
+    {
+        float v = vsys();
+        vmin = (v < vmin) ? v : vmin;
+    }
+    dlog("VSYS min %.2fV (3 s busy)", vmin);
+    // Model B probe as the player does it: I2C0 on GPIO 24 / 25, address 0x60
+    i2c_init(i2c0, I2C_HZ);
+    gpio_set_function(24, GPIO_FUNC_I2C);
+    gpio_set_function(25, GPIO_FUNC_I2C);
+    gpio_pull_up(24);
+    gpio_pull_up(25);
+    uint8_t d = 0;
+    int r = i2c_read_timeout_us(i2c0, 0x60, &d, 1, false, 2000);
+    dlog("GP24/25 probe: %s", (r == 1) ? "ANSWER (Model B!)" : "none (std)");
+    i2c_deinit(i2c0);
+    gpio_set_function(24, GPIO_FUNC_SIO);
+    gpio_set_function(25, GPIO_FUNC_SIO);
+    log_keys();
+    dlog("still running: OK");
+}
+
 static void run_diagnosis()
 {
     for (int i = 2; i < 15; i++)
@@ -621,6 +696,7 @@ static void run_diagnosis()
         all_ok &= (step_state[i] == st_ok);
     }
     set_step(15, all_ok ? st_ok : st_warn);
+    log_keys();
 }
 
 int main()
@@ -628,10 +704,16 @@ int main()
     // 01 CPU INIT: default clock (125 MHz), no overclock
     step_state[0] = st_ok;
 
-    // R push for "run again"
-    gpio_init(KEY_R_PUSH);
-    gpio_set_dir(KEY_R_PUSH, GPIO_IN);
-    gpio_pull_up(KEY_R_PUSH);
+    // keys as inputs with pull-ups (R push: run again, L push: load test)
+    for (int i = 0; i < 10; i++)
+    {
+        gpio_init(key_pins[i]);
+        gpio_set_dir(key_pins[i], GPIO_IN);
+        gpio_pull_up(key_pins[i]);
+    }
+    adc_init();
+    adc_gpio_init(MINUET_PIN_VBAT_SENSE);
+    adc_select_input(MINUET_VBAT_ADC_CHANNEL);
 
     // 02 LCD INIT: before anything on the DAC bus
     tft.init();
@@ -646,7 +728,7 @@ int main()
 
     text_at(0, 0, TFT_WHITE, "PPDZ ES9039SPRO DIAG  (std model)");
     char cpu[41];
-    snprintf(cpu, sizeof(cpu), "CPU %lu MHz            R push: again", (unsigned long)(clock_get_hz(clk_sys) / 1000000));
+    snprintf(cpu, sizeof(cpu), "CPU %lu MHz   R:again  L:load test", (unsigned long)(clock_get_hz(clk_sys) / 1000000));
     text_at(0, 1, TFT_LIGHTGREY, cpu);
     draw_step(0);
     draw_step(1);
@@ -658,6 +740,14 @@ int main()
         uint32_t n = 0;
         while (gpio_get(KEY_R_PUSH))
         {
+            if (!gpio_get(KEY_L_PUSH))
+            {
+                load_test();
+                while (!gpio_get(KEY_L_PUSH))
+                {
+                    sleep_ms(10);
+                }
+            }
             char t[41];
             snprintf(t, sizeof(t), "running %lus %c", (unsigned long)(time_us_32() / 1000000), "|/-\\"[n++ & 3]);
             text_at(0, 29, TFT_LIGHTGREY, t);
