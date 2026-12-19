@@ -80,21 +80,23 @@ static void write_text_file(const string &name, const string &text)
 }
 
 // Numbers: a fixed 8 byte record over the existing file
-static void write_number_file(const string &name, int value)
+static bool write_number_file(const string &name, int value)
 {
     FIL f;
     UINT bw = 0;
     char text[16];
     snprintf(text, sizeof(text), "%-7d\n", value);
-    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
+    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) != FR_OK)
     {
-        f_write(&f, text, 8, &bw);
-        if (f_size(&f) > 8)
-        {
-            f_truncate(&f);
-        }
-        f_close(&f);
+        return false;
     }
+    bool ok = (f_write(&f, text, 8, &bw) == FR_OK) && (bw == 8);
+    if (f_size(&f) > 8)
+    {
+        f_truncate(&f);
+    }
+    ok = (f_close(&f) == FR_OK) && ok;
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -251,10 +253,11 @@ int usb_volume_load()
     return read_number_file(usb_volume_name, usb_default_volume, 0, 100);
 }
 
-void usb_volume_save(int v)
+bool usb_volume_save(int v)
 {
     f_mkdir(pmp_path.c_str());
-    write_number_file(usb_volume_name, v);
+    // written, and reads back the same
+    return write_number_file(usb_volume_name, v) && (read_number_file(usb_volume_name, -1, 0, 100) == v);
 }
 
 void ui_settings_load(UiSettings *u)

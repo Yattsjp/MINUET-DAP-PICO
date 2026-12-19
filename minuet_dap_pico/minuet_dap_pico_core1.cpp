@@ -3720,9 +3720,14 @@ static void usb_dac_service()
     if (usb_volume_dirty && (now_ms() - usb_volume_changed_ms) > 2000)
     {
         usb_volume_dirty = false;
-        if (sd_status)
+        // the result is shown for a moment (the setting is easy to lose
+        // otherwise: there is no way back from this mode but a restart)
+        bool ok = sd_status && usb_volume_save(volume);
+        if (display_on && !quick_open)
         {
-            usb_volume_save(volume);
+            ui::guide_draw(ok ? "音量を保存しました" : "音量を保存できませんでした");
+            guide_screen = scr_usb;
+            guide_until = now_ms() + 1200;
         }
     }
 

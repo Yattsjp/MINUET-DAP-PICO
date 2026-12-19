@@ -233,7 +233,7 @@ void player_state_save_now(); // core1: save while no track is playing
 void ui_settings_load(UiSettings *u); // core1
 void ui_settings_save(const UiSettings &u);
 int usb_volume_load();       // core1: USB-DAC volume (default 50)
-void usb_volume_save(int v); // core1: remember the USB-DAC volume
+bool usb_volume_save(int v); // core1: remember the USB-DAC volume (false: not written)
 
 extern int playing_mode;
 
