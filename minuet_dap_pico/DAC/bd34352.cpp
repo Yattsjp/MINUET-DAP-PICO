@@ -26,6 +26,7 @@
 #include "bd34352.h"
 
 #include "pico_i2c.h"
+#include "pico/stdlib.h"
 
 bd34352::bd34352()
 {
@@ -160,6 +161,10 @@ void bd34352::set_bit_freq(uint8_t bit, uint32_t freq)
 
     // mute
     write_i2c(dac_i2c_port, dac_address, 0x2a, 0b0);
+    // Modified 2026 (Bunaudio): let the soft mute ramp down (transition time
+    // in register 0x29) before the digital section is reset; resetting it
+    // while the music still played gave a loud noise (filter change)
+    sleep_ms(80);
 
     // digital power off
     write_i2c(dac_i2c_port, dac_address, 0x2, 0b0);
@@ -185,7 +190,7 @@ void bd34352::set_bit_freq(uint8_t bit, uint32_t freq)
     if (freq <= 48000)
     {
         fir1 = 1;
-        if(digital_filter = 0)
+        if (digital_filter == 0)
         {
             fir2 = 0;
         }
@@ -198,7 +203,7 @@ void bd34352::set_bit_freq(uint8_t bit, uint32_t freq)
     else if (freq <= 96000)
     {
         fir1 = 2;
-        if(digital_filter = 0)
+        if (digital_filter == 0)
         {
             fir2 = 1;
         }
@@ -211,7 +216,7 @@ void bd34352::set_bit_freq(uint8_t bit, uint32_t freq)
     else if (freq <= 192000)
     {
         fir1 = 4;
-        if(digital_filter = 0)
+        if (digital_filter == 0)
         {
             fir2 = 2;
         }
@@ -254,6 +259,9 @@ void bd34352::set_bit_freq(uint8_t bit, uint32_t freq)
 
     // ram clear off
     write_i2c(dac_i2c_port, dac_address, 0x2f, 0b0);
+
+    // let the filters settle before the soft mute ramps up again
+    sleep_ms(20);
 
     // mute off
     write_i2c(dac_i2c_port, dac_address, 0x2a, 0b11);
