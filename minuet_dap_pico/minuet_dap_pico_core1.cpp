@@ -3741,22 +3741,27 @@ static void usb_dac_service()
         status_bar_left_update(streaming);
     }
 
-    // The USB cable was pulled (no USB power for 1.5 s, after it had been
-    // there): back to the player. The USB-DAC loop of core0 does not return,
-    // so the settings are saved and the player starts again.
+    // The USB cable was pulled: back to the player. The USB-DAC loop of core0
+    // does not return, so the settings are saved and the player starts again.
+    // Pulled = no USB power for 1.5 s after it had been there. A board whose
+    // ADC reads the battery itself (the Model B) never sees the USB power:
+    // there the host stopping the bus for 1.5 s counts (a computer that goes
+    // to sleep does the same).
     {
         static uint32_t check_ms = 0, gone_since = 0;
-        static bool seen = false;
+        static bool power_seen = false;
         if ((now_ms() - check_ms) >= 250)
         {
             check_ms = now_ms();
             get_v_bat();
-            if (on_usb_power())
+            bool power = on_usb_power();
+            power_seen = power_seen || power;
+            bool gone = power_seen ? !power : (uac_configured && uac_bus_suspended);
+            if (!gone)
             {
-                seen = true;
                 gone_since = 0;
             }
-            else if (seen)
+            else
             {
                 if (gone_since == 0)
                 {

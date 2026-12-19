@@ -86,6 +86,8 @@ const uint8_t resolutions_per_format[CFG_TUD_AUDIO_FUNC_1_N_FORMATS] = {CFG_TUD_
 // Current resolution, update on format change
 uint8_t current_resolution;
 volatile uint32_t uac_loops = 0; // the USB-DAC loop runs (core0 alive; diagnosis)
+// the host stopped the bus (cable pulled, or the computer sleeps); configured
+volatile bool uac_bus_suspended = false, uac_configured = false;
 
 void audio_task(void);
 
@@ -138,6 +140,8 @@ bool tud_audio_fb_done_cb(uint8_t rhport) // TinyUSB 0.12 (RP2040 build)
 void tud_mount_cb(void)
 {
   uac_ev_mount = uac_ev_mount + 1;
+  uac_configured = true;
+  uac_bus_suspended = false;
 }
 
 // Invoked when device is unmounted
@@ -154,6 +158,7 @@ void tud_suspend_cb(bool remote_wakeup_en)
 {
   (void)remote_wakeup_en;
   uac_ev_suspend = uac_ev_suspend + 1;
+  uac_bus_suspended = true;
   uac2_streaming_interface(false);
   stop_i2s();
 }
@@ -161,6 +166,7 @@ void tud_suspend_cb(bool remote_wakeup_en)
 // Invoked when usb bus is resumed
 void tud_resume_cb(void)
 {
+  uac_bus_suspended = false;
   stop_i2s();
 }
 
