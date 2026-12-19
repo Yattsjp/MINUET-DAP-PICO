@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "bd34353_dac")(type "KiCad")(uri "${KIPRJMOD}/bd34353_dac.kicad_sym")(options "")(descr "BD34353 DAC project parts"))
+)
