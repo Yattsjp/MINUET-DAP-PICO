@@ -109,7 +109,7 @@ int uac2_main(void)
 }
 
 // what the host asked for (diagnosis on the USB-DAC screen)
-volatile uint16_t uac_ev_open = 0, uac_ev_close = 0, uac_ev_rate = 0, uac_ev_suspend = 0, uac_ev_mount = 0;
+volatile uint16_t uac_ev_open = 0, uac_ev_close = 0, uac_ev_rate = 0, uac_ev_suspend = 0, uac_ev_mount = 0, uac_ev_get = 0;
 volatile uint8_t uac_ev_alt = 0;
 
 void tud_audio_fb_done_cb(uint8_t func_id)
@@ -304,6 +304,7 @@ static bool tud_audio_feature_unit_set_request(uint8_t rhport, audio_control_req
 bool tud_audio_get_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p_request)
 {
   audio_control_request_t *request = (audio_control_request_t *)p_request;
+  uac_ev_get = uac_ev_get + 1;
 
   if (request->bEntityID == UAC2_ENTITY_CLOCK)
     return tud_audio_clock_get_request(rhport, request);
