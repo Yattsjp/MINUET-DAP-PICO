@@ -50,15 +50,32 @@ i2c_inst_t get_i2c_port(uint8_t sda, uint8_t scl)
     }
 }
 
+// Modified 2026 (bunashimezy): every transfer has a time limit. A device
+// that holds the bus (an ES9039SPRO right after its soft reset held SCL low
+// for more than 10 ms on a Pico Pi DAP Zero) stopped the blocking calls for
+// good, before the screen started. After a time-out the I2C block is set up
+// again (the pins keep their function); the caller sees a negative result.
+static const uint32_t i2c_timeout_us = 20000;   // one register access takes about 0.3 ms at 100 kHz
+static const uint32_t i2c_timeout_byte_us = 200; // more for longer writes
+
+static int i2c_result(i2c_inst_t *port, int ret)
+{
+    if (ret == PICO_ERROR_TIMEOUT)
+    {
+        i2c_init(port, 100000);
+    }
+    return ret;
+}
+
 int read_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t* data)
 {
-    int bw = i2c_write_blocking(&i2c_port, i2c_address, &reg, 1, true);
+    int bw = i2c_result(&i2c_port, i2c_write_timeout_us(&i2c_port, i2c_address, &reg, 1, true, i2c_timeout_us));
     if (bw != 1)
     {
-        return bw;
+        return (bw < 0) ? bw : PICO_ERROR_GENERIC;
     }
-    int br = i2c_read_blocking(&i2c_port, i2c_address, data, 1, false);
-    return br;
+    int br = i2c_result(&i2c_port, i2c_read_timeout_us(&i2c_port, i2c_address, data, 1, false, i2c_timeout_us));
+    return (br == 1 || br < 0) ? br : PICO_ERROR_GENERIC;
 }
 
 int write_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t value)
@@ -66,13 +83,14 @@ int write_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t val
     uint8_t reg_data[2];
     reg_data[0] = reg;
     reg_data[1] = value;
-    int bw = i2c_write_blocking(&i2c_port, i2c_address, &reg_data[0], 2, false);
+    int bw = i2c_result(&i2c_port, i2c_write_timeout_us(&i2c_port, i2c_address, &reg_data[0], 2, false, i2c_timeout_us));
     return bw;
 }
 
 int write_i2c_multi(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t *value, int num)
 {
-    int bw = i2c_write_blocking(&i2c_port, i2c_address, value, num, false);
+    int bw = i2c_result(&i2c_port, i2c_write_timeout_us(&i2c_port, i2c_address, value, num, false,
+                                                        i2c_timeout_us + i2c_timeout_byte_us * (uint32_t)num));
     return bw;
 }
 

@@ -519,9 +519,53 @@ static void step_dac_reset()
     set_step(12, st_start);
     stats_reset();
     reg_write(dac_addr, 0, 0x80); // SOFT_RESET
-    sleep_ms(5);
     log_writes("RESET");
-    set_step(12, writes_state());
+    StepState st = writes_state();
+    // how long the chip stays away after the reset: read the chip id every
+    // millisecond (2 ms limit each) for up to 300 ms
+    uint32_t t0 = time_us_32();
+    int touts = 0, nacks = 0;
+    int first_ok = -1;
+    while (time_us_32() - t0 < 300000)
+    {
+        uint8_t id = 0, reg = 225;
+        int r = i2c_write_timeout_us(BUS, dac_addr, &reg, 1, true, 2000);
+        if (r == 1)
+        {
+            r = i2c_read_timeout_us(BUS, dac_addr, &id, 1, false, 2000);
+        }
+        if (r == 1)
+        {
+            first_ok = (int)((time_us_32() - t0) / 1000);
+            break;
+        }
+        if (r == PICO_ERROR_TIMEOUT)
+        {
+            touts++;
+            bus_reinit();
+        }
+        else
+        {
+            nacks++;
+        }
+        sleep_ms(1);
+    }
+    if (first_ok < 0)
+    {
+        dlog("AFTER RESET: no answer 300ms T%d N%d", touts, nacks);
+        st = st_fail;
+    }
+    else
+    {
+        dlog("AFTER RESET: back %dms T%d N%d", first_ok, touts, nacks);
+        if (touts)
+        {
+            st = st_warn;
+        }
+    }
+    uint8_t sda = gpio_get(SDA), scl = gpio_get(SCL);
+    dlog("  bus now SDA=%s SCL=%s", sda ? "H" : "L", scl ? "H" : "L");
+    set_step(12, st);
 }
 
 static void step_dac_config()

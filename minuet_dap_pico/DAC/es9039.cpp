@@ -72,7 +72,7 @@ es9039::es9039(variant v) : chip(v)
 bool es9039::detect(i2c_inst_t port, uint8_t address, variant *found)
 {
     uint8_t id = 0;
-    if (read_i2c(port, address, REG_CHIP_ID, &id) < 0)
+    if (read_i2c(port, address, REG_CHIP_ID, &id) != 1)
     {
         return false;
     }
@@ -109,6 +109,15 @@ void es9039::setup()
     // soft reset: every register back to its default
     write(REG_SYSTEM_CONFIG, 0x80);
     sleep_ms(5);
+    // the chip can hold the bus for a while after the reset (seen on an
+    // ES9039SPRO board: the next write timed out): wait until it answers
+    // again, at most 200 ms
+    absolute_time_t until = make_timeout_time_ms(200);
+    uint8_t id = 0;
+    while (!time_reached(until) && read_i2c(dac_i2c_port, dac_address, REG_CHIP_ID, &id) != 1)
+    {
+        sleep_ms(2);
+    }
 
     // mute while configuring, volume at minimum
     mute();

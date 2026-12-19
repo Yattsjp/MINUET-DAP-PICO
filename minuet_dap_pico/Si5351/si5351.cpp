@@ -117,8 +117,11 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
 
     if (fastest_out_clock != 0)
     {
-        uint8_t reg0;
-        read_i2c(i2c_port, i2c_address, 0, &reg0);
+        uint8_t reg0 = 0x01; // read failed: taken as revision B (900 MHz)
+        if (read_i2c(i2c_port, i2c_address, 0, &reg0) != 1)
+        {
+            reg0 = 0x01;
+        }
         int max_fvco = 900 * 1000 * 1000; // Hz
         if ((reg0 & 0b11) == 0)           // reg0[1:0] : REVID, REVID = 0 : Si5351A-A
         {
