@@ -1796,7 +1796,7 @@ static void system_build()
     it = ui::ListItem();
     it.kind = ui::list_value;
     it.label = "音質調整";
-    it.value = eq_summary() + " ›";
+    it.value = eq_summary(); // R→ opens the page
     sys_eq_row = (int)sys_items.size();
     sys_items.push_back(it);
 
