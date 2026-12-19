@@ -2630,7 +2630,16 @@ namespace ui
             }
             if (!usb_diag.empty())
             {
-                draw_str_center(c, 120, 178, usb_diag, 12, col::text3);
+                size_t nl = usb_diag.find('\n');
+                if (nl == std::string::npos)
+                {
+                    draw_str_center(c, 120, 178, usb_diag, 12, col::text3);
+                }
+                else
+                {
+                    draw_str_center(c, 120, 164, usb_diag.substr(0, nl), 12, col::text3);
+                    draw_str_center(c, 120, 178, usb_diag.substr(nl + 1), 12, col::text3);
+                }
             }
             // volume
             icon(c, usb_vol == 0 ? icon_mute : icon_speaker, 14, 194, 18, col::text2);
@@ -2668,7 +2677,7 @@ namespace ui
         if (text != usb_diag)
         {
             usb_diag = text;
-            usb_compose(176, 190);
+            usb_compose(text.find('\n') == std::string::npos ? 176 : 124, 190);
         }
     }
 

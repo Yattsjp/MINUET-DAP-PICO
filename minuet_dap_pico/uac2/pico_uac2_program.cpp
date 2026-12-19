@@ -50,9 +50,13 @@
 // sent as it is, and for a Mac (System › ハードウェア › USB-DACの相手) TinyUSB
 // converts it (tud_audio_feedback_format_correction_cb) and the endpoint
 // says 3 bytes (usb_descriptors.cpp).
+static volatile uint32_t fb_sent_n = 0;
 static void send_feedback(uint32_t fb_16_16)
 {
-    tud_audio_fb_set(fb_16_16);
+    if (tud_audio_fb_set(fb_16_16))
+    {
+        fb_sent_n = fb_sent_n + 1;
+    }
 }
 
 bool usb_feedback_mac()
@@ -98,21 +102,29 @@ extern volatile uint16_t uac_ev_open, uac_ev_close, uac_ev_rate, uac_ev_suspend,
 extern volatile uint8_t uac_ev_alt;
 extern volatile uint32_t uac_last_get, uac_loops;
 extern volatile uint16_t uac_ev_other;
+extern volatile uint32_t uac_open_ms, uac_open_len;
+static volatile uint8_t best_state = 0;    // furthest the stream got: 1 data, 2 clocks set, 3 playing
 
 void uac2_diagnosis(char *out, int size)
 {
     if (!uac_runnnig)
     {
-        // not playing: what the host asked for (open / close the stream, set
-        // the rate, suspend, configuration)
-        uint32_t g = uac_last_get;
-        // state, GETs: entity / selector / request / result of the last, others
-        // not handled, stream opened, rate set, configured, loop counter
-        snprintf(out, size, "%s 取%u:%02X%02X%02X%02X 他%u 開%u 周%u 接%u L%lu", !itf_open ? "未" : (!stream_active ? "待" : "準"),
-                 uac_ev_get % 1000, (unsigned)(g >> 24), (unsigned)((g >> 16) & 0xFF), (unsigned)((g >> 8) & 0xFF),
-                 (unsigned)(g & 0xFF), uac_ev_other % 100, uac_ev_open % 100, uac_ev_rate % 100, uac_ev_mount % 10,
-                 (unsigned long)((uac_loops >> 10) % 100));
+        // not playing: what the host asked for, and how far the stream got
+        // line 1: state, stream opened / closed, rate set, configured,
+        //         unhandled requests, loop counter (core0 alive)
+        // line 2: packets received, feedback sent, furthest state, how long
+        //         the stream stayed open (ms)
+        static const char *const best[4] = {"なし", "受信", "準備", "出力"};
+        snprintf(out, size, "%s 開%u 閉%u 周%u 接%u 他%u L%lu\n受%lu FB%lu 到達%s 保%lums", !itf_open ? "未" : (!stream_active ? "待" : "準"),
+                 uac_ev_open % 100, uac_ev_close % 100, uac_ev_rate % 100, uac_ev_mount % 10, uac_ev_other % 100,
+                 (unsigned long)((uac_loops >> 10) % 100), (unsigned long)(uac_packets % 100000),
+                 (unsigned long)(fb_sent_n % 10000), best[best_state & 3],
+                 (unsigned long)(itf_open ? (to_ms_since_boot(get_absolute_time()) - uac_open_ms) : uac_open_len) % 100000);
         return;
+    }
+    if (audio_out_started())
+    {
+        best_state = 3;
     }
     const char *st = !itf_open ? "未接続" : (!stream_active ? "受信待ち" : (!uac_runnnig ? "準備中" : (audio_out_started() ? "出力中" : "バッファ中")));
     snprintf(out, size, "%s 受信%lu 欠落%lu 途切れ%lu", st, (unsigned long)(uac_packets % 100000), (unsigned long)(dropped_frames % 100000),
@@ -180,6 +192,10 @@ void got_audio_buffer(int bytes_received)
 {
     uac_packets = uac_packets + 1;
     stream_active = true;
+    if (best_state < 1)
+    {
+        best_state = 1;
+    }
     if (!uac_runnnig)
     {
         return; // clocks are being set up in audio_task_pico()
@@ -233,6 +249,10 @@ void audio_task_pico(int resolution, int sample_rate)
         dac1->after_clock_change();
         audio_out_start(UAC_TARGET_FRAMES);
         uac_runnnig = true;
+        if (best_state < 2)
+        {
+            best_state = 2;
+        }
         level_filtered = UAC_TARGET_FRAMES << 8;
         last_fb_ms = board_millis();
     }

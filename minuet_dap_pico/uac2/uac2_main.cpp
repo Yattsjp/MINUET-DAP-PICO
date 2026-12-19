@@ -113,6 +113,7 @@ int uac2_main(void)
 // what the host asked for (diagnosis on the USB-DAC screen)
 volatile uint16_t uac_ev_open = 0, uac_ev_close = 0, uac_ev_rate = 0, uac_ev_suspend = 0, uac_ev_mount = 0, uac_ev_get = 0;
 volatile uint8_t uac_ev_alt = 0;
+volatile uint32_t uac_open_ms = 0, uac_open_len = 0; // when the stream was opened, how long it stayed open
 volatile uint32_t uac_last_get = 0; // entity, control selector, request, result of the last GET
 volatile uint16_t uac_ev_other = 0; // class requests not handled (interface / endpoint)
 
@@ -383,6 +384,7 @@ bool tud_audio_set_itf_close_EP_cb(uint8_t rhport, tusb_control_request_t const 
   (void)p_request;
 
   uac_ev_close = uac_ev_close + 1;
+  uac_open_len = to_ms_since_boot(get_absolute_time()) - uac_open_ms;
   uac2_streaming_interface(false);
   stop_i2s();
 
@@ -400,6 +402,7 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_reques
   if (alt != 0)
   {
     uac_ev_open = uac_ev_open + 1;
+    uac_open_ms = to_ms_since_boot(get_absolute_time());
   }
   (void)itf;
   // Clear buffer when streaming format is changed
