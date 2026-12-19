@@ -2560,7 +2560,7 @@ namespace ui
     };
     static const HomeEntry home_entries[home_count] = {
         {"Explorer", "SDカードから再生", icon_folder},
-        {"USB-DAC", "PCの音をこのDACで", icon_usb},
+        {"USB-DAC", "PCやスマホから再生", icon_usb},
         {"音質", "EQ・クロスフィードなど", icon_wave},
         {"DAC", "DACのフィルター", icon_sliders},
         {"System", "設定・情報・更新", icon_gear},
@@ -2626,7 +2626,7 @@ namespace ui
             }
             else
             {
-                draw_str_center(c, 120, 141, "PCからの再生待ち", 18, col::text3);
+                draw_str_center(c, 120, 141, "PC・スマホからの再生待ち", 18, col::text3);
             }
             if (!usb_diag.empty())
             {
