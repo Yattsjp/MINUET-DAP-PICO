@@ -2603,6 +2603,7 @@ namespace ui
     static std::string usb_dac, usb_mode;
     static int usb_bits = 0, usb_rate = 0, usb_vol = 0;
     static bool usb_nomem = false;
+    static std::string usb_diag; // state of the stream, for reports
 
     static void usb_compose(int y0, int y1)
     {
@@ -2625,6 +2626,10 @@ namespace ui
             else
             {
                 draw_str_center(c, 120, 141, "PCからの再生待ち", 18, col::text3);
+            }
+            if (!usb_diag.empty())
+            {
+                draw_str_center(c, 120, 178, usb_diag, 12, col::text3);
             }
             // volume
             icon(c, usb_vol == 0 ? icon_mute : icon_speaker, 14, 194, 18, col::text2);
@@ -2655,6 +2660,15 @@ namespace ui
         usb_rate = rate;
         usb_nomem = no_memory;
         usb_compose(120, 180);
+    }
+
+    void usb_diagnosis(const std::string &text)
+    {
+        if (text != usb_diag)
+        {
+            usb_diag = text;
+            usb_compose(176, 190);
+        }
     }
 
     void usb_volume(int volume)
@@ -2705,6 +2719,61 @@ namespace ui
                     icon(c, icon_right, 214, y + 13, 14, col::accent);
                 }
             }
+        });
+    }
+
+    void geq_draw(const std::vector<GeqBar> &bars, int sel, const std::string &title,
+                  const std::vector<std::string> &fields, int field, const std::string &hint)
+    {
+        const int gx0 = 8, gx1 = 232;         // graph
+        const int gy0 = 54, gy1 = 166;        // +12 .. -12 dB
+        const int zero = (gy0 + gy1) / 2;
+        const int n = (int)bars.size();
+        const int slot = n > 0 ? (gx1 - gx0) / n : 1;
+        const int bw = slot * 5 / 9 < 6 ? 6 : slot * 5 / 9;
+        auto gy = [&](int tenth) { return zero - tenth * (gy1 - gy0) / 240; };
+        compose(status_h, screen_h, col::bg, [&](Canvas &c) {
+            icon(c, icon_sliders, 8, 26, 18, col::accent);
+            draw_str(c, 32, 24, "カスタムEQ", font_main, col::text);
+            draw_str_right(c, 232, 28, title, 16, col::text2);
+            // grid: 0, +-6, +-12 dB
+            for (int g = -120; g <= 120; g += 60)
+            {
+                hline(c, gx0, gy(g), gx1 - gx0, g == 0 ? col::text3 : col::line);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int cx = gx0 + slot * i + slot / 2;
+                int y = gy(bars[i].gain);
+                int top = y < zero ? y : zero, h = y < zero ? zero - y : y - zero;
+                uint16_t color = (i == sel) ? col::accent : col::accent_dim;
+                if (i == sel)
+                {
+                    fill_rect(c, cx - slot / 2 + 1, gy0 - 4, slot - 2, gy1 - gy0 + 8, col::panel);
+                    hline(c, gx0, zero, gx1 - gx0, col::text3);
+                }
+                fill_rect(c, cx - bw / 2, top, bw, h < 2 ? 2 : h, color);
+                fill_rect(c, cx - bw / 2 - 1, y - 1, bw + 2, 3, i == sel ? col::text : col::text2); // the level
+                draw_str_center(c, cx, gy1 + 6, bars[i].label, 12, i == sel ? col::text : col::text3);
+            }
+            // values of the selected band; the one being changed highlighted
+            int w = 0;
+            for (size_t i = 0; i < fields.size(); i++)
+            {
+                w += str_width(fields[i], 16) + (i ? 10 : 0);
+            }
+            int x = 120 - w / 2;
+            for (size_t i = 0; i < fields.size(); i++)
+            {
+                int fw = str_width(fields[i], 16);
+                if ((int)i == field)
+                {
+                    fill_rrect(c, x - 4, 186, fw + 8, 22, 6, col::accent_dark);
+                }
+                draw_str(c, x, 189, fields[i], 16, (int)i == field ? col::text : col::text2);
+                x += fw + 10;
+            }
+            draw_str_center(c, 120, 222, hint, 16, col::text3);
         });
     }
 

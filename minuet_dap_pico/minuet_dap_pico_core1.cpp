@@ -1544,6 +1544,7 @@ enum
     eqr_load,  // read it
     eqr_xfeed,
     eqr_loud,
+    eqr_graph, // the graphic view of the custom bands
     eqr_band = 100, // + band * 4 + field (type, frequency, gain, Q)
 };
 // 1/3 octave frequencies, Q x 10
@@ -2013,6 +2014,9 @@ static void system_build_eq()
 
     if (eq_preset == eq_preset_custom)
     {
+        add(ui::list_header, "カスタムの調整", "", -1);
+        add(ui::list_action, "グラフで調整", "", eqr_graph);
+        note("バーを上下してゲインを調整");
         static const char *const types[3] = {"ピーク", "低域シェルフ", "高域シェルフ"};
         for (int b = 0; b < MINUET_EQ_BANDS; b++)
         {
@@ -2028,6 +2032,77 @@ static void system_build_eq()
         add(ui::list_header, "", "", -1);
         add(ui::list_action, "カスタムをリセット", "", eqr_reset);
     }
+}
+
+// ---- graphic view of the custom bands ----
+static bool geq_open = false;
+static int geq_sel = 0, geq_field = 0; // band, value changed by up / down (gain, frequency, Q, type)
+
+static string geq_freq_label(int f)
+{
+    char b[12];
+    if (f >= 1000)
+    {
+        if (f % 1000 == 0 || f >= 10000)
+        {
+            snprintf(b, sizeof(b), "%dk", (f + 500) / 1000);
+        }
+        else
+        {
+            snprintf(b, sizeof(b), "%d.%dk", f / 1000, (f % 1000 + 50) / 100);
+        }
+    }
+    else
+    {
+        snprintf(b, sizeof(b), "%d", f);
+    }
+    return b;
+}
+
+static void geq_draw()
+{
+    static const char *const types[3] = {"ピーク", "低シェルフ", "高シェルフ"};
+    vector<ui::GeqBar> bars;
+    for (int i = 0; i < MINUET_EQ_BANDS; i++)
+    {
+        bars.push_back({eq_custom[i].gain, geq_freq_label(eq_custom[i].freq)});
+    }
+    const EqBand &e = eq_custom[geq_sel];
+    vector<string> f = {eq_db_text(e.gain), eq_freq_text(e.freq), "Q" + eq_q_text(e.q), types[e.type % 3]};
+    char t[24];
+    snprintf(t, sizeof(t), "バンド%d", geq_sel + 1);
+    ui::geq_draw(bars, geq_sel, t, f, geq_field, "↑↓変更 ←→選択 押す:項目");
+}
+
+// up / down on the selected band
+static void geq_change(int dir)
+{
+    EqBand &e = eq_custom[geq_sel];
+    switch (geq_field)
+    {
+    case 0:
+    {
+        int g = e.gain + dir * 5; // 0.5 dB
+        e.gain = (int16_t)(g > 120 ? 120 : (g < -120 ? -120 : g));
+        break;
+    }
+    case 1:
+        e.freq = (uint16_t)eq_step(eq_freqs, e.freq, dir);
+        break;
+    case 2:
+        e.q = (uint16_t)eq_step(eq_qs, e.q, dir, e.type == eq_peak ? sizeof(eq_qs) / sizeof(eq_qs[0]) : eq_shelf_q_max);
+        break;
+    default:
+        e.type = (uint8_t)((e.type + dir + 3) % 3);
+        if ((e.type != eq_peak) && (e.q > eq_qs[eq_shelf_q_max - 1]))
+        {
+            e.q = eq_qs[eq_shelf_q_max - 1];
+        }
+        break;
+    }
+    eq_on = true;
+    eq_changed();
+    geq_draw();
 }
 
 static void eq_page_change(int dir)
@@ -2064,6 +2139,13 @@ static void eq_page_change(int dir)
     else if ((id == eqr_reset) && (dir > 0))
     {
         eq_custom_reset();
+    }
+    else if ((id == eqr_graph) && (dir > 0))
+    {
+        geq_open = true;
+        geq_field = 0;
+        geq_draw();
+        return;
     }
     else if (id == eqr_xfeed)
     {
@@ -3458,8 +3540,50 @@ static void system_leave()
     go_home();
 }
 
+// keys while the graphic view is open; false: it was closed
+static bool geq_keys()
+{
+    if (k_repeat(k_ru))
+    {
+        geq_change(1);
+    }
+    else if (k_repeat(k_rd))
+    {
+        geq_change(-1);
+    }
+    else if (k_repeat(k_rl) && (geq_sel > 0))
+    {
+        geq_sel--;
+        geq_draw();
+    }
+    else if (k_repeat(k_rr) && (geq_sel + 1 < MINUET_EQ_BANDS))
+    {
+        geq_sel++;
+        geq_draw();
+    }
+    else if (k_released(k_rc, time_center_long) == 1)
+    {
+        geq_field = (geq_field + 1) % 4;
+        geq_draw();
+    }
+    else if (k_press(k_ll))
+    {
+        geq_open = false;
+        return false;
+    }
+    return true;
+}
+
 static void system_keys()
 {
+    if (geq_open)
+    {
+        if (!geq_keys())
+        {
+            system_screen(); // back to the page
+        }
+        return;
+    }
     if (k_repeat(k_ru))
     {
         system_move(-1);
@@ -3580,6 +3704,16 @@ static void usb_dac_service()
             ui::usb_format(bit_uac2, freq_uac2, nomem);
         }
         status_bar_left_update(streaming);
+    }
+
+    // state of the stream, twice a second (for reports of problems)
+    static uint32_t diag_ms = 0;
+    if (display_on && !quick_open && (now_ms() - diag_ms) > 500)
+    {
+        diag_ms = now_ms();
+        char d[64];
+        uac2_diagnosis(d, sizeof(d));
+        ui::usb_diagnosis(d);
     }
 
     if ((now_ms() - system_bat_time) > 10000) // update voltage

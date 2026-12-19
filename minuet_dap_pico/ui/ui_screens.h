@@ -242,6 +242,7 @@ namespace ui
     void clear_body();
     void usb_draw(const std::string &dac_name, const std::string &mode, int bits, int rate, int volume, bool no_memory);
     void usb_format(int bits, int rate, bool no_memory);
+    void usb_diagnosis(const std::string &text); // small line under the format
     void usb_volume(int volume);
     struct MenuItem
     {
@@ -267,6 +268,17 @@ namespace ui
     };
     constexpr int list_rows = 8;
     void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint);
+
+    // graphic equalizer view of the custom bands: one bar per band (gain in
+    // 0.1 dB, +-12 dB), the selected one with its values below; `field`: the
+    // value the up / down keys change (index into fields)
+    struct GeqBar
+    {
+        int gain;
+        std::string label; // frequency under the bar
+    };
+    void geq_draw(const std::vector<GeqBar> &bars, int sel, const std::string &title,
+                  const std::vector<std::string> &fields, int field, const std::string &hint);
 
     // key guide over the bottom of the screen (the screen is redrawn after)
     void guide_draw(const std::string &text);

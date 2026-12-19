@@ -70,12 +70,22 @@ static uint32_t nominal_fb = 0;               // 16.16 samples per 1 ms frame
 static int32_t level_filtered = 0;            // buffered frames, 8.8 fixed point
 static uint32_t last_fb_ms = 0;
 static volatile uint32_t dropped_frames = 0;
+volatile uint32_t uac_packets = 0; // received packets (diagnosis on the USB-DAC screen)
+
 // The feedback value may only be sent while the streaming interface (and so
 // its feedback endpoint) is open. send_feedback() with no open feedback
 // endpoint queues the value on endpoint 0 and breaks the control transfer
 // in progress (this happened on the host's "set sample rate" request).
 static volatile bool itf_open = false;
 static volatile bool fb_pending = false;
+
+// one line about the stream for the USB-DAC screen (core1)
+void uac2_diagnosis(char *out, int size)
+{
+    const char *st = !itf_open ? "未接続" : (!stream_active ? "受信待ち" : (!uac_runnnig ? "準備中" : (audio_out_started() ? "出力中" : "バッファ中")));
+    snprintf(out, size, "%s 受信%lu 欠落%lu 途切れ%lu", st, (unsigned long)(uac_packets % 100000), (unsigned long)(dropped_frames % 100000),
+             (unsigned long)(audio_out_underruns() % 10000));
+}
 
 void uac2_streaming_interface(bool open)
 {
@@ -136,6 +146,7 @@ void bit_sample_rate_changed(int bit, int sample_rate)
 // called from tud_audio_rx_done_pre_read_cb with the packet in spk_buf
 void got_audio_buffer(int bytes_received)
 {
+    uac_packets = uac_packets + 1;
     stream_active = true;
     if (!uac_runnnig)
     {

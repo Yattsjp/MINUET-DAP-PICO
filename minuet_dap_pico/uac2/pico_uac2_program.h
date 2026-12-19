@@ -44,6 +44,7 @@ extern volatile int bit_uac2;
 extern volatile int freq_uac2;
 
 extern volatile bool usb_dac_mode;
+void uac2_diagnosis(char *out, int size); // one line about the stream (USB-DAC screen)
 
 void __isr __time_critical_func(dma_handler_i2s0)();
 void __isr __time_critical_func(dma_handler_i2s1)();
