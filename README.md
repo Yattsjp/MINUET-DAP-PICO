@@ -70,8 +70,9 @@ One image serves every board: the Model B and an FPGA delta-sigma DAC are
 found at start-up, an external clock board is chosen on the System screen
 (Hardware section, applied after a restart).
 
-pico-sdk **2.3.1** is used (TinyUSB 0.18). pico-sdk 1.3.1 is no longer
-supported.
+pico-sdk **2.3.1** is used; the RP2040 build takes TinyUSB 0.12 from
+`tinyusb-0.12/` (see above), the RP2350 build the SDK's TinyUSB 0.18. pico-sdk
+1.3.1 is no longer supported.
 Without `setup_deps.sh` the libraries are:
 
 ```sh
