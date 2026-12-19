@@ -42,6 +42,6 @@
 #endif
 using namespace std;
 
-static const string version_minuet_dap_pico = "      Version 0.4.0-beta";
+static const string version_minuet_dap_pico = "      Version 0.1.0-beta";
 
 #endif // VERSION_MINUET_DAP_PICO_H
