@@ -1520,6 +1520,14 @@ static const char *ups_quick_hint(bool filter_row)
     return "44.1/48kHzの曲のみ有効";
 }
 
+// hardware rows shown: the USB-DAC feedback format (the last) only matters
+// with the TinyUSB of the RP2350 build
+#if PICO_RP2040
+static const int hw_rows = hw_usb_host;
+#else
+static const int hw_rows = hw_settings_num;
+#endif
+
 static const char *hw_setting_label(int i)
 {
     static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU", "クロック駆動", "USB-DACの相手"};
@@ -1843,7 +1851,7 @@ static void system_build()
     it.label = "ハードウェア（再起動で反映）";
     sys_items.push_back(it);
     sys_hw_first = (int)sys_items.size();
-    for (int i = 0; i < hw_settings_num; i++)
+    for (int i = 0; i < hw_rows; i++)
     {
         it = ui::ListItem();
         it.kind = ui::list_value;
@@ -2429,7 +2437,7 @@ static void system_change(int dir)
         ui_settings_dirty = true;
         system_screen();
     }
-    else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_settings_num)
+    else if (sys_sel >= sys_hw_first && sys_sel < sys_hw_first + hw_rows)
     {
         int i = sys_sel - sys_hw_first;
         int n = hardware_setting_choices(i);

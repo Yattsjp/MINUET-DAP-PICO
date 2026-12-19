@@ -117,10 +117,18 @@ volatile uint32_t uac_open_ms = 0, uac_open_len = 0; // when the stream was open
 volatile uint32_t uac_last_get = 0; // entity, control selector, request, result of the last GET
 volatile uint16_t uac_ev_other = 0; // class requests not handled (interface / endpoint)
 
+#if TUSB_VERSION_MINOR >= 15
 void tud_audio_fb_done_cb(uint8_t func_id)
 {
   (void)func_id;
 }
+#else
+bool tud_audio_fb_done_cb(uint8_t rhport) // TinyUSB 0.12 (RP2040 build)
+{
+  (void)rhport;
+  return true;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // Device callbacks

@@ -50,6 +50,13 @@ enum
   ITF_NUM_TOTAL
 };
 
+// feedback endpoint: TinyUSB 0.12 (RP2040 build) has no size argument (4 bytes)
+#if TUSB_VERSION_MINOR >= 15
+#define MINUET_FB_EP(_ep) TUD_AUDIO_DESC_STD_AS_ISO_FB_EP(/*_ep*/ _ep, /*_epsize*/ 4, /*_interval*/ 1)
+#else
+#define MINUET_FB_EP(_ep) TUD_AUDIO_DESC_STD_AS_ISO_FB_EP(/*_ep*/ _ep, /*_interval*/ 1)
+#endif
+
 #define TUD_AUDIO_SPEAKER_STEREO_FB_DESC_LEN (TUD_AUDIO_DESC_IAD_LEN\
     + TUD_AUDIO_DESC_STD_AC_LEN\
     + TUD_AUDIO_DESC_CS_AC_LEN\
@@ -105,7 +112,7 @@ enum
     TUD_AUDIO_DESC_STD_AS_ISO_EP(/*_ep*/ _epout, /*_attr*/ (TUSB_XFER_ISOCHRONOUS | TUSB_ISO_EP_ATT_ASYNCHRONOUS | TUSB_ISO_EP_ATT_DATA), /*_maxEPsize*/ CFG_TUD_AUDIO_UNC_1_FORMAT_1_EP_SZ_OUT, /*_interval*/ 0x01),\
     /* Class-Specific AS Isochronous Audio Data Endpoint Descriptor(4.10.1.2) */\
     TUD_AUDIO_DESC_CS_AS_ISO_EP(/*_attr*/ AUDIO_CS_AS_ISO_DATA_EP_ATT_NON_MAX_PACKETS_OK, /*_ctrl*/ AUDIO_CTRL_NONE, /*_lockdelayunit*/ AUDIO_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, /*_lockdelay*/ 0x0001),\
-    TUD_AUDIO_DESC_STD_AS_ISO_FB_EP(/*_ep*/ _epin, /*_epsize*/ 4, /*_interval*/ 1),\
+    MINUET_FB_EP(_epin),\
     /* Interface 1, Alternate 2 - alternate interface for data streaming */\
     TUD_AUDIO_DESC_STD_AS_INT(/*_itfnum*/ (uint8_t)(ITF_NUM_AUDIO_STREAMING_SPK), /*_altset*/ 0x02, /*_nEPs*/ 0x02, /*_stridx*/ 0x05),\
     /* Class-Specific AS Interface Descriptor(4.9.2) */\
@@ -116,6 +123,6 @@ enum
     TUD_AUDIO_DESC_STD_AS_ISO_EP(/*_ep*/ _epout, /*_attr*/ (TUSB_XFER_ISOCHRONOUS | TUSB_ISO_EP_ATT_ASYNCHRONOUS | TUSB_ISO_EP_ATT_DATA), /*_maxEPsize*/ CFG_TUD_AUDIO_UNC_1_FORMAT_1_EP_SZ_OUT, /*_interval*/ 0x01),\
     /* Class-Specific AS Isochronous Audio Data Endpoint Descriptor(4.10.1.2) */\
     TUD_AUDIO_DESC_CS_AS_ISO_EP(/*_attr*/ AUDIO_CS_AS_ISO_DATA_EP_ATT_NON_MAX_PACKETS_OK, /*_ctrl*/ AUDIO_CTRL_NONE, /*_lockdelayunit*/ AUDIO_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, /*_lockdelay*/ 0x0001),\
-    TUD_AUDIO_DESC_STD_AS_ISO_FB_EP(/*_ep*/ _epin, /*_epsize*/ 4, /*_interval*/ 1)\
+    MINUET_FB_EP(_epin)\
 
     #endif

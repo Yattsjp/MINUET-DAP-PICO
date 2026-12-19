@@ -38,6 +38,9 @@ clone ESP8266Audio https://github.com/nzc21489/ESP8266Audio.git bfd3e3a11c9aaa87
 clone sd_pico      https://github.com/nzc21489/sd_pico.git      62f126ccffd28f63260daf1b886c70a661a3530f
 clone pico_sdio    https://github.com/nzc21489/pico_sdio.git    f5b48c6f2613d053bb1c26c6e9c47efad34298c7
 clone SPI_pico     https://github.com/nzc21489/SPI_pico.git     b0724f8f97060b18883495ec8a5f02a671fbf5ac
+# USB stack of the RP2040 build: the TinyUSB of pico-sdk 1.3.1 (0.12). The
+# USB-DAC did not work with Windows 11 on the TinyUSB 0.18 of pico-sdk 2.x.
+clone tinyusb-0.12 https://github.com/hathach/tinyusb.git        4bfab30c02279a0530e1a56f4a7c539f2d35a293
 
 if [ "${1:-}" = "--sdk" ]; then
     SDK_DIR="${SDK_DIR:-$ROOT/../sdk}"

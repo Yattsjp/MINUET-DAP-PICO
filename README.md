@@ -40,6 +40,10 @@ display key work. See CHANGES_v0.4.md sections 31 to 33.
 
 Requires `arm-none-eabi-gcc`, CMake and git.
 
+The RP2040 build uses the USB stack of pico-sdk 1.3.1 (TinyUSB 0.12, fetched into
+`tinyusb-0.12/` by `scripts/setup_deps.sh`): with the TinyUSB 0.18 of pico-sdk 2.x
+the USB-DAC did not work with Windows 11. The RP2350 build uses the SDK's own TinyUSB.
+
 ```sh
 ./scripts/setup_deps.sh --sdk      # libraries at tested commits + patches, pico-sdk 2.3.1
 export PICO_SDK_PATH=<printed path>/pico-sdk-2

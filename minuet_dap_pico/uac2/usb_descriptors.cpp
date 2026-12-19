@@ -131,7 +131,9 @@ uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
 {
   (void)index; // for multiple configurations
   desc_configuration[8] = (uint8_t)(usb_max_power_ma / 2); // bMaxPower, 2 mA units
-  // feedback endpoints: 4 bytes (16.16, Windows / Linux) or 3 (10.14, Mac)
+#if TUSB_VERSION_MINOR >= 15
+  // feedback endpoints: 4 bytes (16.16, Windows / Linux) or 3 (10.14, Mac).
+  // (TinyUSB 0.12, the RP2040 build, always sends 10.14 in 4 bytes.)
   uint16_t total = (uint16_t)(desc_configuration[2] | (desc_configuration[3] << 8));
   for (uint16_t i = 0; i + 1 < total && desc_configuration[i] != 0; i += desc_configuration[i])
   {
@@ -141,6 +143,7 @@ uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
       desc_configuration[i + 5] = 0;
     }
   }
+#endif
   return desc_configuration;
 }
 

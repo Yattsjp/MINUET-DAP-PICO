@@ -7,6 +7,13 @@ if(PICO_PLATFORM MATCHES "^rp2350" AND NOT PICO_BOARD)
 endif()
 list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/minuet_dap_pico/boards/sdk)
 
+# RP2040: the USB stack of pico-sdk 1.3.1 (TinyUSB 0.12, scripts/setup_deps.sh
+# puts it in tinyusb-0.12/). With the TinyUSB 0.18 of pico-sdk 2.x, Windows 11
+# could not open the USB-DAC stream ("形式を設定できませんでした"). The RP2350
+# needs the newer one.
+if(NOT PICO_PLATFORM MATCHES "^rp2350" AND NOT PICO_TINYUSB_PATH AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/tinyusb-0.12/hw/bsp/rp2040)
+  set(PICO_TINYUSB_PATH ${CMAKE_CURRENT_LIST_DIR}/tinyusb-0.12)
+endif()
 include(pico_sdk_import.cmake)
 
 project(PicoPiDAP)

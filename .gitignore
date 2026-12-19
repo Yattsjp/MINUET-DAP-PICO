@@ -9,3 +9,4 @@ sd_pico/
 pico_sdio/
 SPI_pico/
 dist/
+tinyusb-0.12/
