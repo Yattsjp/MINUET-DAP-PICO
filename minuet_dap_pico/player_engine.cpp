@@ -1087,6 +1087,13 @@ static dac *new_dac(uint8_t type)
         return new es9039(es9039::es9039spro_variant);
     case dac_ak4191:
         return new ak4191(mclk_44_1k);
+    case dac_cs4398:
+        // found only once the master clock runs (the scan after the clock
+        // started): was a plain I2S DAC here, never set up (no sound)
+        return new cs4398();
+    case dac_DacPlusPro:
+    case dac_pcm512x:
+        return new pcm512x();
     default:
         return new general_i2s();
     }
