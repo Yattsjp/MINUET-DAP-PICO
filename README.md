@@ -13,7 +13,7 @@ MINUET DAP PICO は nzc21489 さんの Pico Pi DAP Zero の思想と設計をベ
 - new user interface: album art, vinyl animation, 10 colour themes,
   10 spectrum / meter styles
 - DACs: ES9039Q2M, ES9039SPRO, ES9038Q2M, AK4191 (+AK4499EX), AK449x, PCM512x,
-  PCM1795, CS4398, BD34352 (dual mono with two chips), Si5340 / Si5351A clocks
+  PCM1795, CS4398, BD34352 (dual mono with two chips), BD34301 (from the datasheet), Si5340 / Si5351A clocks
 
 See [CHANGES_v0.4.md](CHANGES_v0.4.md) for what changed and how to test it.
 
