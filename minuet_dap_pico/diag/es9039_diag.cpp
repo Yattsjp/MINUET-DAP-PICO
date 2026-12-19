@@ -721,6 +721,32 @@ static void run_diagnosis()
         set_step(9, st_skip);
     }
     vector<uint8_t> after = step_scan(10);
+    // no ES9039 yet: look again every 200 ms for up to 5 s (time since power-on)
+    auto has_dac = [](const vector<uint8_t> &v) {
+        for (uint8_t a : v)
+        {
+            if (a >= 0x48 && a <= 0x4B)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!has_dac(after))
+    {
+        uint32_t t0 = time_us_32();
+        while (!has_dac(after) && (time_us_32() - t0 < 5000000))
+        {
+            sleep_ms(200);
+            after = i2c_bus_scan(*BUS);
+        }
+        dlog(has_dac(after) ? "DAC appeared at %lums after power-on" : "DAC not found until %lums",
+             (unsigned long)(time_us_32() / 1000));
+    }
+    else
+    {
+        dlog("DAC there at %lums after power-on", (unsigned long)(time_us_32() / 1000));
+    }
     step_chip_id(after);
     if (dac_addr)
     {

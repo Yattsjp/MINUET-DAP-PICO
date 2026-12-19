@@ -198,6 +198,14 @@ static void start_dac_and_clock()
         set_si5351(44100);
         sleep_ms(300);
         found = scan(bus, scan_clock);
+        // a DAC board with its own supplies (an ES9039SPRO board: battery
+        // -> 7.8 V -> 5 V -> 3.3 V) can need longer after power-on: look
+        // again for up to 2 s more before taking a plain I2S DAC
+        for (int i = 0; (i < 10) && (found.dac_type == 0) && !mach_xo2; i++)
+        {
+            sleep_ms(200);
+            found = scan(bus, scan_clock);
+        }
         dac1 = create_dac(found.dac_type, found.dac_addr);
         dac1->set_i2c_port(bus);
         dac1->setup();
