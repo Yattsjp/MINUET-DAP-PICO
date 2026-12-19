@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Parametric equalizer: up to MINUET_EQ_BANDS biquads per channel (peaking,
  * low shelf, high shelf; coefficients after R. Bristow-Johnson's cookbook),

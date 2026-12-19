@@ -1930,7 +1930,7 @@ static void system_build()
     // built from are listed in THIRD_PARTY_LICENSES.md
     info("License", "MIT");
     info("Copyright", "2022 nzc21489");
-    info("", "2026 bunashimezy");
+    info("", "2026 Bunaudio");
     info("Others", "THIRD_PARTY_LICENSES");
 }
 

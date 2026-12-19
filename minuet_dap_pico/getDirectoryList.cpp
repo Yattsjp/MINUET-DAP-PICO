@@ -31,7 +31,7 @@
 #include "playlist.h"
 using namespace std;
 
-// Modified 2026 (bunashimezy): only playable files, playlists and folders
+// Modified 2026 (Bunaudio): only playable files, playlists and folders
 // are kept, with an upper limit set by the free memory; JPEG / PNG pictures
 // are remembered as the folder artwork.
 static const size_t dir_max_entries = 3000;

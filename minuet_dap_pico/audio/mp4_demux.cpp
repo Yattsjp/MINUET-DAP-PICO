@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 #include "mp4_demux.h"
 
 #include <cstring>

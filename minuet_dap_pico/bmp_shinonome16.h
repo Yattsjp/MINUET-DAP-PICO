@@ -23,7 +23,7 @@
  *
  */
 
-// Modified 2026 (bunashimezy): only the lookup of the Shinonome 16 dot font
+// Modified 2026 (Bunaudio): only the lookup of the Shinonome 16 dot font
 // is left; the UI draws the glyphs itself (ui/ui_gfx.cpp).
 #pragma once
 #include <cstdint>

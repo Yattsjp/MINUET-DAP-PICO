@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Decoder heap (see dec_heap.h): first fit over one static area, blocks with
  * an 8 byte header, free neighbours joined while searching. Both cores use

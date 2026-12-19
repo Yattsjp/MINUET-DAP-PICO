@@ -209,7 +209,7 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         xtal_cl = 0b11010010;
     }
 
-    // Modified 2026 (bunashimezy): a clean clock stop and start, so the DAC
+    // Modified 2026 (Bunaudio): a clean clock stop and start, so the DAC
     // sees the clocks halt (it mutes) instead of glitches: the used outputs
     // are disabled to a defined low level (not powered down to floating
     // pins), kept low for a while, and enabled again only once the PLL has

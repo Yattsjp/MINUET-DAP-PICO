@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 //
 // void ups_fir_dot2(const int32_t *a, const int32_t *b, const int32_t *c, int k, int32_t *out)
 //

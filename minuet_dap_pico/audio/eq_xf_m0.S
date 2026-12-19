@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 //
 // void eq_xfeed_m0(const XfeedM0 *q, int32_t *st, int32_t *lr, uint32_t n)
 //

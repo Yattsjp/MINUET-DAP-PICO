@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * RP2040 boards: Pico Pi DAP Zero (standard board, a Raspberry Pi Pico),
  * Pico Pi DAP Zero Model B and the MINUET DAP PICO (Si5351A) boards up to

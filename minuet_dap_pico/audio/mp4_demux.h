@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Minimal MP4 / M4A demuxer for audio: finds the first sound track (AAC
  * 'mp4a' or Apple Lossless 'alac'), its decoder configuration, the iTunes

@@ -1471,3 +1471,9 @@ System › 音声 の「イコライザー」を「音質調整」ページに�
 - MINUET DAP PICO として番号を振り直し、PPDZ 版・MINUET DAP PICO 版とも
   「Version 0.1.0」と表示する（以前は元の Pico Pi DAP Zero v0.3.0 からの続きで
   0.4.0-beta）。このファイル名とブランチ名（improve/v0.4）は履歴のためそのまま。
+
+## 79. 著作権表示を Bunaudio 併記に
+
+- LICENSE と各ソースの著作権表示を「Copyright (c) 2026 Bunaudio (bunashimezy)」に
+  変更（ブランド名 Bunaudio と著作者名を併記）。nzc21489 さんの表示はそのまま。
+  System › 情報 の Copyright は「2022 nzc21489」「2026 Bunaudio」と表示する。

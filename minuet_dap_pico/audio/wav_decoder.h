@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * WAV (PCM 16 / 24 / 32 bit, mono or stereo). The samples are copied from
  * the file straight into the output ring, only when the ring has room.

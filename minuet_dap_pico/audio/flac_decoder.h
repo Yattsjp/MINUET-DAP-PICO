@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * FLAC playback with libFLAC (BSD). Decoded blocks go to the output ring
  * as they are (planar, full resolution: 16 / 24 bit, up to 192 kHz).

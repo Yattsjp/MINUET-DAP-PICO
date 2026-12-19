@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Included first (-include) by the C decoder libraries: their malloc family
  * goes to the decoder heap (dec_heap.h).

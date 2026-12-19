@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Heap of its own for the large, short lived buffers: the decoders and the
  * artwork decoders. The general heap keeps the small, long lived objects

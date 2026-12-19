@@ -17,7 +17,7 @@
  * 
  * @APPLE_APACHE_LICENSE_HEADER_END@
  *
- * Modified for Pico Pi DAP Zero (2026, bunashimezy): decoding without an output
+ * Modified for Pico Pi DAP Zero (2026, Bunaudio): decoding without an output
  * buffer (Decode( bits, nil, ... ) + GetSamples), see "Pico" comments.
  */
 
@@ -143,7 +143,7 @@ int32_t ALACDecoder::Init( void * inMagicCookie, uint32_t inMagicCookieSize )
         mMixBufferU = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
         mMixBufferV = (int32_t *) dheap_calloc( mConfig.frameLength * sizeof(int32_t), 1 );
 
-        // Modified for MINUET DAP PICO (2026, bunashimezy): the residuals are
+        // Modified for MINUET DAP PICO (2026, Bunaudio): the residuals are
         // decoded straight into the mix buffers and the predictor is run in
         // place (unpc_block allows pc1 == out), so the predictor buffer is
         // needed only as the "shift off" buffer of 24 / 32-bit streams, and

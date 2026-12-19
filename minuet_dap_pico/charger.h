@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Charge control of the MINUET DAP PICO (Si5351A) board: a PCA9536 I2C
  * GPIO expander (0x41) on the on-board I2C bus (MINUET_PIN_CLK_SDA / SCL, the bus of the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * MINUET DAP PICO, RP2354B, S02 draft (2026-12-18). GPIO numbers, not QFN pins.
  * Taken from the board design (minuet_s02_pins.h of the S02 schematic); the

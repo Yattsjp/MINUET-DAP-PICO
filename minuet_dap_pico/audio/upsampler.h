@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Upsampler: x2 or x4 for the audio of a 44.1 / 48 kHz track, for DACs
  * that are only fed I2S (their own filter cannot be chosen). Each stage

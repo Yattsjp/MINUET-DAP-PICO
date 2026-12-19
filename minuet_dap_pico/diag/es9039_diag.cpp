@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Start-up diagnosis for an ES9039SPRO DAC board on a Pico Pi DAP Zero,
  * standard model (RP2040). Separate image: MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG.

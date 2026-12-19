@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * pico-sdk board header of the MINUET DAP PICO RP2354B board (PICO_BOARD).
  * The GPIO use of the firmware is in ../pins_minuet_s02.h.

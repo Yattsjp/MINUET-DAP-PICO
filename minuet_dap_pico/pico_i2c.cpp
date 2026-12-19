@@ -50,7 +50,7 @@ i2c_inst_t get_i2c_port(uint8_t sda, uint8_t scl)
     }
 }
 
-// Modified 2026 (bunashimezy): every transfer has a time limit. A device
+// Modified 2026 (Bunaudio): every transfer has a time limit. A device
 // that holds the bus (an ES9039SPRO right after its soft reset held SCL low
 // for more than 10 ms on a Pico Pi DAP Zero) stopped the blocking calls for
 // good, before the screen started. After a time-out the I2C block is set up

@@ -69,7 +69,7 @@ void ak449x::unmute()
     write_i2c(dac_i2c_port, dac_address, 1, register_value[1]);
 }
 
-// Modified 2026 (bunashimezy): before the clocks change the output is soft
+// Modified 2026 (Bunaudio): before the clocks change the output is soft
 // muted and the chip held in reset (Control 1 bit 0: RSTN = 0), so the
 // clock change makes no click; after_clock_change() starts it again.
 void ak449x::set_bit_freq(uint8_t bit, uint32_t freq)

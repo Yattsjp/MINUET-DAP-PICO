@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Decoders for formats that are a plain sequence of frames:
  *   Mp3Decoder  MPEG-1/2 layer III (Helix MP3, fixed point)

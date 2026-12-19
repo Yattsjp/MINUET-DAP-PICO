@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * Sound settings (System › 音質調整, quick menu): the equalizer (a preset or
  * the custom bands, which can be read from an AutoEQ file), the headphone

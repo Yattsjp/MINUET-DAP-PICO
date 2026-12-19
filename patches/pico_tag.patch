@@ -174,7 +174,7 @@ index 7c79b75..b362089 100644
      return data_size;
  }
  
-+// Modified 2026 (bunashimezy): ID3v2 text encodings (ISO-8859-1, UTF-16 with
++// Modified 2026 (Bunaudio): ID3v2 text encodings (ISO-8859-1, UTF-16 with
 +// BOM, UTF-16BE, UTF-8) decoded to UTF-8, and the APIC picture (JPEG / PNG)
 +// reported as the cover art.
 +static void put_utf8(string &out, uint32_t c)

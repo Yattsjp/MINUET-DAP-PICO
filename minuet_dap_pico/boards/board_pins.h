@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 /*
  * GPIO numbers of the boards. Every GPIO number of the firmware comes from
  * here (no pin numbers in the program itself), so a board can change while

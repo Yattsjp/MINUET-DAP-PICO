@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 bunashimezy (@bushes0)
+// Copyright (c) 2026 Bunaudio (bunashimezy)
 //
 // void eq_band_m0(const Biquad *q, int32_t *st6, int32_t *p, uint32_t n)
 //
