@@ -59,7 +59,7 @@ getDirectoryList *get_directory_list;
 
 volatile bool key_interrupt = false;
 
-#define home_items 4
+#define home_items ui::home_count
 
 volatile bool home_screen_mode = true;
 volatile uint8_t player_mode = 0; //0:explorer, 1:System
@@ -72,6 +72,16 @@ enum player_mode_type
 };
 
 volatile uint16_t player_select = 0;   // explorer: selected entry / home: selected card
+// home cards: Explorer, USB-DAC, 音質 (the sound page of System), DAC, System
+enum
+{
+    home_explorer,
+    home_usb_dac,
+    home_sound,
+    home_dac,
+    home_system
+};
+static bool sys_sound_only = false; // System opened at its sound page from home: L← goes home
 volatile uint16_t explorer_select = 0; // explorer: row of the selected entry on screen
 static int ex_saved_sel = 0, ex_saved_row = 0; // explorer position while away
 static uint32_t dropouts = 0; // output underruns while playing
@@ -1512,7 +1522,7 @@ static const char *ups_quick_hint(bool filter_row)
 
 static const char *hw_setting_label(int i)
 {
-    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU", "クロック駆動"};
+    static const char *l[hw_settings_num] = {"ボード", "クロック", "FPGA ΔΣ", "SD高速読込", "CPU", "クロック駆動", "USB-DACの相手"};
     return l[i];
 }
 
@@ -1526,6 +1536,8 @@ static const char *hw_setting_value(int i, int v)
         {"200MHz", "250MHz"},
         // Si5351A output drive; standard: 8 mA, the others are for tests
         {"標準 8mA", "2mA", "4mA", "6mA", "8mA"},
+        // feedback format of the USB-DAC (Windows needs 16.16, macOS 10.14)
+        {"Windows/Linux", "Mac"},
     };
     return names[i][(v >= 0 && v < hardware_setting_choices(i)) ? v : 0];
 }
@@ -2467,7 +2479,10 @@ static void enter_usb_dac_mode()
 
 void home_select()
 {
-    player_mode = player_select;
+    static const uint8_t modes[home_items] = {player_explorer, usb_dac, player_system, dac, player_system};
+    int card = player_select;
+    player_mode = modes[card < home_items ? card : 0];
+    sys_sound_only = (card == home_sound);
     home_screen_mode = false;
     player_select = 0;
     if (player_mode == player_explorer) // explorer, where it was left
@@ -2496,7 +2511,12 @@ void home_select()
         key_num = 100;
         key_count = 100;
         sys_diag = false;
-        sys_eq = false;
+        sys_eq = sys_sound_only; // 音質: straight to the sound page
+        if (sys_eq)
+        {
+            eq_scan_files();
+            eq_load_result.clear();
+        }
         sys_sel = 1;
         sys_top = 0;
         system_screen();
@@ -3606,7 +3626,12 @@ static void system_keys()
     }
     else if (k_press(k_ll))
     {
-        if (sys_diag || sys_eq)
+        if (sys_eq && sys_sound_only)
+        {
+            sys_eq = false;
+            system_leave(); // opened from home: back there
+        }
+        else if (sys_diag || sys_eq)
         {
             // back to the main page, where it was left
             sys_diag = false;

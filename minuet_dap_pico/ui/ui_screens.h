@@ -235,6 +235,7 @@ namespace ui
     constexpr int explorer_text_box = 196;
 
     // ---- home -----------------------------------------------------------
+    constexpr int home_count = 5; // Explorer, USB-DAC, 音質, DAC, System
     void home_draw(int sel);
     void home_card(int i, bool selected);
 

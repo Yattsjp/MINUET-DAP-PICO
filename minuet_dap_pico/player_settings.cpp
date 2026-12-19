@@ -356,11 +356,11 @@ void ui_settings_save(const UiSettings &u)
 // hardware settings (core0 at start-up, core1 saves them from the System
 // screen; they are used from the next start)
 // ---------------------------------------------------------------------------
-int hw_settings[hw_settings_num] = {0, 0, 0, 0, 0, 0};
+int hw_settings[hw_settings_num] = {0, 0, 0, 0, 0, 0, 0};
 static const char *hw_setting_files[hw_settings_num] = {"hw_board.txt", "hw_clock.txt", "hw_fpga.txt", "hw_sd_fast.txt",
-                                                        "hw_cpu_fast.txt", "hw_clock_drive.txt"};
+                                                        "hw_cpu_fast.txt", "hw_clock_drive.txt", "hw_usb_host.txt"};
 // number of choices of each setting
-static const int hw_setting_choices[hw_settings_num] = {3, 3, 3, 2, 2, 5};
+static const int hw_setting_choices[hw_settings_num] = {3, 3, 3, 2, 2, 5, 2};
 
 int hardware_setting_choices(int i)
 {

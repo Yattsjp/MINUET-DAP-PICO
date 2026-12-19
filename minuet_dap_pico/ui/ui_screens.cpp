@@ -2558,36 +2558,37 @@ namespace ui
         const char *sub;
         Icon ic;
     };
-    static const HomeEntry home_entries[4] = {
+    static const HomeEntry home_entries[home_count] = {
         {"Explorer", "SDカードから再生", icon_folder},
         {"USB-DAC", "PCの音をこのDACで", icon_usb},
-        {"DAC", "フィルター・音質調整", icon_sliders},
-        {"System", "情報・アップデート", icon_gear},
+        {"音質", "EQ・クロスフィードなど", icon_wave},
+        {"DAC", "DACのフィルター", icon_sliders},
+        {"System", "設定・情報・更新", icon_gear},
     };
 
     void home_card(int i, bool selected)
     {
-        int y = 28 + i * 52;
-        Canvas c = begin(6, y, 228, 46, col::bg);
+        int y = 26 + i * 43;
+        Canvas c = begin(6, y, 228, 39, col::bg);
         if (selected)
         {
-            frame_rrect(c, 8, y, 224, 46, 10, 2, col::accent, col::accent_dark);
+            frame_rrect(c, 8, y, 224, 39, 9, 2, col::accent, col::accent_dark);
         }
         else
         {
-            fill_rrect(c, 8, y, 224, 46, 10, col::panel);
+            fill_rrect(c, 8, y, 224, 39, 9, col::panel);
         }
-        icon(c, home_entries[i].ic, 20, y + 10, 26, selected ? col::accent : col::text2);
-        draw_str(c, 60, y + 2, home_entries[i].label, font_main, col::text);
-        draw_str(c, 60, y + 26, home_entries[i].sub, 16, selected ? col::text2 : col::text3);
-        icon(c, icon_right, 208, y + 16, 14, selected ? col::accent : col::line);
+        icon(c, home_entries[i].ic, 19, y + 8, 23, selected ? col::accent : col::text2);
+        draw_str(c, 56, y + 1, home_entries[i].label, 18, col::text);
+        draw_str(c, 56, y + 21, home_entries[i].sub, 14, selected ? col::text2 : col::text3);
+        icon(c, icon_right, 208, y + 13, 13, selected ? col::accent : col::line);
         end(c);
     }
 
     void home_draw(int sel)
     {
         clear_body();
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < home_count; i++)
         {
             home_card(i, i == sel);
         }

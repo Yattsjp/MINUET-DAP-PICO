@@ -125,10 +125,22 @@ uint8_t desc_configuration[] =
 // Invoked when received GET CONFIGURATION DESCRIPTOR
 // Application return pointer to descriptor
 // Descriptor contents must exist long enough for transfer to complete
+bool usb_feedback_mac(); // pico_uac2_program.cpp
+
 uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
 {
   (void)index; // for multiple configurations
   desc_configuration[8] = (uint8_t)(usb_max_power_ma / 2); // bMaxPower, 2 mA units
+  // feedback endpoints: 4 bytes (16.16, Windows / Linux) or 3 (10.14, Mac)
+  uint16_t total = (uint16_t)(desc_configuration[2] | (desc_configuration[3] << 8));
+  for (uint16_t i = 0; i + 1 < total && desc_configuration[i] != 0; i += desc_configuration[i])
+  {
+    if (desc_configuration[i + 1] == TUSB_DESC_ENDPOINT && (desc_configuration[i + 3] & 0x30) == 0x10)
+    {
+      desc_configuration[i + 4] = usb_feedback_mac() ? 3 : 4;
+      desc_configuration[i + 5] = 0;
+    }
+  }
   return desc_configuration;
 }
 

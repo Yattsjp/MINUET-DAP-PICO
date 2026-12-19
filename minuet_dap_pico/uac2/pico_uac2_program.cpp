@@ -43,13 +43,27 @@
 #include "si5351.h"
 #include "minuet_dap_pico.h"
 
-// Feedback to the host, from a 16.16 value (samples per 1 ms frame). The
-// device runs at full speed, where the endpoint carries 10.14: the value is
-// converted here, giving the same 4 bytes on the bus as the TinyUSB of
-// pico-sdk 1.3 did (newer TinyUSB sends the value as it is given).
+// Feedback to the host, a 16.16 value (samples per 1 ms frame). The USB
+// spec says 10.14 in 3 bytes at full speed, but the USB Audio 2.0 driver of
+// Windows (10 / 11) takes only 16.16 in 4 bytes and stops the stream at once
+// otherwise; Linux takes either, macOS only 10.14 in 3 bytes. So 16.16 is
+// sent as it is, and for a Mac (System › ハードウェア › USB-DACの相手) TinyUSB
+// converts it (tud_audio_feedback_format_correction_cb) and the endpoint
+// says 3 bytes (usb_descriptors.cpp).
 static void send_feedback(uint32_t fb_16_16)
 {
-    tud_audio_fb_set((fb_16_16 >> 2) & 0xFFFFFF);
+    tud_audio_fb_set(fb_16_16);
+}
+
+bool usb_feedback_mac()
+{
+    return hw_settings[hw_usb_host] == 1;
+}
+
+bool tud_audio_feedback_format_correction_cb(uint8_t func_id)
+{
+    (void)func_id;
+    return usb_feedback_mac();
 }
 
 volatile uint8_t spk_buf_cnt = 0;

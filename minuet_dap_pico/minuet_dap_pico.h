@@ -292,6 +292,7 @@ enum hw_setting_index
     hw_sd_fast, // 0 off, 1 on: multi block SD reads (faster, not every card)
     hw_cpu_fast, // 0: 200 MHz, 1: 250 MHz (headroom for 192 kHz / 24 bit)
     hw_clock_drive, // Si5351A output drive: 0 auto, 1 2 mA, 2 4 mA, 3 6 mA, 4 8 mA
+    hw_usb_host,    // USB-DAC feedback format: 0 Windows / Linux (16.16), 1 Mac (10.14, 3 bytes)
     hw_settings_num
 };
 extern int hw_settings[hw_settings_num];
