@@ -109,17 +109,7 @@ void uac2_diagnosis(char *out, int size)
 {
     if (!uac_runnnig)
     {
-        // not playing: what the host asked for, and how far the stream got
-        // line 1: state, stream opened / closed, rate set, configured,
-        //         unhandled requests, loop counter (core0 alive)
-        // line 2: packets received, feedback sent, furthest state, how long
-        //         the stream stayed open (ms)
-        static const char *const best[4] = {"なし", "受信", "準備", "出力"};
-        snprintf(out, size, "%s 開%u 閉%u 周%u 接%u 他%u L%lu\n受%lu FB%lu 到達%s 保%lums", !itf_open ? "未" : (!stream_active ? "待" : "準"),
-                 uac_ev_open % 100, uac_ev_close % 100, uac_ev_rate % 100, uac_ev_mount % 10, uac_ev_other % 100,
-                 (unsigned long)((uac_loops >> 10) % 100), (unsigned long)(uac_packets % 100000),
-                 (unsigned long)(fb_sent_n % 10000), best[best_state & 3],
-                 (unsigned long)(itf_open ? (to_ms_since_boot(get_absolute_time()) - uac_open_ms) : uac_open_len) % 100000);
+        out[0] = 0; // nothing while not playing (the request counters stay for debugging)
         return;
     }
     if (audio_out_started())

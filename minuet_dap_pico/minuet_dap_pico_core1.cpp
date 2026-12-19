@@ -28,6 +28,7 @@
 #include "pico/multicore.h"
 #include "hardware/adc.h"
 #include "hardware/pwm.h"
+#include "hardware/watchdog.h"
 #include "pico/bootrom.h"
 #include "i2c_devices.h"
 #include "ui/ui_screens.h"
@@ -3712,6 +3713,7 @@ static void dac_menu_keys()
 }
 
 // ---- USB-DAC --------------------------------------------------------------
+static bool on_usb_power();
 static void usb_dac_service()
 {
     // save the volume 2 s after the last change (no music plays here)
@@ -3737,6 +3739,46 @@ static void usb_dac_service()
             ui::usb_format(bit_uac2, freq_uac2, nomem);
         }
         status_bar_left_update(streaming);
+    }
+
+    // The USB cable was pulled (no USB power for 1.5 s, after it had been
+    // there): back to the player. The USB-DAC loop of core0 does not return,
+    // so the settings are saved and the player starts again.
+    {
+        static uint32_t check_ms = 0, gone_since = 0;
+        static bool seen = false;
+        if ((now_ms() - check_ms) >= 250)
+        {
+            check_ms = now_ms();
+            get_v_bat();
+            if (on_usb_power())
+            {
+                seen = true;
+                gone_since = 0;
+            }
+            else if (seen)
+            {
+                if (gone_since == 0)
+                {
+                    gone_since = now_ms();
+                }
+                else if ((now_ms() - gone_since) >= 1500)
+                {
+                    ui::message_draw(ui::icon_usb, "USBが外れました", "通常モードに戻ります", ui::col::accent);
+                    remember_ui();
+                    if (sd_status)
+                    {
+                        ui_settings_save(ui_saved); // EQ etc. (the USB volume is saved already)
+                    }
+                    sleep_ms(800);
+                    watchdog_reboot(0, 0, 0);
+                    while (true)
+                    {
+                        tight_loop_contents();
+                    }
+                }
+            }
+        }
     }
 
     // state of the stream, twice a second (for reports of problems)
