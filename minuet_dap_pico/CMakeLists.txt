@@ -57,3 +57,18 @@ if(TARGET MINUET_DAP_PICO_PPDZ)
   target_compile_definitions(MINUET_DAP_PICO_PPDZ PRIVATE MINUET_PPDZ=1)
 endif()
 #-------------------------------------
+
+#-- Start-up diagnosis for an ES9039SPRO board on a Pico Pi DAP Zero,
+#   standard model (RP2040 only; a separate image, the player is unchanged):
+#   diag/es9039_diag.cpp replaces the I2C functions of pico_i2c.cpp with
+#   time-limited ones and runs the Si5351A / ES9039 code of the player
+if(NOT PICO_PLATFORM MATCHES "^rp2350")
+  add_executable(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG
+          diag/es9039_diag.cpp
+          Si5351/si5351.cpp
+          DAC/es9039.cpp
+          )
+  target_compile_definitions(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG PRIVATE MINUET_PPDZ=1)
+  target_link_libraries(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG pico_stdlib hardware_i2c hardware_pwm tft_espi)
+  pico_add_extra_outputs(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG)
+endif()
