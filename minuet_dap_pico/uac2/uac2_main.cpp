@@ -108,6 +108,10 @@ int uac2_main(void)
   return 0;
 }
 
+// what the host asked for (diagnosis on the USB-DAC screen)
+volatile uint16_t uac_ev_open = 0, uac_ev_close = 0, uac_ev_rate = 0, uac_ev_suspend = 0, uac_ev_mount = 0;
+volatile uint8_t uac_ev_alt = 0;
+
 void tud_audio_fb_done_cb(uint8_t func_id)
 {
   (void)func_id;
@@ -120,6 +124,7 @@ void tud_audio_fb_done_cb(uint8_t func_id)
 // Invoked when device is mounted
 void tud_mount_cb(void)
 {
+  uac_ev_mount = uac_ev_mount + 1;
 }
 
 // Invoked when device is unmounted
@@ -135,6 +140,7 @@ void tud_umount_cb(void)
 void tud_suspend_cb(bool remote_wakeup_en)
 {
   (void)remote_wakeup_en;
+  uac_ev_suspend = uac_ev_suspend + 1;
   uac2_streaming_interface(false);
   stop_i2s();
 }
@@ -201,6 +207,7 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
     TU_VERIFY(request->wLength == sizeof(audio_control_cur_4_t));
 
     current_sample_rate = ((audio_control_cur_4_t *)buf)->bCur;
+    uac_ev_rate = uac_ev_rate + 1;
 
     TU_LOG1("Clock set current freq: %d\r\n", current_sample_rate);
 
@@ -330,6 +337,7 @@ bool tud_audio_set_itf_close_EP_cb(uint8_t rhport, tusb_control_request_t const 
   (void)rhport;
   (void)p_request;
 
+  uac_ev_close = uac_ev_close + 1;
   uac2_streaming_interface(false);
   stop_i2s();
 
@@ -343,6 +351,11 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_reques
   uint8_t const alt = tu_u16_low(tu_le16toh(p_request->wValue));
 
   TU_LOG2("Set interface %d alt %d\r\n", itf, alt);
+  uac_ev_alt = alt;
+  if (alt != 0)
+  {
+    uac_ev_open = uac_ev_open + 1;
+  }
   (void)itf;
   // Clear buffer when streaming format is changed
   spk_data_size = 0;

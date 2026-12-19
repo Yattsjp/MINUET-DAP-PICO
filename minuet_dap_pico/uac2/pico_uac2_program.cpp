@@ -94,8 +94,19 @@ static volatile bool itf_open = false;
 static volatile bool fb_pending = false;
 
 // one line about the stream for the USB-DAC screen (core1)
+extern volatile uint16_t uac_ev_open, uac_ev_close, uac_ev_rate, uac_ev_suspend, uac_ev_mount;
+extern volatile uint8_t uac_ev_alt;
+
 void uac2_diagnosis(char *out, int size)
 {
+    if (!uac_runnnig)
+    {
+        // not playing: what the host asked for (open / close the stream, set
+        // the rate, suspend, configuration)
+        snprintf(out, size, "%s 開%u 閉%u 周%u 停%u 接%u alt%u", !itf_open ? "未接続" : (!stream_active ? "受信待ち" : "準備中"),
+                 uac_ev_open, uac_ev_close, uac_ev_rate, uac_ev_suspend, uac_ev_mount, uac_ev_alt);
+        return;
+    }
     const char *st = !itf_open ? "未接続" : (!stream_active ? "受信待ち" : (!uac_runnnig ? "準備中" : (audio_out_started() ? "出力中" : "バッファ中")));
     snprintf(out, size, "%s 受信%lu 欠落%lu 途切れ%lu", st, (unsigned long)(uac_packets % 100000), (unsigned long)(dropped_frames % 100000),
              (unsigned long)(audio_out_underruns() % 10000));
