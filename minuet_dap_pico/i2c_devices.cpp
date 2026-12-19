@@ -27,6 +27,7 @@
 #include "es9038q2m.h"
 #include "es9039.h"
 #include "ak4191.h"
+#include "bd34301.h"
 #include "si5340.h"
 #include "pico_i2c.h"
 #include "version_minuet_dap_pico.h"
@@ -142,12 +143,22 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
             sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
             dac_data_string[8] += str_addr_hex;
         }
-        else if (i2c_devices[i] >= 0x1C && i2c_devices[i] <= 0x1F) // BD34352
+        else if (i2c_devices[i] >= 0x1C && i2c_devices[i] <= 0x1F) // BD34352 / BD34301
         {
-            if (register_dac(i2c_device_data, dac_bd34352, i2c_devices[i]))
+            // the same addresses: the Chip Version register (01h) of the
+            // BD34301 reads 01h; the value is shown for the BD34352 as well
+            uint8_t ver = 0;
+            bool ver_ok = (read_i2c(i2c_port, i2c_devices[i], 0x01, &ver) == 1);
+            bool bd34301_found = ver_ok && (ver == BD34301_CHIP_VERSION);
+            if (register_dac(i2c_device_data, bd34301_found ? dac_bd34301 : dac_bd34352, i2c_devices[i]))
             {
-                dac_data_string[2] = "             BD34352";
-                dac_data_string[8] = "         BD34352 : ";
+                dac_data_string[2] = bd34301_found ? "             BD34301" : "             BD34352";
+                dac_data_string[8] = bd34301_found ? "         BD34301 : " : "         BD34352 : ";
+            }
+            if (ver_ok)
+            {
+                sprintf(str_addr_hex, "v%02x ", ver);
+                dac_data_string[8] += str_addr_hex;
             }
 
             sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);

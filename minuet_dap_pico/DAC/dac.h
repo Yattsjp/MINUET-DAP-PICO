@@ -43,6 +43,7 @@ enum dac_type
     dac_es9039q2m,
     dac_es9039spro,
     dac_ak4191,
+    dac_bd34301,
 };
 
 class dac

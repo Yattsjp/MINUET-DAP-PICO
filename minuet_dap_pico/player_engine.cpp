@@ -1079,6 +1079,8 @@ static dac *new_dac(uint8_t type)
         return new ak449x();
     case dac_bd34352:
         return new bd34352();
+    case dac_bd34301:
+        return new bd34301();
     case dac_es9038q2m:
         return new es9038q2m();
     case dac_es9039q2m:

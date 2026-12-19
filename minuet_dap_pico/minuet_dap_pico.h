@@ -76,6 +76,7 @@
 #include "pcm1795.h"
 #include "ak449x.h"
 #include "bd34352.h"
+#include "bd34301.h"
 #include "es9038q2m.h"
 #include "es9039.h"
 #include "dac_dual.h"
