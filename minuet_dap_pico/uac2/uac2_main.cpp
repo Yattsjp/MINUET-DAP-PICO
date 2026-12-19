@@ -85,6 +85,7 @@ const uint8_t resolutions_per_format[CFG_TUD_AUDIO_FUNC_1_N_FORMATS] = {CFG_TUD_
 
 // Current resolution, update on format change
 uint8_t current_resolution;
+volatile uint32_t uac_loops = 0; // the USB-DAC loop runs (core0 alive; diagnosis)
 
 void audio_task(void);
 
@@ -99,6 +100,7 @@ int uac2_main(void)
 
   while (1)
   {
+    uac_loops = uac_loops + 1;
     usb_serial_tud_task(); // TinyUSB device task (holds the stdio lock: a
                            // printf from a callback cannot re-enter tud_task)
     audio_task();
@@ -111,6 +113,8 @@ int uac2_main(void)
 // what the host asked for (diagnosis on the USB-DAC screen)
 volatile uint16_t uac_ev_open = 0, uac_ev_close = 0, uac_ev_rate = 0, uac_ev_suspend = 0, uac_ev_mount = 0, uac_ev_get = 0;
 volatile uint8_t uac_ev_alt = 0;
+volatile uint32_t uac_last_get = 0; // entity, control selector, request, result of the last GET
+volatile uint16_t uac_ev_other = 0; // class requests not handled (interface / endpoint)
 
 void tud_audio_fb_done_cb(uint8_t func_id)
 {
@@ -305,11 +309,16 @@ bool tud_audio_get_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p
 {
   audio_control_request_t *request = (audio_control_request_t *)p_request;
   uac_ev_get = uac_ev_get + 1;
-
+  uac_last_get = ((uint32_t)request->bEntityID << 24) | ((uint32_t)request->bControlSelector << 16) |
+                 ((uint32_t)request->bRequest << 8) | 0xEE; // EE: still in progress
+  bool ok = false;
   if (request->bEntityID == UAC2_ENTITY_CLOCK)
-    return tud_audio_clock_get_request(rhport, request);
-  if (request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT)
-    return tud_audio_feature_unit_get_request(rhport, request);
+    ok = tud_audio_clock_get_request(rhport, request);
+  else if (request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT)
+    ok = tud_audio_feature_unit_get_request(rhport, request);
+  uac_last_get = (uac_last_get & 0xFFFFFF00u) | (ok ? 1u : 0u);
+  if (ok)
+    return true;
   else
   {
     TU_LOG1("Get request not handled, entity = %d, selector = %d, request = %d\r\n",
@@ -330,6 +339,41 @@ bool tud_audio_set_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p
   TU_LOG1("Set request not handled, entity = %d, selector = %d, request = %d\r\n",
           request->bEntityID, request->bControlSelector, request->bRequest);
 
+  return false;
+}
+
+// class requests to an interface or an endpoint: not used here (counted)
+bool tud_audio_get_req_itf_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+  (void)rhport;
+  (void)p_request;
+  uac_ev_other = uac_ev_other + 1;
+  return false;
+}
+
+bool tud_audio_get_req_ep_cb(uint8_t rhport, tusb_control_request_t const *p_request)
+{
+  (void)rhport;
+  (void)p_request;
+  uac_ev_other = uac_ev_other + 1;
+  return false;
+}
+
+bool tud_audio_set_req_itf_cb(uint8_t rhport, tusb_control_request_t const *p_request, uint8_t *buf)
+{
+  (void)rhport;
+  (void)p_request;
+  (void)buf;
+  uac_ev_other = uac_ev_other + 1;
+  return false;
+}
+
+bool tud_audio_set_req_ep_cb(uint8_t rhport, tusb_control_request_t const *p_request, uint8_t *buf)
+{
+  (void)rhport;
+  (void)p_request;
+  (void)buf;
+  uac_ev_other = uac_ev_other + 1;
   return false;
 }
 

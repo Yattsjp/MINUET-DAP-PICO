@@ -3736,7 +3736,7 @@ static void usb_dac_service()
     if (display_on && !quick_open && (now_ms() - diag_ms) > 500)
     {
         diag_ms = now_ms();
-        char d[64];
+        char d[96];
         uac2_diagnosis(d, sizeof(d));
         ui::usb_diagnosis(d);
     }

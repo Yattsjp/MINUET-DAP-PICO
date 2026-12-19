@@ -96,6 +96,8 @@ static volatile bool fb_pending = false;
 // one line about the stream for the USB-DAC screen (core1)
 extern volatile uint16_t uac_ev_open, uac_ev_close, uac_ev_rate, uac_ev_suspend, uac_ev_mount, uac_ev_get;
 extern volatile uint8_t uac_ev_alt;
+extern volatile uint32_t uac_last_get, uac_loops;
+extern volatile uint16_t uac_ev_other;
 
 void uac2_diagnosis(char *out, int size)
 {
@@ -103,8 +105,13 @@ void uac2_diagnosis(char *out, int size)
     {
         // not playing: what the host asked for (open / close the stream, set
         // the rate, suspend, configuration)
-        snprintf(out, size, "%s 取%u 開%u 閉%u 周%u 停%u 接%u a%u", !itf_open ? "未接続" : (!stream_active ? "受信待ち" : "準備中"),
-                 uac_ev_get % 1000, uac_ev_open, uac_ev_close, uac_ev_rate, uac_ev_suspend, uac_ev_mount, uac_ev_alt);
+        uint32_t g = uac_last_get;
+        // state, GETs: entity / selector / request / result of the last, others
+        // not handled, stream opened, rate set, configured, loop counter
+        snprintf(out, size, "%s 取%u:%02X%02X%02X%02X 他%u 開%u 周%u 接%u L%lu", !itf_open ? "未" : (!stream_active ? "待" : "準"),
+                 uac_ev_get % 1000, (unsigned)(g >> 24), (unsigned)((g >> 16) & 0xFF), (unsigned)((g >> 8) & 0xFF),
+                 (unsigned)(g & 0xFF), uac_ev_other % 100, uac_ev_open % 100, uac_ev_rate % 100, uac_ev_mount % 10,
+                 (unsigned long)((uac_loops >> 10) % 100));
         return;
     }
     const char *st = !itf_open ? "未接続" : (!stream_active ? "受信待ち" : (!uac_runnnig ? "準備中" : (audio_out_started() ? "出力中" : "バッファ中")));
