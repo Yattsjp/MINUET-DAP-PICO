@@ -3773,7 +3773,12 @@ static void usb_dac_service()
                     remember_ui();
                     if (sd_status)
                     {
-                        ui_settings_save(ui_saved); // EQ etc. (the USB volume is saved already)
+                        ui_settings_save(ui_saved); // EQ etc.
+                        if (usb_volume_dirty)       // a volume change of the last 2 s
+                        {
+                            usb_volume_dirty = false;
+                            usb_volume_save(volume);
+                        }
                     }
                     sleep_ms(800);
                     watchdog_reboot(0, 0, 0);
@@ -3807,11 +3812,33 @@ static void usb_dac_service()
     }
 }
 
+// media keys for the computer: R press = play / pause, R right / left = next /
+// previous track (HID Consumer Control)
+static void usb_media_key(uint16_t usage, const char *text)
+{
+    uac_media_key = usage;
+    ui::guide_draw(text);
+    guide_screen = scr_usb;
+    guide_until = now_ms() + 1000;
+}
+
 static void usb_keys()
 {
     if (k_hold(k_rc, time_center_long))
     {
         quick_open_menu();
+    }
+    else if (k_released(k_rc, time_center_long) == 1)
+    {
+        usb_media_key(HID_USAGE_CONSUMER_PLAY_PAUSE, "再生 / 一時停止");
+    }
+    else if (k_press(k_rr))
+    {
+        usb_media_key(HID_USAGE_CONSUMER_SCAN_NEXT, "次の曲");
+    }
+    else if (k_press(k_rl))
+    {
+        usb_media_key(HID_USAGE_CONSUMER_SCAN_PREVIOUS, "前の曲");
     }
 }
 

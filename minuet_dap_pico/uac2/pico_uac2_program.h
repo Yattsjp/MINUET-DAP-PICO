@@ -46,6 +46,7 @@ extern volatile int freq_uac2;
 extern volatile bool usb_dac_mode;
 void uac2_diagnosis(char *out, int size); // one line about the stream (USB-DAC screen)
 extern volatile bool uac_bus_suspended, uac_configured; // host stopped the bus / configured the device
+extern volatile uint16_t uac_media_key; // core1 -> core0: media key (HID consumer usage) to send
 
 void __isr __time_critical_func(dma_handler_i2s0)();
 void __isr __time_critical_func(dma_handler_i2s1)();

@@ -88,9 +88,33 @@ uint8_t current_resolution;
 volatile uint32_t uac_loops = 0; // the USB-DAC loop runs (core0 alive; diagnosis)
 // the host stopped the bus (cable pulled, or the computer sleeps); configured
 volatile bool uac_bus_suspended = false, uac_configured = false;
+volatile uint16_t uac_media_key = 0; // core1: a media key (HID usage) to send to the computer
 
 void audio_task(void);
 
+
+// a media key from core1: pressed, then released in the next report
+static void media_key_task(void)
+{
+  static bool release = false;
+  if (!tud_hid_ready())
+  {
+    return;
+  }
+  if (release)
+  {
+    uint16_t none = 0;
+    tud_hid_report(0, &none, 2);
+    release = false;
+  }
+  else if (uac_media_key != 0)
+  {
+    uint16_t key = uac_media_key;
+    uac_media_key = 0;
+    tud_hid_report(0, &key, 2);
+    release = true;
+  }
+}
 
 /*------------- MAIN -------------*/
 int uac2_main(void)
@@ -106,6 +130,7 @@ int uac2_main(void)
     usb_serial_tud_task(); // TinyUSB device task (holds the stdio lock: a
                            // printf from a callback cannot re-enter tud_task)
     audio_task();
+    media_key_task();
     charger_service(); // charge control (MINUET DAP PICO board): USB-DAC = playing
   }
 

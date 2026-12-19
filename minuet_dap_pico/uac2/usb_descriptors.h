@@ -47,6 +47,7 @@ enum
   // ITF_NUM_AUDIO_STREAMING_MIC,
   ITF_NUM_CDC_0,
   ITF_NUM_CDC_0_DATA,
+  ITF_NUM_HID, // media keys
   ITF_NUM_TOTAL
 };
 
