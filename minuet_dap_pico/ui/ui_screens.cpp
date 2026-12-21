@@ -2705,17 +2705,17 @@ namespace ui
         boxed_text(c, note_x0, note_x1, note_y, t, note_size, col::text2, note_offset, col::bg);
     }
 
-    // a new note for the line (the offset starts again when it changed)
+    // the note for the line: a new one starts from its beginning; the same
+    // one keeps scrolling (the System screen is drawn again every 2 s)
     static void note_set(const std::string &s)
     {
         if (s != note_text)
         {
             note_text = s;
             note_w = str_width(s, note_size);
+            note_offset = 0;
             note_start = 0;
         }
-        note_offset = 0;
-        note_start = 0;
     }
 
     void list_note_tick(uint32_t now)
@@ -2730,11 +2730,12 @@ namespace ui
             note_start = now ? now : 1;
             return;
         }
-        // 1.2 s still, then 32 px/s to the end, 1.2 s still, back to the start
-        const uint32_t hold = 1200, travel = (uint32_t)(note_w - avail);
+        // 1.5 s still, then 32 px/s to the end, 2.5 s still on the end,
+        // back to the start
+        const uint32_t hold_start = 1500, hold_end = 2500, travel = (uint32_t)(note_w - avail);
         const uint32_t move_ms = travel * 1000 / 32;
-        uint32_t t = (now - note_start) % (hold + move_ms + hold);
-        int off = (t < hold) ? 0 : (t < hold + move_ms) ? (int)((t - hold) * 32 / 1000) : (int)travel;
+        uint32_t t = (now - note_start) % (hold_start + move_ms + hold_end);
+        int off = (t < hold_start) ? 0 : (t < hold_start + move_ms) ? (int)((t - hold_start) * 32 / 1000) : (int)travel;
         if (off == note_offset)
         {
             return;
