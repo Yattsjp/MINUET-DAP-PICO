@@ -2739,6 +2739,9 @@ enum Screen
 };
 
 static bool quick_open = false;
+// a dialog is shown over the screen until this time (0: none): the
+// animations of the screen wait meanwhile, so they do not draw over it
+static uint32_t dialog_until = 0;
 
 static Screen screen_base()
 {
@@ -3698,7 +3701,7 @@ static void system_keys()
         }
     }
 
-    if ((now_ms() - system_bat_time) > 2000) // battery
+    if (((now_ms() - system_bat_time) > 2000) && (dialog_until == 0) && (screen_base() == scr_system)) // battery
     {
         system_bat_time = now_ms();
         status_draw();
@@ -4010,7 +4013,7 @@ static void screen_service()
     {
         usb_dac_service();
     }
-    if (!display_on)
+    if (!display_on || (dialog_until != 0))
     {
         return;
     }
@@ -4065,7 +4068,6 @@ static void redraw_screen_now()
 }
 
 // ---- dialog over the screen while the settings are written ----------------
-static uint32_t dialog_until = 0;
 
 void settings_saving_notify(bool done)
 {
@@ -4079,7 +4081,7 @@ void settings_saving_notify(bool done)
         return;
     }
     ui::dialog_draw(ui::icon_sd, "保存しました", ui::col::accent);
-    dialog_until = now_ms() + 900;
+    dialog_until = now_ms() + 1200;
 }
 
 // a screen with changed settings was left while music plays: they are
