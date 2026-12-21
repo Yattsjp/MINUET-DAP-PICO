@@ -458,6 +458,11 @@ void settings_save_later_dac()
     dac_pending = sd_status;
 }
 
+bool settings_pending()
+{
+    return ui_pending || hw_pending || dac_pending;
+}
+
 // core1, every loop: saves when nothing plays (paused / stopped)
 void player_state_service()
 {
@@ -511,21 +516,28 @@ void player_state_service()
         write_number_file(pmp_playing_mode, playing_mode);
         return;
     }
+    // the settings changed on the screens: a dialog shows the writing
     if (ui_pending)
     {
         ui_pending = false;
+        settings_saving_notify(false);
         ui_settings_save(ui_pending_v);
+        settings_saving_notify(true);
         return;
     }
     if (hw_pending)
     {
         hw_pending = false;
+        settings_saving_notify(false);
         hardware_settings_save();
+        settings_saving_notify(true);
         return;
     }
     if (dac_pending)
     {
         dac_pending = false;
+        settings_saving_notify(false);
         write_digital_filter(); // filter + parameters
+        settings_saving_notify(true);
     }
 }

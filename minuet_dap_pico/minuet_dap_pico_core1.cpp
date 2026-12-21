@@ -3603,10 +3603,13 @@ static void system_save_later()
     }
 }
 
+static void notify_saving_later();
+
 static void system_leave()
 {
     system_save_later();
     go_home();
+    notify_saving_later();
 }
 
 // keys while the graphic view is open; false: it was closed
@@ -3749,6 +3752,7 @@ static void dac_menu_keys()
         apply_dac_settings();
         settings_save_later_dac();
         go_home();
+        notify_saving_later();
     }
 }
 
@@ -3942,6 +3946,7 @@ static void keys_service()
                 settings_save_later_dac();
             }
             go_home();
+            notify_saving_later();
         }
     }
     else if ((r = k_released(k_lc, time_center_long)) != 0)
@@ -4057,6 +4062,61 @@ static bool on_usb_power()
 static void redraw_screen_now()
 {
     redraw_screen(screen_base());
+}
+
+// ---- dialog over the screen while the settings are written ----------------
+static uint32_t dialog_until = 0;
+
+void settings_saving_notify(bool done)
+{
+    if (!display_on)
+    {
+        return;
+    }
+    if (!done)
+    {
+        ui::dialog_draw(ui::icon_sd, "保存中…", ui::col::accent);
+        return;
+    }
+    ui::dialog_draw(ui::icon_sd, "保存しました", ui::col::accent);
+    dialog_until = now_ms() + 900;
+}
+
+// a screen with changed settings was left while music plays: they are
+// written once it stops (paused / stopped)
+static void notify_saving_later()
+{
+    if (display_on && settings_pending() && music_playing && !pause)
+    {
+        ui::dialog_draw(ui::icon_sd, "停止中に保存", ui::col::amber);
+        dialog_until = now_ms() + 1500;
+    }
+}
+
+// the dialog is removed by drawing the screen again
+static void dialog_service()
+{
+    if ((dialog_until == 0) || ((int32_t)(now_ms() - dialog_until) < 0))
+    {
+        return;
+    }
+    dialog_until = 0;
+    if (!display_on)
+    {
+        return;
+    }
+    if (quick_open)
+    {
+        quick_draw();
+    }
+    else if ((screen_base() == scr_system) && geq_open)
+    {
+        geq_draw();
+    }
+    else
+    {
+        redraw_screen(screen_base());
+    }
 }
 
 static void low_battery_standby()
@@ -4257,6 +4317,7 @@ void core1()
         keys_service();
         screen_service();
         guide_service();
+        dialog_service();
 
         // a FLAC whose blocks do not fit in the memory: say so
         {

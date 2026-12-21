@@ -230,6 +230,10 @@ struct UiSettings
 void settings_save_later_ui(const UiSettings &u);
 void settings_save_later_hw();
 void settings_save_later_dac();
+// settings changed but not written yet (they are written when nothing plays)
+bool settings_pending();
+// core1: shows a dialog while the settings are written (false: starts, true: done)
+void settings_saving_notify(bool done);
 void player_state_save_now(); // core1: save while no track is playing
 void ui_settings_load(UiSettings *u); // core1
 void ui_settings_save(const UiSettings &u);

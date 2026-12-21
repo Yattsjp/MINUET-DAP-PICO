@@ -293,4 +293,7 @@ namespace ui
     void guide_draw(const std::string &text);
 
     void message_draw(Icon ic, const std::string &title, const std::string &sub, uint16_t color);
+    // a small box in the middle of the screen, over what is shown (e.g.
+    // "保存中…"); the caller draws the screen again to remove it
+    void dialog_draw(Icon ic, const std::string &text, uint16_t color);
 }

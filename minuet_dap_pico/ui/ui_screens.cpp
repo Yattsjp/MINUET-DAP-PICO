@@ -3007,6 +3007,25 @@ namespace ui
         });
     }
 
+    void dialog_draw(Icon ic, const std::string &text, uint16_t color)
+    {
+        const int w = 184, h = 56, x = (screen_w - w) / 2, y = 92;
+        // only the box is sent: the screen around it stays as it is
+        const int step = strip_pixels / w;
+        for (int yy = y; yy < y + h; yy += step)
+        {
+            int hh = (y + h - yy) < step ? (y + h - yy) : step;
+            Canvas c = begin(x, yy, w, hh, col::bg);
+            // square outer corners: the box is sent whole, so a rounded
+            // corner would show the background colour over the screen
+            fill_rect(c, x, y, w, h, col::line);
+            fill_rect(c, x + 2, y + 2, w - 4, h - 4, col::panel2);
+            icon(c, ic, x + 16, y + 16, 24, color);
+            draw_str(c, x + 52, y + (h - 16) / 2 - 1, text, font_main, col::text);
+            end(c);
+        }
+    }
+
     void message_draw(Icon ic, const std::string &title, const std::string &sub, uint16_t color)
     {
         compose(status_h, screen_h, col::bg, [&](Canvas &c) {
