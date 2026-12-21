@@ -19,6 +19,9 @@
  *   reg 91.. THD C2          16-bit signed per channel, LSB first
  *   reg 107..THD C3          16-bit signed per channel, LSB first
  *   reg 225  CHIP ID         Q2M 0x63, SPRO 0x50, MSPRO 0x52
+ *   reg 1    SYS MODE CONFIG [6] SYNC_MODE (0 ASYNC: DPLL + SRC, 1 SYNC)
+ *   reg 29   DPLL BW         [7:4] (SPRO: bits 31:28 of reg 29-26), 1 lowest,
+ *                            4 default, 15 highest
  *
  * ES9039SPRO is used as a stereo DAC with all 8 outputs driven: CH3..CH8
  * take the CH1/CH2 interpolation paths (reg 0 CHxx_SEL), so odd outputs
@@ -68,15 +71,31 @@ public:
 
     bool set_mono(int ch) override;
     bool can_mono() override { return true; }
-    int get_param_num() override { return 2; }
-    string get_param_name(int i) override { return (i == 0) ? "THD C2" : "THD C3"; }
-    int get_param_min(int i) override { (void)i; return -32768; }
-    int get_param_max(int i) override { (void)i; return 32767; }
+    // 0 / 1: THD compensation C2 / C3, 2: clock mode (0 ASYNC, 1 SYNC),
+    // 3: DPLL bandwidth (1..15, used in ASYNC mode)
+    enum
+    {
+        param_thd_c2,
+        param_thd_c3,
+        param_sync,
+        param_dpll_bw,
+        param_count
+    };
+    int get_param_num() override { return param_count; }
+    string get_param_name(int i) override;
+    int get_param_min(int i) override;
+    int get_param_max(int i) override;
+    int get_param_default(int i) override;
+    string get_param_value_str(int i, int value) override;
     void set_param(int i, int value) override;
 
 private:
     variant chip;
     uint8_t channels;
+    bool sync_mode = false;
+    uint8_t dpll_bw = 4;
+    uint8_t sys_mode_value() const { return sync_mode ? 0xF1 : 0xB1; }
+    void change_quietly(uint8_t reg, uint8_t value);
     uint8_t dac_address = 0x48;
     i2c_inst_t dac_i2c_port = *i2c0;
     void write(uint8_t reg, uint8_t value);

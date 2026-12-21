@@ -30,6 +30,7 @@
 
 #define REG_SYSTEM_CONFIG 0
 #define REG_SYS_MODE_CONFIG 1
+#define REG_DPLL_BW 29
 #define REG_CH1_SLOT 64
 #define REG_CH2_SLOT 65
 #define REG_VOLUME_CH1 74
@@ -123,8 +124,12 @@ void es9039::setup()
     mute();
     set_volume(0);
 
-    // ENABLE_DAC_CLK / SYS_CLK, ASYNC, TDM (= PCM I2S) decoder on: default 0xB1
-    write(REG_SYS_MODE_CONFIG, 0xB1);
+    // ENABLE_SYS_CLK, TDM (= PCM I2S) decoder on: default 0xB1 (ASYNC);
+    // 0xF1 with SYNC_MODE (the master clock comes from the same generator
+    // as BCK / LRCK: synchronous, AUTO_FS_DETECT sets the clock ratio)
+    write(REG_SYS_MODE_CONFIG, sys_mode_value());
+    // DPLL bandwidth (ASYNC mode)
+    write(REG_DPLL_BW, (uint8_t)(dpll_bw << 4));
     // input: PCM slave, I2S, 32 bit slots, 2 slots per frame = defaults
 
     if (chip == es9039spro_variant)
@@ -232,8 +237,87 @@ bool es9039::set_mono(int ch)
     return true;
 }
 
+string es9039::get_param_name(int i)
+{
+    switch (i)
+    {
+    case param_thd_c2:
+        return "THD C2";
+    case param_thd_c3:
+        return "THD C3";
+    case param_sync:
+        return "Clock mode";
+    default:
+        return "DPLL bandwidth";
+    }
+}
+
+int es9039::get_param_min(int i)
+{
+    return (i == param_sync) ? 0 : (i == param_dpll_bw) ? 1 : -32768;
+}
+
+int es9039::get_param_max(int i)
+{
+    return (i == param_sync) ? 1 : (i == param_dpll_bw) ? 15 : 32767;
+}
+
+int es9039::get_param_default(int i)
+{
+    return (i == param_dpll_bw) ? 4 : 0;
+}
+
+string es9039::get_param_value_str(int i, int value)
+{
+    char buf[16];
+    if (i == param_sync)
+    {
+        return value ? "SYNC" : "ASYNC (DPLL)";
+    }
+    if (i == param_dpll_bw)
+    {
+        snprintf(buf, sizeof(buf), (value == 4) ? "%d (default)" : "%d", value);
+        return buf;
+    }
+    snprintf(buf, sizeof(buf), "%+6d", value);
+    return buf;
+}
+
+// a clock setting changed while playing: the outputs are muted around it
+// (the mute state before is put back)
+void es9039::change_quietly(uint8_t reg, uint8_t value)
+{
+    uint8_t mute_before = 0;
+    bool known = (read_i2c(dac_i2c_port, dac_address, REG_DAC_MUTE, &mute_before) == 1);
+    write(REG_DAC_MUTE, (channels == 8) ? 0xFF : 0x03);
+    sleep_ms(20);
+    write(reg, value);
+    sleep_ms(50); // the DPLL / SRC locks again
+    write(REG_DAC_MUTE, known ? mute_before : 0x00);
+}
+
 void es9039::set_param(int i, int value)
 {
+    if (i == param_sync)
+    {
+        bool s = (value != 0);
+        if (s != sync_mode)
+        {
+            sync_mode = s;
+            change_quietly(REG_SYS_MODE_CONFIG, sys_mode_value());
+        }
+        return;
+    }
+    if (i == param_dpll_bw)
+    {
+        uint8_t bw = (uint8_t)((value < 1) ? 1 : (value > 15) ? 15 : value);
+        if (bw != dpll_bw)
+        {
+            dpll_bw = bw;
+            change_quietly(REG_DPLL_BW, (uint8_t)(dpll_bw << 4));
+        }
+        return;
+    }
     if (value < -32768)
     {
         value = -32768;
