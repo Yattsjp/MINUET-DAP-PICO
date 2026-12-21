@@ -1389,7 +1389,8 @@ static int dac_menu_item_num()
 // item index -> parameter index (-1 = digital filter)
 static int dac_menu_param(int item)
 {
-    return (dac1->get_digital_filter_num() > 0) ? (item - 1) : item;
+    int pos = (dac1->get_digital_filter_num() > 0) ? (item - 1) : item;
+    return (pos < 0) ? pos : dac1->get_param_order(pos);
 }
 
 static void dac_menu_draw()
@@ -1405,7 +1406,8 @@ static void dac_menu_draw()
         }
         else
         {
-            items.push_back({dac1->get_param_name(p), trim(dac1->get_param_value_str(p, dac_param_values[p]))});
+            items.push_back({dac1->get_param_name(p), trim(dac1->get_param_value_str(p, dac_param_values[p])),
+                             dac1->get_param_note(p)});
         }
     }
     ui::dac_menu_draw(trim(dac_data_string[2]), items, dac_menu_sel);

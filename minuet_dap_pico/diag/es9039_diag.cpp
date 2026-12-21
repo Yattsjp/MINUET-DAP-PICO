@@ -312,6 +312,10 @@ vector<uint8_t> i2c_bus_scan(i2c_inst_t i2c_port)
 // ---------------------------------------------------------------------------
 // the steps
 // ---------------------------------------------------------------------------
+// globals the ES9039 code of the player refers to
+uint32_t mclk_44_1k = 22579200, mclk_48k = 24576000;
+volatile bool dac_clock_reconfig_request = false;
+
 static bool scl_high, sda_high;
 static uint8_t dac_addr = 0;
 

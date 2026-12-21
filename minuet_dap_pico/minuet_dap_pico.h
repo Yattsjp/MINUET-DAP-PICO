@@ -187,7 +187,7 @@ extern volatile file_type audio_type_pre;
 extern volatile bool usb_dac_mode;
 
 extern int digital_filter;
-#define DAC_PARAM_MAX 4
+#define DAC_PARAM_MAX 5
 extern int dac_param_values[DAC_PARAM_MAX];
 void read_digital_filter();
 void write_digital_filter();

@@ -142,6 +142,31 @@ static void restart_bus(uint32_t rate)
     volume_hold_until = to_ms_since_boot(get_absolute_time()) + 20;
 }
 
+volatile bool dac_clock_reconfig_request = false;
+
+// a DAC parameter changed who makes BCK / LRCK (core1): the clocks are set
+// up again on the current rate, as for a rate change
+void service_clock_request()
+{
+    if (!dac_clock_reconfig_request)
+    {
+        return;
+    }
+    dac_clock_reconfig_request = false;
+    uint32_t r = bus_rate ? bus_rate : 44100;
+    if (!audio_out_running())
+    {
+        // nothing playing: only the clocks (DAC first when it stops driving
+        // BCK / LRCK, then the generator, then the DAC as master)
+        dac1->set_bit_freq(32, r);
+        set_si5351(r);
+        sleep_ms(50);
+        dac1->after_clock_change();
+        return;
+    }
+    restart_bus(r);
+}
+
 // drop everything that is queued (skip, stop, seek)
 static void drop_queued_audio()
 {

@@ -352,6 +352,7 @@ static void service_requests()
         upsampling_changed = false;
         apply_upsampling();
     }
+    service_clock_request();
     charger_service(); // charge control (MINUET DAP PICO board), every 125 ms
     if (dac_mute_request)
     {

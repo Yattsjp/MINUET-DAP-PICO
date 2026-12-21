@@ -20,6 +20,9 @@
  *   reg 107..THD C3          16-bit signed per channel, LSB first
  *   reg 225  CHIP ID         Q2M 0x63, SPRO 0x50, MSPRO 0x52
  *   reg 1    SYS MODE CONFIG [6] SYNC_MODE (0 ASYNC: DPLL + SRC, 1 SYNC)
+ *   reg 4    MASTER_BCK_DIV  BCK = MCLK / (value + 1) in master mode
+ *   reg 57   INPUT SELECTION [4] PCM_MASTER_MODE: BCK out on DATA_CLK, WS on DATA1
+ *            (default 0x40: [6] DSD fault detection)
  *   reg 29   DPLL BW         [7:4] (SPRO: bits 31:28 of reg 29-26), 1 lowest,
  *                            4 default, 15 highest
  *
@@ -79,6 +82,7 @@ public:
         param_thd_c3,
         param_sync,
         param_dpll_bw,
+        param_master,
         param_count
     };
     int get_param_num() override { return param_count; }
@@ -87,6 +91,10 @@ public:
     int get_param_max(int i) override;
     int get_param_default(int i) override;
     string get_param_value_str(int i, int value) override;
+    string get_param_note(int i) override;
+    int get_param_order(int pos) override;
+    bool bck_lrck_from_dac() override { return master_mode; }
+    void after_clock_change() override;
     void set_param(int i, int value) override;
 
 private:
@@ -94,6 +102,9 @@ private:
     uint8_t channels;
     bool sync_mode = false;
     uint8_t dpll_bw = 4;
+    bool master_mode = false;
+    uint32_t rate = 44100;
+    void write_master_divider();
     uint8_t sys_mode_value() const { return sync_mode ? 0xF1 : 0xB1; }
     void change_quietly(uint8_t reg, uint8_t value);
     uint8_t dac_address = 0x48;

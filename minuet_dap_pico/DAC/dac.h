@@ -46,6 +46,10 @@ enum dac_type
     dac_bd34301,
 };
 
+// set by a DAC parameter that changes who makes BCK / LRCK; core0 sets the
+// clocks up again (player_engine.cpp)
+extern volatile bool dac_clock_reconfig_request;
+
 class dac
 {
 public:
@@ -84,6 +88,13 @@ public:
     }
     // called after the master clock (Si5351 etc.) has been changed
     virtual void after_clock_change() {}
+    // a short note for the DAC menu (two lines at most, '\n' between)
+    virtual string get_param_note(int i) { (void)i; return ""; }
+    // menu position -> parameter index (the saved order stays the same)
+    virtual int get_param_order(int pos) { return pos; }
+    // the DAC makes BCK / LRCK itself (master): the clock generator gives
+    // the master clock only
+    virtual bool bck_lrck_from_dac() { return false; }
 
     virtual ~dac() = default;
 };

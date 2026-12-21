@@ -248,6 +248,7 @@ namespace ui
     struct MenuItem
     {
         std::string name, value;
+        std::string note; // shown under the list for the selected item ('\n': 2 lines)
     };
     void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel);
     // settings list (System screen)

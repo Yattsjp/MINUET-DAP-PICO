@@ -2691,7 +2691,7 @@ namespace ui
     {
         const int item_h = 38;
         const int y0 = 50;
-        int visible = 5;
+        int visible = 4; // the note of the selected item below
         int first = 0;
         if ((int)items.size() > visible && sel >= visible)
         {
@@ -2727,6 +2727,16 @@ namespace ui
                 {
                     icon(c, icon_left, 190, y + 13, 14, col::accent);
                     icon(c, icon_right, 214, y + 13, 14, col::accent);
+                }
+            }
+            if (sel >= 0 && sel < (int)items.size() && !items[sel].note.empty())
+            {
+                const std::string &n = items[sel].note;
+                size_t br = n.find('\n');
+                draw_str(c, 12, y0 + visible * item_h + 2, n.substr(0, br), 14, col::text3);
+                if (br != std::string::npos)
+                {
+                    draw_str(c, 12, y0 + visible * item_h + 18, n.substr(br + 1), 14, col::text3);
                 }
             }
         });

@@ -1514,3 +1514,20 @@ System › 音声 の「イコライザー」を「音質調整」ページに�
     途切れることがある。
 - 切り替えは再生中でもでき、そのあいだ出力をミュートする（ミュートの状態は元に
   戻す）。設定は DAC ごとの設定ファイルに保存される。
+
+## 83. ES9039Q2M / ES9039SPRO：I2S のマスター / スレーブ切り替え、DAC 設定の説明
+
+- DAC 設定に「I2S clock」を追加：Slave（従来どおり、既定）/ Master (DAC)。データシート
+  から作成、実機では未確認。
+  - Master では DAC が MCLK から BCK（DATA_CLK ピン）と LRCK（DATA1 ピン）を作る
+    （レジスタ 57 の PCM_MASTER_MODE、BCK = MCLK / (レジスタ 4 + 1) = 64 fs）。
+    Si5351A は MCLK だけを出し、BCK / LRCK の出力は止める（ハイインピーダンス）。
+    Pico はもともと外から来る BCK / LRCK に合わせて動く。
+  - 出力がぶつからない順に切り替える：Master にするときは先に Si5351A の BCK / LRCK
+    を止めてから DAC を Master に、Slave に戻すときは先に DAC を Slave に戻してから
+    Si5351A の BCK / LRCK を出す。周波数の切り替え（USB-DAC を含む）でも同じ順。
+  - DAC ボードの DATA_CLK / DATA1 がヘッダーの BCK / LRCK の線に直接つながって
+    いることが条件（間にバッファなどがあると鳴らない）。Si5340 の基板では使えない。
+- DAC 設定の並びを「I2S clock → Clock mode → DPLL bandwidth → THD C2 / C3」に
+  （保存ファイルの順番は変えない）。選んでいる項目の簡単な説明を画面下に 2 行で
+  出す（THD 補正は説明なし）。

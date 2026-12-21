@@ -30,7 +30,7 @@ static void bus_pins(uint8_t sda, uint8_t scl)
     setup_i2c(sda, scl, port);
 }
 
-static void si5351_outputs(uint32_t rate, bool external_board)
+static void si5351_outputs(uint32_t rate, bool external_board, bool mclk_only)
 {
     if (rate == 0)
     {
@@ -40,6 +40,19 @@ static void si5351_outputs(uint32_t rate, bool external_board)
     int lrck = (int)rate;
     int bck = (int)(rate * 64);
     int mclk = (int)((rate % 48000 == 0) ? mclk_48k : mclk_44_1k);
+    if (mclk_only)
+    {
+        // the DAC is the I2S master: BCK / LRCK outputs off (high impedance)
+        if (external_board)
+        {
+            si5351_set_clock(si5351_i2c_port, si5351_address, 0, 0, -mclk);
+        }
+        else
+        {
+            si5351_set_clock(si5351_i2c_port, si5351_address, -mclk, 0, 0);
+        }
+        return;
+    }
     if (external_board)
     {
         si5351_set_clock(si5351_i2c_port, si5351_address, lrck, -bck, -mclk);
@@ -69,7 +82,8 @@ void set_si5351(uint32_t sample_rate)
         // on-board Si5351A on its own pins, a clock board on the DAC pins
         bus_pins(external_board ? sda_pin : sda_pin2, external_board ? scl_pin : scl_pin2);
     }
-    si5351_outputs(rate, external_board);
+    bool mclk_only = (dac1 != NULL) && dac1->bck_lrck_from_dac();
+    si5351_outputs(rate, external_board, mclk_only);
     if (board_model_b)
     {
         bus_pins(sda_pin, scl_pin);

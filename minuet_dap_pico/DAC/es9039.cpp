@@ -31,6 +31,12 @@
 #define REG_SYSTEM_CONFIG 0
 #define REG_SYS_MODE_CONFIG 1
 #define REG_DPLL_BW 29
+#define REG_CLOCK_CONFIG 4
+#define REG_INPUT_SELECTION 57
+#define INPUT_SELECTION_DEFAULT 0x40
+#define PCM_MASTER_MODE 0x10
+
+extern uint32_t mclk_44_1k, mclk_48k;
 #define REG_CH1_SLOT 64
 #define REG_CH2_SLOT 65
 #define REG_VOLUME_CH1 74
@@ -155,11 +161,45 @@ void es9039::unmute()
     write(REG_DAC_MUTE, 0x00);
 }
 
+// master mode: BCK = MCLK / (MASTER_BCK_DIV + 1) = 64 fs (32-bit slots)
+void es9039::write_master_divider()
+{
+    uint32_t mclk = (rate % 48000 == 0) ? mclk_48k : mclk_44_1k;
+    uint32_t div = (rate > 0) ? mclk / (rate * 64) : 8;
+    if (div < 1)
+    {
+        div = 1;
+    }
+    if (div > 256)
+    {
+        div = 256;
+    }
+    write(REG_CLOCK_CONFIG, (uint8_t)(div - 1));
+}
+
 void es9039::set_bit_freq(uint8_t bit, uint32_t freq)
 {
-    // 32 bit I2S slots, ASYNC mode: the DPLL follows the sample rate
+    // 32 bit I2S slots; ASYNC: the DPLL follows the sample rate, SYNC: the
+    // clock ratio is found by AUTO_FS_DETECT
     (void)bit;
-    (void)freq;
+    rate = freq;
+    if (!master_mode)
+    {
+        // slave: stop driving BCK / LRCK before the clock generator does
+        write(REG_INPUT_SELECTION, INPUT_SELECTION_DEFAULT);
+    }
+    write_master_divider();
+}
+
+// the clock generator gives only the master clock now (its BCK / LRCK
+// outputs are off): BCK / LRCK come from the DAC from here
+void es9039::after_clock_change()
+{
+    if (master_mode)
+    {
+        write_master_divider();
+        write(REG_INPUT_SELECTION, INPUT_SELECTION_DEFAULT | PCM_MASTER_MODE);
+    }
 }
 
 bool es9039::set_volume(uint8_t vol)
@@ -241,6 +281,8 @@ string es9039::get_param_name(int i)
 {
     switch (i)
     {
+    case param_master:
+        return "I2S clock";
     case param_thd_c2:
         return "THD C2";
     case param_thd_c3:
@@ -254,12 +296,12 @@ string es9039::get_param_name(int i)
 
 int es9039::get_param_min(int i)
 {
-    return (i == param_sync) ? 0 : (i == param_dpll_bw) ? 1 : -32768;
+    return (i == param_sync || i == param_master) ? 0 : (i == param_dpll_bw) ? 1 : -32768;
 }
 
 int es9039::get_param_max(int i)
 {
-    return (i == param_sync) ? 1 : (i == param_dpll_bw) ? 15 : 32767;
+    return (i == param_sync || i == param_master) ? 1 : (i == param_dpll_bw) ? 15 : 32767;
 }
 
 int es9039::get_param_default(int i)
@@ -274,6 +316,10 @@ string es9039::get_param_value_str(int i, int value)
     {
         return value ? "SYNC" : "ASYNC (DPLL)";
     }
+    if (i == param_master)
+    {
+        return value ? "Master (DAC)" : "Slave";
+    }
     if (i == param_dpll_bw)
     {
         snprintf(buf, sizeof(buf), (value == 4) ? "%d (default)" : "%d", value);
@@ -281,6 +327,28 @@ string es9039::get_param_value_str(int i, int value)
     }
     snprintf(buf, sizeof(buf), "%+6d", value);
     return buf;
+}
+
+string es9039::get_param_note(int i)
+{
+    switch (i)
+    {
+    case param_master:
+        return "Master：DACがBCK・LRCKを作る\n鳴らないときはSlaveに戻す";
+    case param_sync:
+        return "ASYNC：DPLLで揺れを吸収\nSYNC：MCLKで直接変換";
+    case param_dpll_bw:
+        return "小さいほど揺れを除く(ASYNC)\n途切れたら数字を上げる";
+    default:
+        return "";
+    }
+}
+
+// menu order: I2S clock, clock mode, DPLL, then the THD compensation
+int es9039::get_param_order(int pos)
+{
+    static const int order[param_count] = {param_master, param_sync, param_dpll_bw, param_thd_c2, param_thd_c3};
+    return (pos >= 0 && pos < param_count) ? order[pos] : pos;
 }
 
 // a clock setting changed while playing: the outputs are muted around it
@@ -298,6 +366,16 @@ void es9039::change_quietly(uint8_t reg, uint8_t value)
 
 void es9039::set_param(int i, int value)
 {
+    if (i == param_master)
+    {
+        bool m = (value != 0);
+        if (m != master_mode)
+        {
+            master_mode = m;
+            dac_clock_reconfig_request = true; // core0 sets the clocks up again
+        }
+        return;
+    }
     if (i == param_sync)
     {
         bool s = (value != 0);
