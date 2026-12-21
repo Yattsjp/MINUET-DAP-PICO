@@ -1528,6 +1528,7 @@ System › 音声 の「イコライザー」を「音質調整」ページに�
     Si5351A の BCK / LRCK を出す。周波数の切り替え（USB-DAC を含む）でも同じ順。
   - DAC ボードの DATA_CLK / DATA1 がヘッダーの BCK / LRCK の線に直接つながって
     いることが条件（間にバッファなどがあると鳴らない）。Si5340 の基板では使えない。
+  - 実機：ES9039SPRO ボード＋標準の PPDZ で Master の再生を確認。
 - DAC 設定の並びを「I2S clock → Clock mode → DPLL bandwidth → THD C2 / C3」に
   （保存ファイルの順番は変えない）。選んでいる項目の簡単な説明を画面下に 2 行で
   出す（THD 補正は説明なし）。
