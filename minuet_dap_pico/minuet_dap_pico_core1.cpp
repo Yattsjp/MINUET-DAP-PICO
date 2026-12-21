@@ -1781,7 +1781,7 @@ static void system_build()
         int m = upsampling_mode % 3, f = upsampling_filter % 3;
         it = ui::ListItem();
         it.kind = ui::list_value;
-        it.label = "アップサンプル";
+        it.label = "アップサンプリング";
         it.value = ups_mode_names[m];
         sys_ups_row = (int)sys_items.size();
         sys_items.push_back(it);
@@ -1811,10 +1811,10 @@ static void system_build()
     {
         it = ui::ListItem();
         it.kind = ui::list_info;
-        it.label = "アップサンプル";
-        it.value = "対象外";
+        it.label = "アップサンプリング";
+        it.value = "非対応";
         sys_items.push_back(it);
-        note("I2C制御のDACでは使えません");
+        note("このDAC(I2C制御)では使えません");
     }
 
     it = ui::ListItem();
@@ -1953,7 +1953,7 @@ static void system_build_eq()
     add(ui::list_header, "音質調整", "", -1);
 #if PICO_RP2040
     note("48kHzまでの曲に効きます");
-    note("使用中はアップサンプル停止");
+    note("使用中はアップサンプリング停止");
     {
         int cpu = eq_cpu_estimate();
         if (cpu > 0)
@@ -2270,7 +2270,7 @@ static void system_build_diag()
             busy_prev = busy;
             t_prev = t;
             snprintf(u, sizeof(u), "%d倍 負荷%lu%%", uf, (unsigned long)load);
-            info("アップサンプル", u);
+            info("アップサンプリング", u);
             info("フィルタ", ups_filter_names[upsampling_filter % 3]);
         }
         snprintf(u, sizeof(u), "%lu%%", (unsigned long)(audio_out_buffered_frames() * 100 / AUDIO_OUT_RING_FRAMES));
@@ -3100,9 +3100,16 @@ static void quick_build()
     }
     row(qm_xfeed, ui::icon_sliders, string("クロスフィード ") + eq_level_name(crossfeed_level));
     row(qm_loud, ui::icon_sliders, string("ラウドネス ") + eq_level_name(loudness_level));
-    if (upsampling_available())
+    if (!upsampling_available())
     {
-        row(qm_ups, ui::icon_wave, string("アップサンプル ") + ups_mode_names[upsampling_mode % 3]);
+        if (!usb_dac_mode)
+        {
+            row(qm_ups, ui::icon_wave, "アップサンプリング 非対応");
+        }
+    }
+    else
+    {
+        row(qm_ups, ui::icon_wave, string("アップサンプリング ") + ups_mode_names[upsampling_mode % 3]);
         if (upsampling_mode > 0)
         {
             row(qm_ups_filter, ui::icon_sliders, string("フィルタ ") + ups_filter_names[upsampling_filter % 3]);
@@ -3120,7 +3127,11 @@ static void quick_draw()
     int id = (qm_sel >= 0 && qm_sel < (int)qm_ids.size()) ? qm_ids[qm_sel] : -1;
     // the upsampling rows show a note in place of the key guide
     const char *hint = "R←→変更 R押す/L←閉じる";
-    if (id == qm_ups || id == qm_ups_filter)
+    if (id == qm_ups && !upsampling_available())
+    {
+        hint = "このDAC(I2C制御)では使えません";
+    }
+    else if (id == qm_ups || id == qm_ups_filter)
     {
         hint = (eq_blocks_upsampling() && id == qm_ups) ? "EQ使用中は停止" : ups_quick_hint(id == qm_ups_filter);
     }
@@ -3181,6 +3192,10 @@ static void quick_change(int dir)
         break;
     }
     case qm_ups:
+        if (!upsampling_available())
+        {
+            break; // not for this DAC (shown as such)
+        }
         upsampling_mode = (upsampling_mode + dir + 3) % 3;
         upsampling_changed = true; // core0 applies it to the playing track
         break;

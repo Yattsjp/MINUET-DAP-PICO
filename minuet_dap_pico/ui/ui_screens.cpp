@@ -2853,8 +2853,10 @@ namespace ui
                     // icon in place of the label, the value beside it
                     icon(c, (Icon)it.icon, 14, y + 4, 16, s ? col::accent : col::text3);
                     int avail = (s ? 200 : 226) - 40;
-                    int size = (str_width(it.value, font_main) <= avail) ? font_main : 16;
-                    draw_str(c, 40, y + (size == 16 ? 5 : 3), it.value, size, s ? col::text : col::text2);
+                    int size = (str_width(it.value, font_main) <= avail) ? font_main
+                               : (str_width(it.value, 16) <= avail)     ? 16
+                                                                        : 14;
+                    draw_str(c, 40, y + (size == font_main ? 3 : (size == 16 ? 5 : 6)), it.value, size, s ? col::text : col::text2);
                     if (s)
                     {
                         icon(c, icon_left, 204, y + 6, 12, col::accent);
