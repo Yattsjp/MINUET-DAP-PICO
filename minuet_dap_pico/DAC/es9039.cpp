@@ -334,11 +334,11 @@ string es9039::get_param_note(int i)
     switch (i)
     {
     case param_master:
-        return "Master：DACがBCK・LRCKを作る\n鳴らないときはSlaveに戻す";
+        return "Master：DACがBCK・LRCKを作る。鳴らないときはSlaveに戻す";
     case param_sync:
-        return "ASYNC：DPLLで揺れを吸収\nSYNC：MCLKで直接変換";
+        return "ASYNC：DPLLで揺れを吸収／SYNC：MCLKで直接変換";
     case param_dpll_bw:
-        return "小さいほど揺れを除く(ASYNC)\n途切れたら数字を上げる";
+        return "小さいほど揺れを除く（ASYNC時）。途切れたら数字を上げる";
     default:
         return "";
     }

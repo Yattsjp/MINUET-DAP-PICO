@@ -1393,6 +1393,18 @@ static int dac_menu_param(int item)
     return (pos < 0) ? pos : dac1->get_param_order(pos);
 }
 
+// a note for the last item of a list (a header: for its whole section);
+// shown on the line under the list while it is selected
+static void attach_note(vector<ui::ListItem> &items, const string &t)
+{
+    if (t.empty() || items.empty())
+    {
+        return;
+    }
+    string &n = items.back().note;
+    n += n.empty() ? t : ("　" + t);
+}
+
 static void dac_menu_draw()
 {
     vector<ui::MenuItem> items;
@@ -1410,7 +1422,8 @@ static void dac_menu_draw()
                              dac1->get_param_note(p)});
         }
     }
-    ui::dac_menu_draw(trim(dac_data_string[2]), items, dac_menu_sel);
+    ui::dac_menu_draw(trim(dac_data_string[2]), items, dac_menu_sel,
+                      items.empty() ? "L←戻る" : "R↑↓選択 R←→変更 L←戻る");
 }
 
 static void dac_menu_change(int dir, int step)
@@ -1766,15 +1779,7 @@ static void system_build()
     it.label = "音量調整";
     it.value = softvol ? "デジタル" : "DAC";
     sys_items.push_back(it);
-    auto note = [&](const char *t) {
-        if (t[0])
-        {
-            ui::ListItem n;
-            n.kind = ui::list_info;
-            n.label = t;
-            sys_items.push_back(n);
-        }
-    };
+    auto note = [&](const char *t) { attach_note(sys_items, t); };
     sys_ups_row = sys_ups_filter_row = -1;
     if (upsampling_available())
     {
@@ -1949,7 +1954,7 @@ static void system_build_eq()
         sys_items.push_back(it);
         sys_eq_ids.push_back(id);
     };
-    auto note = [&](const char *t) { add(ui::list_info, t, "", -1); };
+    auto note = [&](const char *t) { attach_note(sys_items, t); };
     add(ui::list_header, "音質調整", "", -1);
 #if PICO_RP2040
     note("48kHzまでの曲に効きます");
@@ -2014,8 +2019,8 @@ static void system_build_eq()
     add(ui::list_header, "AutoEQ読込（カスタムへ）", "", -1);
     if (eq_files.empty())
     {
-        note("SDの /EQ/ にAutoEQの");
-        note("ParametricEQ.txtを置いてください");
+        add(ui::list_info, "ファイル", "なし", -1);
+        note("SDの /EQ/ にAutoEQのParametricEQ.txtを置いてください");
     }
     else
     {
@@ -3125,29 +3130,47 @@ static void quick_draw()
 {
     quick_build();
     int id = (qm_sel >= 0 && qm_sel < (int)qm_ids.size()) ? qm_ids[qm_sel] : -1;
-    // the upsampling rows show a note in place of the key guide
-    const char *hint = "R←→変更 R押す/L←閉じる";
+    // a note for the selected row (the line above the key guide)
+    const char *note = "";
     if (id == qm_ups && !upsampling_available())
     {
-        hint = "このDAC(I2C制御)では使えません";
+        note = "このDAC(I2C制御)では使えません";
     }
     else if (id == qm_ups || id == qm_ups_filter)
     {
-        hint = (eq_blocks_upsampling() && id == qm_ups) ? "EQ使用中は停止" : ups_quick_hint(id == qm_ups_filter);
+        note = (eq_blocks_upsampling() && id == qm_ups) ? "EQ使用中は停止" : ups_quick_hint(id == qm_ups_filter);
     }
     else if (id == qm_eq_preset)
     {
-        hint = "カスタムはSystemで編集";
+        note = "カスタムはSystemで編集";
     }
     else if (id == qm_xfeed)
     {
-        hint = "ヘッドホン用 左右を少し混ぜる";
+        note = "ヘッドホン用 左右を少し混ぜる";
     }
     else if (id == qm_loud)
     {
-        hint = "小音量で低音・高音を補う";
+        note = "小音量で低音・高音を補う";
     }
-    ui::list_draw(qm_items, qm_sel, 0, hint);
+    if (id >= 0)
+    {
+        qm_items[qm_sel].note = note;
+    }
+    // keep the selection visible
+    static int qm_top = 0;
+    if (qm_sel < qm_top + 1)
+    {
+        qm_top = (qm_sel - 1 < 0) ? 0 : qm_sel - 1;
+    }
+    if (qm_sel >= qm_top + ui::list_rows)
+    {
+        qm_top = qm_sel - ui::list_rows + 1;
+    }
+    if (qm_top > 0 && (int)qm_items.size() <= ui::list_rows)
+    {
+        qm_top = 0;
+    }
+    ui::list_draw(qm_items, qm_sel, qm_top, "R←→変更 R押す/L←閉じる");
 }
 
 static void quick_open_menu()
@@ -3982,11 +4005,20 @@ static void screen_service()
     {
         usb_dac_service();
     }
-    if (!display_on || quick_open)
+    if (!display_on)
     {
         return;
     }
+    if (quick_open)
+    {
+        ui::list_note_tick(now_ms()); // a long note scrolls
+        return;
+    }
     Screen s = screen_base();
+    if (((s == scr_system) && !geq_open) || (s == scr_dac))
+    {
+        ui::list_note_tick(now_ms());
+    }
     if (s == scr_player)
     {
         g_player.tick(now_ms(), time_info());

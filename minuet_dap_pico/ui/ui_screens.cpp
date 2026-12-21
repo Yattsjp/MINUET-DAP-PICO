@@ -2687,11 +2687,68 @@ namespace ui
         usb_compose(188, 218);
     }
 
-    void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel)
+    // ---- the note line under a list (one line, scrolls when long) ----
+    static const int note_y = 197, note_x0 = 8, note_x1 = 232;
+    static const int note_size = 16;
+    static std::string note_text;
+    static int note_w = 0, note_offset = 0;
+    static uint32_t note_start = 0; // 0: starts at the next tick
+
+    static void note_paint(Canvas &c)
     {
-        const int item_h = 38;
+        if (note_text.empty())
+        {
+            return;
+        }
+        Text t;
+        t.set(note_text);
+        boxed_text(c, note_x0, note_x1, note_y, t, note_size, col::text2, note_offset, col::bg);
+    }
+
+    // a new note for the line (the offset starts again when it changed)
+    static void note_set(const std::string &s)
+    {
+        if (s != note_text)
+        {
+            note_text = s;
+            note_w = str_width(s, note_size);
+            note_start = 0;
+        }
+        note_offset = 0;
+        note_start = 0;
+    }
+
+    void list_note_tick(uint32_t now)
+    {
+        const int avail = note_x1 - note_x0;
+        if (note_text.empty() || note_w <= avail)
+        {
+            return;
+        }
+        if (note_start == 0)
+        {
+            note_start = now ? now : 1;
+            return;
+        }
+        // 1.2 s still, then 32 px/s to the end, 1.2 s still, back to the start
+        const uint32_t hold = 1200, travel = (uint32_t)(note_w - avail);
+        const uint32_t move_ms = travel * 1000 / 32;
+        uint32_t t = (now - note_start) % (hold + move_ms + hold);
+        int off = (t < hold) ? 0 : (t < hold + move_ms) ? (int)((t - hold) * 32 / 1000) : (int)travel;
+        if (off == note_offset)
+        {
+            return;
+        }
+        note_offset = off;
+        compose(note_y - 1, note_y + note_size + 2, col::bg, [&](Canvas &c) { note_paint(c); });
+    }
+
+    void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel, const std::string &hint)
+    {
+        const int item_h = 36;
         const int y0 = 50;
-        int visible = 4; // the note of the selected item below
+        int visible = 4; // the note line and the key guide below
+        note_set((sel >= 0 && sel < (int)items.size()) ? items[sel].note : "");
         int first = 0;
         if ((int)items.size() > visible && sel >= visible)
         {
@@ -2719,26 +2776,19 @@ namespace ui
                     fill_rrect(c, 4, y + 1, 232, item_h - 2, 8, col::panel2);
                     fill_rrect(c, 4, y + 8, 3, item_h - 16, 1, col::accent);
                 }
-                draw_str(c, 16, y + 2, items[i].name, 16, s ? col::text2 : col::text3);
+                draw_str(c, 16, y + 1, items[i].name, 16, s ? col::text2 : col::text3);
                 Text v;
                 v.set(items[i].value);
-                boxed_text(c, 16, 186, y + 18, v, 18, s ? col::text : col::text2, 0, s ? col::panel2 : col::bg);
+                boxed_text(c, 16, 186, y + 17, v, 18, s ? col::text : col::text2, 0, s ? col::panel2 : col::bg);
                 if (s)
                 {
-                    icon(c, icon_left, 190, y + 13, 14, col::accent);
-                    icon(c, icon_right, 214, y + 13, 14, col::accent);
+                    icon(c, icon_left, 190, y + 12, 14, col::accent);
+                    icon(c, icon_right, 214, y + 12, 14, col::accent);
                 }
             }
-            if (sel >= 0 && sel < (int)items.size() && !items[sel].note.empty())
-            {
-                const std::string &n = items[sel].note;
-                size_t br = n.find('\n');
-                draw_str(c, 12, y0 + visible * item_h + 2, n.substr(0, br), 14, col::text3);
-                if (br != std::string::npos)
-                {
-                    draw_str(c, 12, y0 + visible * item_h + 18, n.substr(br + 1), 14, col::text3);
-                }
-            }
+            hline(c, 6, note_y - 3, 228, col::line);
+            note_paint(c);
+            draw_str_center(c, 120, 222, hint, 16, col::text3);
         });
     }
 
@@ -2799,6 +2849,21 @@ namespace ui
 
     void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint)
     {
+        // the note of the selected item, else of its section header
+        std::string note;
+        if (sel >= 0 && sel < (int)items.size())
+        {
+            note = items[sel].note;
+            for (int i = sel - 1; note.empty() && i >= 0; i--)
+            {
+                if (items[i].kind == list_header)
+                {
+                    note = items[i].note;
+                    break;
+                }
+            }
+        }
+        note_set(note);
         const int y0 = status_h + 2, rh = 24;
         compose(status_h, screen_h, col::bg, [&](Canvas &c) {
             for (int r = 0; r < list_rows; r++)
@@ -2866,11 +2931,17 @@ namespace ui
                 }
                 if (it.kind == list_value)
                 {
-                    draw_str(c, 14, y + 3, it.label, font_main, s ? col::text : col::text2);
                     int xr = s ? 200 : 226;
+                    // a long label is drawn smaller when the value would not fit
+                    int lsize = font_main;
+                    if (14 + str_width(it.label, font_main) + 8 + str_width(it.value, 16) > xr)
+                    {
+                        lsize = 16;
+                    }
+                    draw_str(c, 14, y + (lsize == font_main ? 3 : 5), it.label, lsize, s ? col::text : col::text2);
                     // a value that does not fit next to the label is shortened
                     std::string value = it.value;
-                    int avail = xr - (14 + str_width(it.label, font_main) + 8);
+                    int avail = xr - (14 + str_width(it.label, lsize) + 8);
                     if (str_width(value, 16) > avail)
                     {
                         const std::string dots = "…";
@@ -2921,6 +2992,8 @@ namespace ui
                 fill_rect(c, 236, y0, 2, h, col::panel);
                 fill_rrect(c, 235, ty, 4, th, 2, col::text3);
             }
+            hline(c, 6, note_y - 3, 228, col::line);
+            note_paint(c);
             draw_str_center(c, 120, 222, hint, 16, col::text3);
         });
     }

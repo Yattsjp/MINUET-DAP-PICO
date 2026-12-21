@@ -248,9 +248,9 @@ namespace ui
     struct MenuItem
     {
         std::string name, value;
-        std::string note; // shown under the list for the selected item ('\n': 2 lines)
+        std::string note; // one line under the list for the selected item (scrolls when long)
     };
-    void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel);
+    void dac_menu_draw(const std::string &dac_name, const std::vector<MenuItem> &items, int sel, const std::string &hint);
     // settings list (System screen)
     enum ListKind
     {
@@ -267,9 +267,16 @@ namespace ui
         uint16_t swatch = 0; // list_value: colour dot when not 0
         bool checked = false;
         int icon = -1;       // list_value: an icon in place of the label (Icon)
+        // one-line note shown under the list while this item (or, for a
+        // header, an item of its section) is selected; scrolls when long
+        std::string note;
     };
-    constexpr int list_rows = 8;
+    constexpr int list_rows = 7;
+    // the list, the note of the selected item and the key guide
     void list_draw(const std::vector<ListItem> &items, int sel, int top, const std::string &hint);
+    // scrolls a note that is longer than the line (call it often while a
+    // list or the DAC menu is shown)
+    void list_note_tick(uint32_t now_ms);
 
     // graphic equalizer view of the custom bands: one bar per band (gain in
     // 0.1 dB, +-12 dB), the selected one with its values below; `field`: the

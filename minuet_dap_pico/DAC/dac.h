@@ -88,7 +88,7 @@ public:
     }
     // called after the master clock (Si5351 etc.) has been changed
     virtual void after_clock_change() {}
-    // a short note for the DAC menu (two lines at most, '\n' between)
+    // a short note for the DAC menu (one line; scrolls when long)
     virtual string get_param_note(int i) { (void)i; return ""; }
     // menu position -> parameter index (the saved order stays the same)
     virtual int get_param_order(int pos) { return pos; }
