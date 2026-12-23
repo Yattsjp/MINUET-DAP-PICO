@@ -1577,3 +1577,9 @@ System › 音声 の「イコライザー」を「音質調整」ページに�
   System 画面の 2 秒ごとの描き直しを止め、消すときに画面全体を描き直す。
   「保存しました」は 1.2 秒出す。
 - 実機（標準の PPDZ）で、保存ダイアログが表示されることを確認。
+
+## 87. ファームのファイルを機種ごとに 1 つに整理
+
+- MINUET_DAP_PICO.uf2 は MINUET DAP PICO Rev.0（RP2354B、RP2350 ビルド）だけのファイルにした。
+  RP2040 ビルドは MINUET_DAP_PICO_PPDZ.uf2（Pico Pi DAP Zero 標準 / Model B）だけを作る
+  （RP2040 の MINUET DAP PICO（Si5351A）試作基板用のファイルは作らない）。

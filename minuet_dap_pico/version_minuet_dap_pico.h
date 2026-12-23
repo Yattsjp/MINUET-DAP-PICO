@@ -28,10 +28,10 @@
 
 #include <string>
 
-// Two firmware images are built from these sources (CMakeLists.txt):
-//   MINUET_DAP_PICO.uf2       the MINUET DAP PICO boards (charge control,
-//                             low battery standby, 25 kHz backlight PWM, ...)
-//   MINUET_DAP_PICO_PPDZ.uf2  the Pico Pi DAP Zero series (standard, Model B):
+// One firmware image per chip is built from these sources (CMakeLists.txt):
+//   MINUET_DAP_PICO.uf2       RP2350 build: the MINUET DAP PICO board (Rev.0,
+//                             RP2354B; charge control, low battery standby, ...)
+//   MINUET_DAP_PICO_PPDZ.uf2  RP2040 build: the Pico Pi DAP Zero series (standard, Model B):
 //                             MINUET_PPDZ is defined, the parts that depend on
 //                             the new boards are left out and the original
 //                             behaviour is kept

@@ -8,9 +8,9 @@ add_subdirectory(uac2)
 add_subdirectory(DAC)
 add_subdirectory(audio)
 
-#-- Two firmware images from the same sources --
-#   MINUET_DAP_PICO       the MINUET DAP PICO boards
-#   MINUET_DAP_PICO_PPDZ  the Pico Pi DAP Zero series (MINUET_PPDZ: no charge
+#-- One firmware image per chip, from the same sources --
+#   MINUET_DAP_PICO       RP2350 build: the MINUET DAP PICO board (Rev.0, RP2354B)
+#   MINUET_DAP_PICO_PPDZ  RP2040 build: the Pico Pi DAP Zero series (MINUET_PPDZ: no charge
 #                         control / low battery standby, original backlight
 #                         PWM and USB current, settings in .ppdap)
 # (standard / Model B / external clock board / FPGA delta-sigma DAC are
@@ -36,11 +36,13 @@ set(MINUET_SOURCES
         eq_settings.cpp
         )
 
-# the Pico Pi DAP Zero series is RP2040 only
+# the MINUET DAP PICO is an RP2354B board, the Pico Pi DAP Zero series RP2040
+# (the RP2040 image for the early MINUET DAP PICO (Si5351A) prototypes is no
+# longer built)
 if(PICO_PLATFORM MATCHES "^rp2350")
   set(MINUET_IMAGES MINUET_DAP_PICO)
 else()
-  set(MINUET_IMAGES MINUET_DAP_PICO MINUET_DAP_PICO_PPDZ)
+  set(MINUET_IMAGES MINUET_DAP_PICO_PPDZ)
 endif()
 foreach(fw ${MINUET_IMAGES})
   add_executable(${fw} ${MINUET_SOURCES})

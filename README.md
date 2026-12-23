@@ -54,18 +54,18 @@ make -j
 ```
 
 The first `cmake` run fetches and builds picotool (it makes the UF2 files).
-The images above are for the RP2040. For the coming MINUET DAP PICO board
-(RP2354B, S02 draft) build in another folder with
-`cmake .. -DPICO_PLATFORM=rp2350-arm-s` (its board header and pins are chosen
-automatically). GPIO numbers: `minuet_dap_pico/boards/` (see HARDWARE_NOTES.md).
+One firmware image per chip:
 
-Two firmware images are written to `build/minuet_dap_pico/`:
-
-- `MINUET_DAP_PICO.uf2` — for the MINUET DAP PICO boards
-- `MINUET_DAP_PICO_PPDZ.uf2` — for the Pico Pi DAP Zero series (standard board,
-  Model B). The parts made for the new boards (charge control, low battery
+- RP2040 build (`build/minuet_dap_pico/`): `MINUET_DAP_PICO_PPDZ.uf2` — for the
+  Pico Pi DAP Zero series (standard board, Model B). The parts made for the new boards (charge control, low battery
   standby, 25 kHz backlight PWM, 500 mA USB current) are left out, and the
   settings are kept in `.ppdap/` on the card.
+- RP2350 build: `MINUET_DAP_PICO.uf2` — for the MINUET DAP PICO board (Rev.0,
+  RP2354B, in development). Build it in another folder with
+  `cmake .. -DPICO_PLATFORM=rp2350-arm-s` (its board header and pins are chosen
+  automatically).
+
+GPIO numbers: `minuet_dap_pico/boards/` (see HARDWARE_NOTES.md).
 One image serves every board: the Model B and an FPGA delta-sigma DAC are
 found at start-up, an external clock board is chosen on the System screen
 (Hardware section, applied after a restart).
