@@ -14,23 +14,22 @@ MINUET DAP PICO は、microSDカードの音楽を高音質で再生するポー
 
 | 機種 | ファームウェアのファイル | 備考 |
 | --- | --- | --- |
-| MINUET DAP PICO（rev 0.3 / 0.4） | MINUET\_DAP\_PICO.uf2 | 充電の制御・電池残量の警告あり |
+| MINUET DAP PICO Rev.0（RP2354B） | MINUET\_DAP\_PICO.uf2 | 充電の制御・電池残量の警告あり。開発中のため、実機ではまだ確認していません |
 | Pico Pi DAP Zero（PPDZ標準 / PPDZ Model B） | MINUET\_DAP\_PICO\_PPDZ.uf2 | 画面の表示名は「MINUET DAP PICO (PPDZ)」 |
-| MINUET DAP PICO（RP2354B版・開発中） | RP2354B版のファイル（公開前） | より高機能な版。実機が完成していないため未確認 |
 
 機種によって、使えない機能があります。その場合は、各章に書いてあります。
 
 この説明書では、機種を次のように呼びます。
 
-- **MINUET DAP PICO**：MINUET DAP PICO の基板。この説明書の機能はすべて使えます。
+- **MINUET DAP PICO**：RP2354B を使う MINUET DAP PICO の基板（Rev.0、開発中）。この説明書の機能はすべて使えます。
 - **PPDZ標準**：Pico Pi DAP Zero の標準モデル
 - **PPDZ Model B**：Pico Pi DAP Zero の Model B
 
-### MINUET DAP PICO（RP2354B版）について
+### MINUET DAP PICO と PPDZ の違い
 
-開発中の新しい MINUET DAP PICO は、より高性能なマイコン（RP2354B）を使います。この説明書の機能に加えて、次の違いがあります。実機がまだ完成していないため、どれも実機では確認していません。
+MINUET DAP PICO は、PPDZ（RP2040）より高性能なマイコン（RP2354B）を使い、次の点で PPDZ より高機能です。実機がまだ完成していないため、MINUET DAP PICO での動作はどれも実機では確認していません。
 
-| 機能 | PPDZ・MINUET DAP PICO（rev 0.3 / 0.4） | MINUET DAP PICO（RP2354B版） |
+| 機能 | PPDZ標準 / PPDZ Model B | MINUET DAP PICO Rev.0 |
 | --- | --- | --- |
 | イコライザーのバンド数 | 5バンド | 10バンド |
 | イコライザー・クロスフィード・ラウドネスが効く曲 | 48kHzまで | 192kHzまで |
@@ -38,7 +37,7 @@ MINUET DAP PICO は、microSDカードの音楽を高音質で再生するポー
 | 音の出力バッファ | 64KB | 128KB（音切れに強い） |
 | USB-DACの相手（System › ハードウェア） | なし | Windows/Linux / Mac を選べる |
 
-**実装予定**（RP2354B版）
+**実装予定**（MINUET DAP PICO）
 
 - アップサンプリングの高性能化（フィルターを長くして、より正確に）
 - 352.8kHz / 384kHz への出力と、32bitの曲への対応
