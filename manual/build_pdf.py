@@ -53,7 +53,8 @@ body { margin: 0; }
 .cover { height: 210mm; width: 148mm; padding: 0 16mm; display: flex; flex-direction: column;
          justify-content: center; page-break-after: always; position: relative;
          background: linear-gradient(160deg, #0e2a2b 0%, #123c3a 55%, #12937e 140%); color: #fff; }
-.cover .brand { position: absolute; top: 16mm; left: 16mm; font-size: 8pt; letter-spacing: .25em;
+.cover .brand { position: absolute; top: 14mm; left: 16mm; height: 9mm; }
+.cover .brand-old {
                 color: #9fdccf; }
 .cover h1 { font-size: 26pt; line-height: 1.15; margin: 0; letter-spacing: .02em; font-weight: 700; }
 .cover .sub { font-size: 13pt; margin-top: 3mm; color: #cfeee7; letter-spacing: .3em; }
@@ -186,7 +187,8 @@ def build_html(md_text, pages=None):
 
     ver = re.search(r"v(\d+\.\d+\.\d+)", md_text)
     today = datetime.date.today()
-    cover = ('<section class="cover"><div class="brand">BUNAUDIO</div>'
+    logo = "file://" + os.path.join(HERE, "images", "bunaudio_logo_white.png")
+    cover = ('<section class="cover"><img class="brand" src="%s" alt="Bunaudio">' % logo +
              '<h1>MINUET<br>DAP PICO</h1><div class="sub">取扱説明書</div><div class="bar"></div>'
              '<div class="meta">ファームウェア %s<br>%d年%d月%d日 版</div>'
              '<div class="foot">MINUET DAP PICO / PPDZ標準 / PPDZ Model B 対応</div></section>'
