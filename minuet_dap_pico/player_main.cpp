@@ -294,28 +294,49 @@ static void step(const char *name)
     step_start = now;
 }
 
+// A pause is the time from the first empty output period until the ring is
+// half full again: slow reads that each come back (a card that answers late
+// without an error) count as well as one step that takes long.
 static void pause_watch()
 {
-    static uint32_t last = 0, sd_ms = 0, recoveries = 0, errors = 0;
+    static uint32_t last_round = 0, last_underruns = 0;
+    static uint32_t sd_ms = 0, recoveries = 0, errors = 0, t0 = 0;
+    static bool starving = false;
     step("他");
-    uint32_t ms = step_start - last;
-    if ((last != 0) && music_playing && !pause && (ms > 1500))
+    uint32_t now = step_start;
+    uint32_t u = audio_out_underruns(); // starts at 0 again with new clocks
+    bool playing = music_playing && !pause && !seeking;
+    if (playing && !starving && (u > last_underruns))
     {
-        uint32_t sd = sd_busy_ms - sd_ms;
-        pause_count = pause_count + 1;
-        if (ms > pause_longest_ms)
-        {
-            pause_longest_ms = ms;
-        }
-        play_log_add("中断%lu.%lus %s", (unsigned long)(ms / 1000), (unsigned long)(ms / 100 % 10), step_longest);
-        play_log_add("SD%lu.%lus 誤%lu 復%lu", (unsigned long)(sd / 1000), (unsigned long)(sd / 100 % 10),
-                     (unsigned long)(sd_errors - errors), (unsigned long)(sd_recoveries - recoveries));
+        starving = true;
+        t0 = last_round;
     }
-    last = step_start;
-    step_longest_ms = 0;
-    sd_ms = sd_busy_ms;
-    recoveries = sd_recoveries;
-    errors = sd_errors;
+    last_underruns = u;
+    if (starving && (!playing || (audio_out_buffered_frames() >= AUDIO_OUT_RING_FRAMES / 2)))
+    {
+        uint32_t ms = now - t0;
+        if (playing && (ms > 1000))
+        {
+            uint32_t sd = sd_busy_ms - sd_ms;
+            pause_count = pause_count + 1;
+            if (ms > pause_longest_ms)
+            {
+                pause_longest_ms = ms;
+            }
+            play_log_add("中断%lu.%lus %s", (unsigned long)(ms / 1000), (unsigned long)(ms / 100 % 10), step_longest);
+            play_log_add("SD%lu.%lus 誤%lu 復%lu", (unsigned long)(sd / 1000), (unsigned long)(sd / 100 % 10),
+                         (unsigned long)(sd_errors - errors), (unsigned long)(sd_recoveries - recoveries));
+        }
+        starving = false;
+    }
+    last_round = now;
+    if (!starving)
+    {
+        step_longest_ms = 0;
+        sd_ms = sd_busy_ms;
+        recoveries = sd_recoveries;
+        errors = sd_errors;
+    }
 }
 
 // decode some audio, or start the next track when nothing decodes

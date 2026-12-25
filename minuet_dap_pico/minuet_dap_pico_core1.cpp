@@ -2295,7 +2295,11 @@ static void system_build_diag()
             {
                 break;
             }
-            info(k == 0 ? "履歴" : "", e);
+            if (k == 0)
+            {
+                info("履歴", ""); // the lines need the whole width
+            }
+            info("", e);
         }
         if (FlacDecoder::max_block)
         {
@@ -2316,8 +2320,10 @@ static void system_build_diag()
         }
         snprintf(u, sizeof(u), "%lu回", (unsigned long)sd_recoveries);
         info("SD復帰", u);
-        snprintf(u, sizeof(u), "%lu回(%d) 最長%lums", (unsigned long)sd_errors, sd_last_error, (unsigned long)sd_longest_ms);
+        snprintf(u, sizeof(u), "%lu回 (%d)", (unsigned long)sd_errors, sd_last_error);
         info("SD読込エラー", u);
+        snprintf(u, sizeof(u), "%lums", (unsigned long)sd_longest_ms);
+        info("SD最長読込", u);
         {
             uint32_t untouched = 0; // the stack grows down from the end
             while (untouched < stack_core1_size && stack_core1[untouched] == 0xC0DE5AFEu)
