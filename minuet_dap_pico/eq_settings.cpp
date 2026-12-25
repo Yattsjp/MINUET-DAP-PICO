@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "audio_out.h"
+#include "fx.h"
 #include "ff.h"
 #include "minuet_dap_pico.h"
 
@@ -14,6 +15,8 @@ int eq_preset = eq_preset_flat;
 EqBand eq_custom[MINUET_EQ_BANDS];
 int crossfeed_level = 0;
 int loudness_level = 0;
+int tone_tilt = 0, vocal_level = 0, width_level = 0;
+int tube_level = 0, bass_level = 0, night_level = 0;
 
 static const char *const preset_names[eq_presets] = {"フラット", "低音強調", "高音強調", "メリハリ", "ボーカル", "カスタム"};
 
@@ -111,6 +114,14 @@ void eq_loudness_now(int *bass, int *treble)
     *treble = loud_treble;
 }
 
+// % of a core of the RP2040 at 200 MHz and 48 kHz, counted in an emulator
+// (fx.cpp; cache misses added); the vocal includes the width
+#define CPU_VOCAL 5
+#define CPU_WIDTH 1
+#define CPU_TUBE 4
+#define CPU_BASS 5
+#define CPU_NIGHT 2
+#define CPU_FX 2 // volume and rounding after the effects
 int eq_cpu_estimate(void)
 {
     EqBand b[MINUET_EQ_BANDS];
@@ -120,16 +131,25 @@ int eq_cpu_estimate(void)
         bands += (b[i].gain != 0);
     }
     bands += (loudness_level > 0) ? 1 : 0; // when the volume is down
-    return (bands * 17 + 1) / 2 + ((crossfeed_level > 0) ? 11 : 0);
+    bands += (tone_tilt != 0) ? 1 : 0;
+    int fx = (vocal_level ? CPU_VOCAL : (width_level ? CPU_WIDTH : 0)) + (tube_level ? CPU_TUBE : 0) +
+             (bass_level ? CPU_BASS : 0) + (night_level ? CPU_NIGHT : 0);
+    return (bands * 17 + 1) / 2 + ((crossfeed_level > 0) ? 11 : 0) + (fx ? fx + CPU_FX : 0);
 }
 
 bool eq_blocks_upsampling(void)
 {
 #if PICO_RP2040
-    return (eq_on && (eq_preset != eq_preset_flat)) || (crossfeed_level > 0) || (loudness_level > 0);
+    return (eq_on && (eq_preset != eq_preset_flat)) || (crossfeed_level > 0) || (loudness_level > 0) || tone_tilt ||
+           vocal_level || width_level || tube_level || bass_level || night_level;
 #else
     return false;
 #endif
+}
+
+bool sound_active(uint32_t rate)
+{
+    return eq_active(rate) || fx_active(rate);
 }
 
 void eq_settings_apply(void)
@@ -137,6 +157,11 @@ void eq_settings_apply(void)
     static bool was_blocking = false;
     EqBand b[MINUET_EQ_BANDS + 2];
     int n = eq_on ? eq_preset_bands(eq_preset, b) : 0;
+    if (tone_tilt != 0)
+    {
+        b[n++] = EqBand{eq_tilt, 800, (int16_t)(tone_tilt * 10), 100};
+    }
+    fx_set(vocal_level, width_level, tube_level, bass_level, night_level);
     loud_volume = volume;
     loudness_for(volume, &loud_bass, &loud_treble);
     int nl = 0;

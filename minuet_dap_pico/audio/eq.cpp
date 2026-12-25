@@ -37,7 +37,7 @@
 // int64 (up to 192 kHz): a in Q30; b in Q30, Q29 or Q28 by its largest value
 #define EQ_QA 30
 #endif
-// bands of the user + 2 of the loudness compensation
+// bands of the user + tone tilt + loudness compensation
 #define EQ_STAGES (MINUET_EQ_BANDS + 2)
 #define LIMIT ((1 << 28) - 1) // +6 dB over full scale (after the preamp): beyond it clipped
 
@@ -176,6 +176,13 @@ static void design(const EqBand &b, double fs, double *c)
                dt1 = kt * sqrt(gt) - 1;
         b0 = nb0 * nt0, b1 = nb0 * nt1 + nb1 * nt0, b2 = nb1 * nt1;
         a0 = db0 * dt0, a1 = db0 * dt1 + db1 * dt0, a2 = db1 * dt1;
+    }
+    else if (b.type == eq_tilt)
+    {
+        // H(s) = (G s + w) / (s + G w): 1 / G at DC, 1 at w, G at high frequencies
+        double gt = pow(10.0, g / 200.0), k = tan(M_PI * f / fs);
+        b0 = gt + k, b1 = k - gt, b2 = 0;
+        a0 = 1 + gt * k, a1 = gt * k - 1, a2 = 0;
     }
     else if (b.type == eq_low_shelf || b.type == eq_high_shelf)
     {
@@ -577,58 +584,83 @@ extern int eq_use_ref;
 #define EQ_USE_REF 0
 #endif
 
-// one band over n frames, both channels (s: its state per channel)
-static void __time_critical_func(run_band)(const Biquad &q, int32_t (*s)[6], int32_t *lr, uint32_t n)
+// one band over n frames of one channel (p: every second value; t: its state)
+static void __time_critical_func(run_channel)(const Biquad &q, int32_t *t, int32_t *p, uint32_t n)
 {
 #if defined(__ARM_ARCH_6M__)
 #if defined(EQ_HOST_TEST)
 #if defined(__arm__)
-    extern int eq_use_ref; // emulator test: the C reference instead
     if (!eq_use_ref)
     {
-        eq_band_m0(&q, s[0], lr, n);
-        eq_band_m0(&q, s[1], lr + 1, n);
+        eq_band_m0(&q, t, p, n);
         return;
     }
 #endif
-    band_m0(&q, s[0], lr, n);
-    band_m0(&q, s[1], lr + 1, n);
+    band_m0(&q, t, p, n);
 #else
-    eq_band_m0(&q, s[0], lr, n);
-    eq_band_m0(&q, s[1], lr + 1, n);
+    eq_band_m0(&q, t, p, n);
 #endif
 #else
     // Direct form I with second-order error feedback: the sum is exact and
     // its remainders come back as 2 e1 - e2. The rounding noise is then
     // shaped by (1 - 1/z)^2 / A(z), about flat, where plain rounding gives
     // 1 / A(z): +60 dB or more near a low frequency pole, and a dead band.
-    for (int ch = 0; ch < 2; ch++)
+    int32_t x1 = t[0], x2 = t[1], y1 = t[2], y2 = t[3], e1 = t[4], e2 = t[5];
+    for (; n; n--, p += 2)
     {
-        int32_t *t = s[ch];
-        int32_t x1 = t[0], x2 = t[1], y1 = t[2], y2 = t[3], e1 = t[4], e2 = t[5];
-        for (uint32_t i = 0; i < n; i++)
+        int32_t x = *p;
+        int64_t acc = (((int64_t)q.b0 * x + (int64_t)q.b1 * x1 + (int64_t)q.b2 * x2) * (1 << q.bsh)) -
+                      (int64_t)q.a1 * y1 - (int64_t)q.a2 * y2 + 2 * (int64_t)e1 - e2;
+        int64_t y64 = acc >> EQ_QA;
+        e2 = e1;
+        e1 = (int32_t)(acc - y64 * ((int64_t)1 << EQ_QA));
+        int32_t y = (int32_t)y64;
+        if (y64 > LIMIT || y64 < -LIMIT)
         {
-            int32_t x = lr[i * 2 + ch];
-            int64_t acc = (((int64_t)q.b0 * x + (int64_t)q.b1 * x1 + (int64_t)q.b2 * x2) * (1 << q.bsh)) -
-                          (int64_t)q.a1 * y1 - (int64_t)q.a2 * y2 + 2 * (int64_t)e1 - e2;
-            int64_t y64 = acc >> EQ_QA;
-            e2 = e1;
-            e1 = (int32_t)(acc - y64 * ((int64_t)1 << EQ_QA));
-            int32_t y = (int32_t)y64;
-            if (y64 > LIMIT || y64 < -LIMIT)
-            {
-                y = (y64 > 0) ? LIMIT : -LIMIT;
-                e1 = e2 = 0;
-            }
-            x2 = x1;
-            x1 = x;
-            y2 = y1;
-            y1 = y;
-            lr[i * 2 + ch] = y;
+            y = (y64 > 0) ? LIMIT : -LIMIT;
+            e1 = e2 = 0;
         }
-        t[0] = x1, t[1] = x2, t[2] = y1, t[3] = y2, t[4] = e1, t[5] = e2;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
+        *p = y;
     }
+    t[0] = x1, t[1] = x2, t[2] = y1, t[3] = y2, t[4] = e1, t[5] = e2;
 #endif
+}
+
+// both channels (s: the state per channel)
+static void __time_critical_func(run_band)(const Biquad &q, int32_t (*s)[6], int32_t *lr, uint32_t n)
+{
+    run_channel(q, s[0], lr, n);
+    run_channel(q, s[1], lr + 1, n);
+}
+
+// ---- one band for the middle signal (fx.cpp) ----
+static Biquad mid_bq;
+static int32_t mid_st[6];
+
+void eq_mid_set(const EqBand &b, uint32_t rate)
+{
+    double c[5];
+    design(b, (double)rate, c);
+    to_biquad(c, mid_bq);
+}
+
+void eq_mid_process(int32_t *p, uint32_t n)
+{
+    run_channel(mid_bq, mid_st, p, n);
+}
+
+void eq_mid_reset(void)
+{
+    memset(mid_st, 0, sizeof(mid_st));
+}
+
+uint32_t eq_max_rate(void)
+{
+    return MINUET_EQ_MAX_RATE;
 }
 
 void __time_critical_func(eq_process)(int32_t *lr, uint32_t n, uint32_t rate)

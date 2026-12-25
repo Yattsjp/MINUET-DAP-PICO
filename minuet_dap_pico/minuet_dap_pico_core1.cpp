@@ -36,6 +36,7 @@
 #include "ui/spectrum.h"
 #include "audio_out.h"
 #include "eq_settings.h"
+#include "fx.h"
 #include <algorithm>
 #include "audio_decoder.h"
 #include "playlist.h"
@@ -1492,6 +1493,12 @@ static void remember_ui(bool quiet = false)
     u.eq_preset = eq_preset;
     u.crossfeed = crossfeed_level;
     u.loudness = loudness_level;
+    u.tone_tilt = tone_tilt;
+    u.vocal = vocal_level;
+    u.width = width_level;
+    u.tube = tube_level;
+    u.bass = bass_level;
+    u.night = night_level;
     for (int i = 0; i < MINUET_EQ_BANDS; i++)
     {
         u.eq_band[i][0] = eq_custom[i].type;
@@ -1581,6 +1588,12 @@ enum
     eqr_load,  // read it
     eqr_xfeed,
     eqr_loud,
+    eqr_tilt,
+    eqr_vocal,
+    eqr_width,
+    eqr_tube,
+    eqr_bass,
+    eqr_night,
     eqr_graph, // the graphic view of the custom bands
     eqr_band = 100, // + band * 4 + field (type, frequency, gain, Q)
 };
@@ -1711,7 +1724,31 @@ static string eq_summary()
     {
         add("ラウド");
     }
+    if (tone_tilt || vocal_level || width_level || tube_level || bass_level || night_level)
+    {
+        add("味付け");
+    }
     return t.empty() ? string("オフ") : t;
+}
+
+static string tone_text()
+{
+    char b[24];
+    snprintf(b, sizeof(b), tone_tilt < 0 ? "暖かい %d" : (tone_tilt > 0 ? "明るい %d" : "標準"), abs(tone_tilt));
+    return b;
+}
+
+static string signed_text(int v)
+{
+    char b[12];
+    snprintf(b, sizeof(b), v ? "%+d" : "標準", v);
+    return b;
+}
+
+static int step_limited(int v, int dir, int most) // stops at both ends
+{
+    v += dir;
+    return v > most ? most : (v < -most ? -most : v);
 }
 
 static void eq_changed()
@@ -1977,16 +2014,37 @@ static void system_build_eq()
     note("192kHzまでの曲に効きます");
 #endif
     uint32_t rate = audio_out_source_rate();
-    if ((rate > 0) && !eq_active(rate) && (eq_summary() != "オフ"))
+    if ((rate > 0) && !sound_active(rate) && (eq_summary() != "オフ"))
     {
         char b[32];
         snprintf(b, sizeof(b), "%lu.%lukHz: 素通し", (unsigned long)(rate / 1000), (unsigned long)((rate % 1000) / 100));
         add(ui::list_info, "今の曲", b, -1);
     }
-    else if ((rate > 0) && eq_active(rate) && eq_preamp_tenth_db() < 0)
+    else if ((rate > 0) && sound_active(rate))
     {
-        add(ui::list_info, "音割れ防止の減衰", eq_db_text(eq_preamp_tenth_db()), -1);
+        int less = (eq_active(rate) ? eq_preamp_tenth_db() : 0) + fx_headroom_tenth_db();
+        if (less < 0)
+        {
+            add(ui::list_info, "音割れ防止の減衰", eq_db_text(less), -1);
+        }
     }
+
+    add(ui::list_header, "かんたん音色", "", -1);
+    add(ui::list_value, "トーン", tone_text(), eqr_tilt);
+    note("左で暖かく 右で明るく");
+    add(ui::list_value, "ボーカル", signed_text(vocal_level), eqr_vocal);
+    note("真ん中の歌声を前へ / 後ろへ");
+    add(ui::list_value, "広がり", signed_text(width_level), eqr_width);
+    note("左右の音場を広く / 狭く");
+
+    add(ui::list_header, "音の味付け", "", -1);
+    add(ui::list_value, "真空管風", eq_level_name(tube_level), eqr_tube);
+    note("倍音を少し足して質感を変えます");
+    add(ui::list_value, "低音の倍音補強", eq_level_name(bass_level), eqr_bass);
+    note("小さいイヤホンでも低音を感じやすく");
+    add(ui::list_value, "夜モード", eq_level_name(night_level), eqr_night);
+    note("小さい音を持ち上げ音量差を縮めます");
+    note("大きく感じたら音量を下げてください");
 
     add(ui::list_header, "クロスフィード（ヘッドホン）", "", -1);
     add(ui::list_value, "強さ", eq_level_name(crossfeed_level), eqr_xfeed);
@@ -2183,6 +2241,30 @@ static void eq_page_change(int dir)
     else if (id == eqr_loud)
     {
         loudness_level = (loudness_level + dir + 4) % 4;
+    }
+    else if (id == eqr_tilt)
+    {
+        tone_tilt = step_limited(tone_tilt, dir, 6);
+    }
+    else if (id == eqr_vocal)
+    {
+        vocal_level = step_limited(vocal_level, dir, 3);
+    }
+    else if (id == eqr_width)
+    {
+        width_level = step_limited(width_level, dir, 3);
+    }
+    else if (id == eqr_tube)
+    {
+        tube_level = (tube_level + dir + 4) % 4;
+    }
+    else if (id == eqr_bass)
+    {
+        bass_level = (bass_level + dir + 4) % 4;
+    }
+    else if (id == eqr_night)
+    {
+        night_level = (night_level + dir + 4) % 4;
     }
     else if ((id == eqr_file) && !eq_files.empty())
     {
@@ -3070,6 +3152,8 @@ enum QuickId
     qm_eq_preset,
     qm_xfeed,
     qm_loud,
+    qm_tilt,
+    qm_night,
 };
 static vector<ui::ListItem> qm_items;
 static vector<int> qm_ids; // QuickId per row (-1: header)
@@ -3120,6 +3204,8 @@ static void quick_build()
     }
     row(qm_xfeed, ui::icon_sliders, string("クロスフィード ") + eq_level_name(crossfeed_level));
     row(qm_loud, ui::icon_sliders, string("ラウドネス ") + eq_level_name(loudness_level));
+    row(qm_tilt, ui::icon_sliders, string("トーン ") + tone_text());
+    row(qm_night, ui::icon_sliders, string("夜モード ") + eq_level_name(night_level));
     if (!upsampling_available())
     {
         if (!usb_dac_mode)
@@ -3166,6 +3252,14 @@ static void quick_draw()
     else if (id == qm_loud)
     {
         note = "小音量で低音・高音を補う";
+    }
+    else if (id == qm_tilt)
+    {
+        note = "左で暖かく 右で明るく";
+    }
+    else if (id == qm_night)
+    {
+        note = "小さい音を持ち上げる";
     }
     if (id >= 0)
     {
@@ -3251,6 +3345,14 @@ static void quick_change(int dir)
         break;
     case qm_loud:
         loudness_level = (loudness_level + dir + 4) % 4;
+        eq_changed();
+        break;
+    case qm_tilt:
+        tone_tilt = step_limited(tone_tilt, dir, 6);
+        eq_changed();
+        break;
+    case qm_night:
+        night_level = (night_level + dir + 4) % 4;
         eq_changed();
         break;
     case qm_ups_filter:
@@ -4257,13 +4359,19 @@ void core1()
                 eq_custom[i].type = (uint8_t)u.eq_band[i][0];
                 eq_custom[i].freq = (uint16_t)u.eq_band[i][1];
                 eq_custom[i].gain = (int16_t)u.eq_band[i][2];
-                eq_custom[i].q = (uint8_t)u.eq_band[i][3];
+                eq_custom[i].q = (uint16_t)u.eq_band[i][3];
             }
         }
         eq_on = (u.eq_on == 1);
         eq_preset = (u.eq_preset < eq_presets) ? u.eq_preset : eq_preset_flat;
         crossfeed_level = u.crossfeed;
         loudness_level = u.loudness;
+        tone_tilt = u.tone_tilt;
+        vocal_level = u.vocal;
+        width_level = u.width;
+        tube_level = u.tube;
+        bass_level = u.bass;
+        night_level = u.night;
         eq_settings_apply();
         volume_pre = 255; // core0 applies the volume with this setting
         ui_saved = u;

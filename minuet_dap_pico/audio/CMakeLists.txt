@@ -5,6 +5,7 @@ add_library(audio_out STATIC
     upsampler.cpp
     ups_fir.S
     eq.cpp
+    fx.cpp
     eq_m0.S
     eq_xf_m0.S
     sd_source.cpp

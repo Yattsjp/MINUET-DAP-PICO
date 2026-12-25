@@ -20,6 +20,7 @@
 #include "audio_i2s_slave.pio.h"
 #include "upsampler.h"
 #include "eq.h"
+#include "fx.h"
 
 #ifndef PICO_AUDIO_I2S_DATA_PIN
 #define PICO_AUDIO_I2S_DATA_PIN 18
@@ -161,6 +162,7 @@ static void reset_counters(void)
 
 void audio_out_stop(void)
 {
+    fx_reset();
     eq_reset(); // the next audio starts from silence
     if (!initialised)
     {
@@ -328,7 +330,7 @@ uint32_t audio_out_source_rate(void)
 // the samples go through the equalizer and/or the upsampler
 static inline bool dsp_on(void)
 {
-    return (ups_factor() > 1) || eq_active(src_rate);
+    return (ups_factor() > 1) || eq_active(src_rate) || fx_active(src_rate);
 }
 
 static volatile uint32_t ups_busy = 0;
@@ -448,8 +450,9 @@ static void ring_put(const int32_t *lr, uint32_t frames)
 }
 
 // Processed write (equalizer and/or upsampling): get(i, &l, &r) gives frame
-// i as 32-bit MSB aligned samples. The volume is applied first (a lower volume
-// leaves room for the filters' overshoot). The equalizer works on 27-bit
+// i as 32-bit MSB aligned samples. The effects (fx.h) come first: they work
+// with the level of the recording. Then the volume, before the filters (a
+// lower volume leaves room for their overshoot). The equalizer works on 27-bit
 // samples (24 bits + 3 below), the upsampler on 24-bit ones; what goes over
 // full scale is clipped there.
 #define DSP_BLOCK 32
@@ -465,7 +468,8 @@ template <class Get> static uint32_t write_processed(uint32_t frames, Get get)
 {
     const uint32_t f = (uint32_t)ups_factor();
     const uint32_t rate = src_rate;
-    const bool eq = eq_active(rate);
+    const bool fx = fx_active(rate);
+    const bool eq = eq_active(rate) || fx;
     uint32_t done = 0;
     uint32_t t0 = time_us_32();
     while (done < frames)
@@ -490,13 +494,21 @@ template <class Get> static uint32_t write_processed(uint32_t frames, Get get)
         {
             int32_t l, r;
             get(done + i, l, r);
-            if (!unity)
+            if (!unity && !fx)
             {
                 l = apply_gain(l, g);
                 r = apply_gain(r, g);
             }
             dsp_buf[i * 2] = l >> sh;
             dsp_buf[i * 2 + 1] = r >> sh;
+        }
+        if (fx)
+        {
+            fx_process(dsp_buf, n, rate);
+            for (uint32_t i = 0; !unity && (i < n * 2); i++)
+            {
+                dsp_buf[i] = apply_gain((int32_t)((uint32_t)sat27(dsp_buf[i]) << 5), g) >> 5;
+            }
         }
         if (eq)
         {

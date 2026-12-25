@@ -25,6 +25,13 @@ extern int eq_preset;
 extern EqBand eq_custom[MINUET_EQ_BANDS];
 extern int crossfeed_level; // 0 off, 1 weak .. 3 strong
 extern int loudness_level;  // 0 off, 1 weak .. 3 strong
+// sound effects (audio/fx.h); the tone tilt is a band of the equalizer
+extern int tone_tilt;   // -6 (warm) .. 6 (bright), dB at both ends
+extern int vocal_level; // -3 .. 3
+extern int width_level; // -3 .. 3
+extern int tube_level;  // 0 off, 1 weak .. 3 strong
+extern int bass_level;
+extern int night_level;
 
 const char *eq_preset_name(int p);
 const char *eq_level_name(int l); // オフ / 弱 / 中 / 強
@@ -43,6 +50,8 @@ void eq_loudness_now(int *bass, int *treble);
 int eq_cpu_estimate(void);
 // RP2040: no upsampling while any of them works (the CPU cannot do both)
 bool eq_blocks_upsampling(void);
+// anything set on the sound page that works on audio of this rate
+bool sound_active(uint32_t rate);
 
 // AutoEQ "ParametricEQ.txt" (Filter N: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70)
 // into the custom bands. With more filters than bands the largest are taken.

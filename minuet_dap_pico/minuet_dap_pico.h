@@ -214,6 +214,12 @@ struct UiSettings
     int eq_preset = 0;
     int crossfeed = 0;    // 0 off .. 3 strong
     int loudness = 0;     // 0 off .. 3 strong
+    int tone_tilt = 0;    // -6 .. 6
+    int vocal = 0;        // -3 .. 3
+    int width = 0;        // -3 .. 3
+    int tube = 0;         // 0 off .. 3 strong
+    int bass = 0;
+    int night = 0;
     int eq_band[MINUET_EQ_BANDS][4] = {}; // custom bands: type, Hz, 0.1 dB, Q x 100
     bool operator==(const UiSettings &o) const
     {
@@ -224,7 +230,8 @@ struct UiSettings
         return theme == o.theme && spectrum_mask == o.spectrum_mask && brightness == o.brightness &&
                view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
                soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter &&
-               charge_hold == o.charge_hold;
+               charge_hold == o.charge_hold && tone_tilt == o.tone_tilt && vocal == o.vocal && width == o.width &&
+               tube == o.tube && bass == o.bass && night == o.night;
     }
 };
 void settings_save_later_ui(const UiSettings &u, bool quiet = false); // quiet: no dialog

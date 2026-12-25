@@ -34,10 +34,13 @@ enum EqType
     eq_low_shelf = 1,
     eq_high_shelf = 2,
     eq_types,
+    // internal (tone tilt): a first-order shelf around `freq`: -gain at low,
+    // +gain at high frequencies
+    eq_tilt = 11,
     // internal (loudness compensation): a first-order low shelf (gain, centre
     // freq) and a first-order high shelf (q = its gain in 0.1 dB, centre
     // 6 kHz) in one biquad
-    eq_loudness_pair = 10
+    eq_loudness_pair = 10,
 };
 
 struct EqBand
@@ -64,6 +67,15 @@ void eq_process(int32_t *lr, uint32_t n, uint32_t rate);
 
 // preamp of the current settings in 0.1 dB (0 or negative), for the display
 int eq_preamp_tenth_db(void);
+
+// highest rate the sound processing can do on this chip
+uint32_t eq_max_rate(void);
+
+// core0 (fx.cpp): one band on its own for the middle signal; p: every second
+// value is used
+void eq_mid_set(const EqBand &b, uint32_t rate);
+void eq_mid_process(int32_t *p, uint32_t n);
+void eq_mid_reset(void);
 
 // clear the filter state (the bus restarted)
 void eq_reset(void);

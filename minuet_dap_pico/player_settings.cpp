@@ -337,6 +337,12 @@ void ui_settings_load(UiSettings *u)
     u->eq_preset = read_number_file("eq_preset.txt", u->eq_preset, 0, 99);
     u->crossfeed = read_number_file("crossfeed.txt", u->crossfeed, 0, 3);
     u->loudness = read_number_file("loudness.txt", u->loudness, 0, 3);
+    u->tone_tilt = read_number_file("tone_tilt.txt", u->tone_tilt, -6, 6);
+    u->vocal = read_number_file("vocal.txt", u->vocal, -3, 3);
+    u->width = read_number_file("width.txt", u->width, -3, 3);
+    u->tube = read_number_file("tube.txt", u->tube, 0, 3);
+    u->bass = read_number_file("bass_harmonics.txt", u->bass, 0, 3);
+    u->night = read_number_file("night.txt", u->night, 0, 3);
     // custom bands: one line each, "type Hz 0.1dB Qx100"
     string t = read_text_lines("eq_custom.txt");
     const char *c = t.c_str();
@@ -395,7 +401,13 @@ bool ui_settings_save(const UiSettings &u)
              {"eq.txt", u.eq_on, on_card.eq_on},
              {"eq_preset.txt", u.eq_preset, on_card.eq_preset},
              {"crossfeed.txt", u.crossfeed, on_card.crossfeed},
-             {"loudness.txt", u.loudness, on_card.loudness}};
+             {"loudness.txt", u.loudness, on_card.loudness},
+             {"tone_tilt.txt", u.tone_tilt, on_card.tone_tilt},
+             {"vocal.txt", u.vocal, on_card.vocal},
+             {"width.txt", u.width, on_card.width},
+             {"tube.txt", u.tube, on_card.tube},
+             {"bass_harmonics.txt", u.bass, on_card.bass},
+             {"night.txt", u.night, on_card.night}};
     for (auto &e : f)
     {
         if (e.value != e.old)
