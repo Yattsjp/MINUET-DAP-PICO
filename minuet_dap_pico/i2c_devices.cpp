@@ -27,6 +27,7 @@
 #include "es9038q2m.h"
 #include "es9039.h"
 #include "ak4191.h"
+#include "ak449x.h"
 #include "bd34301.h"
 #include "si5340.h"
 #include "pico_i2c.h"
@@ -93,6 +94,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         i2c_device_data[i] = 0;
     }
     i2c_dac_second_address = 0;
+    ak4191::ex_num = 0;
 
     bool device_other = false;
     char str_addr_hex[24];
@@ -128,6 +130,15 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         {
             uint8_t c2 = 0; // Control 2 as found (shown on the info screen)
             read_i2c(i2c_port, i2c_devices[i], 0x01, &c2);
+            if (ak4191::is_ak4499ex(i2c_port, i2c_devices[i]))
+            {
+                // set up by the AK4191 in front of it (ak4191.cpp)
+                if (ak4191::ex_num < 2)
+                {
+                    ak4191::ex_address[ak4191::ex_num++] = i2c_devices[i];
+                }
+                continue;
+            }
             if (ak4191::detect(i2c_port, i2c_devices[i]))
             {
                 if (register_dac(i2c_device_data, dac_ak4191, i2c_devices[i]))
@@ -138,7 +149,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
             }
             else if (register_dac(i2c_device_data, dac_ak449x, i2c_devices[i]))
             {
-                dac_data_string[2] = "             AK449X";
+                dac_data_string[2] = ak449x::is_ak4499(i2c_port, i2c_devices[i]) ? "             AK4499" : "             AK449X";
                 dac_data_string[8] = "         AK449X : ";
             }
 
@@ -288,6 +299,24 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
             dac_data_string[11] += " ";
             sprintf(str_addr_hex, "0x%x", i2c_devices[i]);
             dac_data_string[11] += str_addr_hex;
+        }
+    }
+
+    // the AK4499EX behind an AK4191, when it is set up over I2C
+    if (ak4191::ex_num > 0)
+    {
+        if (i2c_device_data[1] == dac_ak4191)
+        {
+            dac_data_string[2] = "       AK4191 + AK4499EX";
+        }
+        else if (i2c_device_data[1] == 0) // no AK4191 (yet)
+        {
+            dac_data_string[8] = "       AK4499EX : ";
+        }
+        for (int i = 0; i < ak4191::ex_num; i++)
+        {
+            sprintf(str_addr_hex, "EX:0x%x ", ak4191::ex_address[i]);
+            dac_data_string[8] += str_addr_hex;
         }
     }
 }

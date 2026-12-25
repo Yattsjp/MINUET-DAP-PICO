@@ -18,6 +18,17 @@
  * Power up: registers, PMPLL = 1, wait >= 5 ms, RSTN = 1.
  * MCLK may only change while PMPLL = 0. DSMSEL / OBIT only while PMPLL = 0
  * or RSTN = 0.
+ *
+ * AK4499EX (data sheet 2022/07): in register control mode (PSN pin = L) it is
+ * an I2C device of its own at 0x10..0x13 as well, and muted after power on:
+ *   00H MSTBN VTSEL OSR STME LSELN RSELN STBY MUTEN   default 0x00
+ *       STME 1: multi-bit stereo, MUTEN 1: normal operation
+ *   01H SC 0 0 0 0 0 INVL INVR                        default 0x00
+ *   02H DSEL[3:0] 0 0 0 TST      DSEL must be written as 0100
+ *   nothing may be written from 03H on
+ * MCLK is 1 or 2 times BCK. MCLK changes and mode settings while muted,
+ * > 77 us after MUTEN = 0; MUTEN = 0 for at least 100 us.
+ * In pin control mode it is not on the bus and needs nothing.
  */
 #ifndef AK4191_H
 #define AK4191_H
@@ -38,6 +49,11 @@ public:
     // true when the chip at `address` (0x10..0x13) is an AK4191, not an AK449x
     static bool detect(i2c_inst_t port, uint8_t address);
 
+    // AK4499EX found on the bus (register control mode), set by the scan
+    static bool is_ak4499ex(i2c_inst_t port, uint8_t address);
+    static uint8_t ex_address[2];
+    static int ex_num;
+
     void set_dac_address(uint8_t address) override;
     void set_i2c_port(i2c_inst_t i2c_port) override;
     void setup() override;
@@ -55,8 +71,9 @@ public:
     bool set_mono(int ch) override;
     bool can_mono() override { return true; }
 
-    // 0: output bits (7 = AK4499EX, 6 = AK4498EX), 1: modulator type, 2: gain
-    int get_param_num() override { return 3; }
+    // 0: output bits (7 = AK4499EX, 6 = AK4498EX), 1: modulator type, 2: gain,
+    // 3: sound control of the AK4499EX (when it is on the bus)
+    int get_param_num() override { return (ex_num > 0) ? 4 : 3; }
     string get_param_name(int i) override;
     int get_param_min(int i) override;
     int get_param_max(int i) override;
@@ -74,12 +91,16 @@ private:
     int gain_index = 1; // 56 % (chip default)
     bool mono = false;
     int mono_ch = 0;
+    bool ex_sound = false; // AK4499EX SC bit
+    bool running = false;  // the clocks are set up: the AK4499EX may play
 
     void write(uint8_t r, uint8_t v);
     uint8_t control6(bool pll) const;
     void reset_enter();  // RSTN = 0
     void reset_leave();  // RSTN = 1
     void apply_modulator();
+    void ex_setup();
+    void ex_mute(bool on);
 };
 
 #endif // AK4191_H

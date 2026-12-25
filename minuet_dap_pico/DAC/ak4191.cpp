@@ -42,6 +42,9 @@ static const char *const filter_names[6] = {
 static const uint8_t gain_codes[5] = {0b1000, 0b0000, 0b0010, 0b0100, 0b0110};
 static const uint8_t gain_percent[5] = {50, 56, 62, 75, 80};
 
+uint8_t ak4191::ex_address[2] = {0, 0};
+int ak4191::ex_num = 0;
+
 ak4191::ak4191(uint32_t mclk_44k)
 {
     // Table 7: MCKS 00 = 11.2896 / 12.288 MHz, 01 = 22.5792 / 24.576 MHz
@@ -50,6 +53,49 @@ ak4191::ak4191(uint32_t mclk_44k)
     {
         reg[i] = 0;
     }
+}
+
+// 01H of an AK4499EX is 0 or SC (bit 7) only; the AK4191 and the AK449x
+// always have the de-emphasis bits 01 (OFF) there.
+bool ak4191::is_ak4499ex(i2c_inst_t port, uint8_t address)
+{
+    uint8_t c2 = 0xFF;
+    return (read_i2c(port, address, 0x01, &c2) == 1) && ((c2 & 0x7F) == 0);
+}
+
+// mode registers of the AK4499EX, muted
+void ak4191::ex_setup()
+{
+    ex_mute(true);
+    for (int i = 0; i < ex_num; i++)
+    {
+        write_i2c(dac_i2c_port, ex_address[i], 0x02, 0x40); // DSEL = 0100
+        write_i2c(dac_i2c_port, ex_address[i], 0x01, ex_sound ? 0x80 : 0x00);
+    }
+}
+
+void ak4191::ex_mute(bool on)
+{
+    if (ex_num == 0)
+    {
+        return;
+    }
+    for (int i = 0; i < ex_num; i++)
+    {
+        uint8_t v = 0;
+        if (!mono) // two AK4191 send one channel each: mono format
+        {
+            v = 0x10; // STME
+            if (ex_num == 2)
+            {
+                // two AK4499EX on one AK4191: the first one left, the second
+                // one right (LSELN, RSELN: 01 = L, L  10 = R, R)
+                v |= (i == 0) ? 0x04 : 0x08;
+            }
+        }
+        write_i2c(dac_i2c_port, ex_address[i], 0x00, on ? v : (uint8_t)(v | 0x01));
+    }
+    sleep_ms(1); // 77 us until it takes effect
 }
 
 bool ak4191::detect(i2c_inst_t port, uint8_t address)
@@ -69,6 +115,10 @@ bool ak4191::detect(i2c_inst_t port, uint8_t address)
     }
     read_i2c(port, address, 0x01, &c2);
     if ((c2 & 0xC0) != 0) // Control 2 bits 7:6 are always 0 on the AK4191
+    {
+        return false;
+    }
+    if ((c2 & 0x06) != 0x02) // de-emphasis OFF: always so on an AK4191 here
     {
         return false;
     }
@@ -124,6 +174,7 @@ void ak4191::reset_leave()
 
 void ak4191::setup()
 {
+    ex_setup();
     write(0x10, 0x21);                         // required value
     write(0x08, control6(false));              // MCLK range, MCLKO, PLL off
     write(0x00, 0b111 << 1);                   // 32-bit I2S, RSTN = 0
@@ -137,6 +188,9 @@ void ak4191::setup()
     sleep_ms(6);                               // PLL settles (>= 5 ms)
     reset_leave();
     unmute();
+    running = true;
+    sleep_ms(1);
+    ex_mute(false);
 }
 
 // output bits, modulator type and gain, keeping the combinations allowed
@@ -180,6 +234,8 @@ void ak4191::set_bit_freq(uint8_t bit, uint32_t freq)
     // the PLL (MCLK may only change while PMPLL = 0)
     (void)bit;
     (void)freq;
+    running = false;
+    ex_mute(true);
     reset_enter();
     write(0x08, control6(false));
 }
@@ -189,6 +245,9 @@ void ak4191::after_clock_change()
     write(0x08, control6(true));
     sleep_ms(6);
     reset_leave();
+    running = true;
+    sleep_ms(1);
+    ex_mute(false);
 }
 
 bool ak4191::set_volume(uint8_t vol)
@@ -237,10 +296,12 @@ bool ak4191::set_mono(int ch)
     // modulator output (OSTME = 0) for a DAC running in mono mode
     mono = true;
     mono_ch = ch;
+    ex_mute(true);
     reset_enter();
     write(0x05, (uint8_t)((reg[0x05] & ~0x30) | 0x10 | ((ch ? 1 : 0) << 5)));
     write(0x0A, reg[0x0A] & ~0x02);
     reset_leave();
+    ex_mute(!running);
     return true;
 }
 
@@ -252,6 +313,8 @@ string ak4191::get_param_name(int i)
         return "Output bits";
     case 1:
         return "Modulator type";
+    case 3:
+        return "AK4499EX sound";
     default:
         return "Gain";
     }
@@ -259,17 +322,17 @@ string ak4191::get_param_name(int i)
 
 int ak4191::get_param_min(int i)
 {
-    return (i == 0) ? 5 : (i == 1) ? 1 : 0;
+    return (i == 0) ? 5 : (i == 1) ? 1 : 0; // gain, sound: 0
 }
 
 int ak4191::get_param_max(int i)
 {
-    return (i == 0) ? 7 : (i == 1) ? 4 : 4;
+    return (i == 0) ? 7 : (i == 3) ? 1 : 4;
 }
 
 int ak4191::get_param_default(int i)
 {
-    return (i == 0) ? 7 : (i == 1) ? 1 : 1;
+    return (i == 0) ? 7 : (i == 3) ? 0 : 1;
 }
 
 string ak4191::get_param_value_str(int i, int value)
@@ -283,6 +346,10 @@ string ak4191::get_param_value_str(int i, int value)
     {
         snprintf(buf, sizeof(buf), "Type %d", value);
     }
+    else if (i == 3)
+    {
+        snprintf(buf, sizeof(buf), "%s", value ? "Sound quality" : "Measurement");
+    }
     else
     {
         int g = (value < 0) ? 0 : (value > 4) ? 4 : value;
@@ -293,6 +360,13 @@ string ak4191::get_param_value_str(int i, int value)
 
 void ak4191::set_param(int i, int value)
 {
+    if (i == 3)
+    {
+        ex_sound = (value != 0);
+        ex_setup();
+        ex_mute(!running);
+        return;
+    }
     if (i == 0)
     {
         out_bits = (value < 5) ? 5 : (value > 7) ? 7 : value;
@@ -305,7 +379,9 @@ void ak4191::set_param(int i, int value)
     {
         gain_index = (value < 0) ? 0 : (value > 4) ? 4 : value;
     }
+    ex_mute(true);
     reset_enter();
     apply_modulator();
     reset_leave();
+    ex_mute(!running);
 }

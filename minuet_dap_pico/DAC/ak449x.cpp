@@ -25,6 +25,7 @@
 
 #include "ak449x.h"
 #include "pico_i2c.h"
+#include "pico/stdlib.h"
 
 ak449x::ak449x()
 {
@@ -41,9 +42,23 @@ void ak449x::set_i2c_port(i2c_inst_t i2c_port)
     dac_i2c_port = i2c_port;
 }
 
+bool ak449x::is_ak4499(i2c_inst_t port, uint8_t address)
+{
+    uint8_t v = 0;
+    return (read_i2c(port, address, 0x0A, &v) == 1) && (v == 0x0D);
+}
+
 void ak449x::setup()
 {
-    for (uint8_t i = 0; i < 10; i++)
+    four_channels = is_ak4499(dac_i2c_port, dac_address);
+    if (four_channels)
+    {
+        write_i2c(dac_i2c_port, dac_address, 0x0C, 0x00); // L2 / R2: silent until
+        write_i2c(dac_i2c_port, dac_address, 0x0D, 0x00); // the volume is set
+    }
+    // 06H and up keep their power on values: DSD, gain and sound settings,
+    // and the AK4495 data sheet does not allow writes there
+    for (uint8_t i = 0; i < 6; i++)
     {
         write_i2c(dac_i2c_port, dac_address, i, register_value[i]);
     }
@@ -104,6 +119,11 @@ bool ak449x::set_volume(uint8_t vol)
 
     write_i2c(dac_i2c_port, dac_address, 3, vol_value_send);
     write_i2c(dac_i2c_port, dac_address, 4, vol_value_send);
+    if (four_channels) // L2 / R2 have their own (0 dB after power on)
+    {
+        write_i2c(dac_i2c_port, dac_address, 0x0C, vol_value_send);
+        write_i2c(dac_i2c_port, dac_address, 0x0D, vol_value_send);
+    }
     return true;
 }
 
@@ -188,5 +208,12 @@ bool ak449x::set_mono(int ch)
         register_value[2] |= 0b00000010;
     }
     write_i2c(dac_i2c_port, dac_address, 2, register_value[2]);
+    if (four_channels)
+    {
+        // DAC2: SELLR2 (05H bit 3), MONO2 (0BH bit 5)
+        register_value[5] = (uint8_t)((register_value[5] & ~0x08) | ((ch == 0) ? 0 : 0x08));
+        write_i2c(dac_i2c_port, dac_address, 5, register_value[5]);
+        write_i2c(dac_i2c_port, dac_address, 0x0B, 0x20);
+    }
     return true;
 }

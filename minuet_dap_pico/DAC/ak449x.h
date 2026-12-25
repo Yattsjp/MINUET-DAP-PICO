@@ -38,18 +38,15 @@ class ak449x : public dac
 private:
     static const uint8_t vol_max = 0b11111111;
     static const uint8_t vol_min = 0b00000000;
-    uint8_t register_value[10] = {
-        0b10001111, // 0
-        0b10100010, // 1
-        0b00000000, // 2
-        0b00000000, // 3
-        0b00000000, // 4
-        0b00000000, // 5
-        0b00000000, // 6
-        0b00000001, // 7
-        0b00000000, // 8
-        0b00000000  // 9
+    uint8_t register_value[6] = {
+        0b10001111, // 00H ACKS, 32-bit I2S, RSTN
+        0b10100010, // 01H DZFE, SD, de-emphasis off
+        0b00000000, // 02H
+        0b00000000, // 03H ATT L
+        0b00000000, // 04H ATT R
+        0b00000000  // 05H
     };
+    bool four_channels = false; // AK4499
     uint8_t dac_address = 0x10;
     i2c_inst_t dac_i2c_port = *i2c0;
     const string digital_filter_text = "digital_filter_AK449X.txt";
@@ -72,6 +69,10 @@ private:
     };
 
 public:
+    // AK4499 (4 channels): Control 6 (0AH) is 0x0D after power on (PW2 PW1
+    // DEM2 = 01); 0x04 (PW) on the AK4493 / AK4497, not there on the
+    // AK4490 / AK4495
+    static bool is_ak4499(i2c_inst_t port, uint8_t address);
     void set_dac_address(uint8_t address);
     void set_i2c_port(i2c_inst_t i2c_port);
     void setup();
