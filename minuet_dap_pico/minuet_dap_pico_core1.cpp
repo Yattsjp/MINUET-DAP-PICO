@@ -361,7 +361,8 @@ static ui::TimeInfo time_info();
 
 // the file being played: core1 reads its next block ahead (core0 decodes)
 extern SdSource *source;
-extern "C" volatile uint32_t sd_recoveries;
+extern "C" volatile uint32_t sd_recoveries, sd_errors, sd_longest_ms;
+extern "C" volatile int sd_last_error;
 static inline void read_ahead()
 {
     SdSource *s = source;
@@ -2261,6 +2262,9 @@ static void system_build_diag()
         char u[40];
         snprintf(u, sizeof(u), "%lu回", (unsigned long)dropouts);
         info("音切れ", u);
+        snprintf(u, sizeof(u), "%lu回 最長%lu.%lus", (unsigned long)pause_count,
+                 (unsigned long)(pause_longest_ms / 1000), (unsigned long)(pause_longest_ms / 100 % 10));
+        info("再生の中断", u);
         // diagnosis of the playback (for reports)
         snprintf(u, sizeof(u), "%luHz %s", (unsigned long)bus_rate,
                  audio_out_started() ? "出力中" : (audio_out_running() ? "準備中" : "停止"));
@@ -2312,6 +2316,8 @@ static void system_build_diag()
         }
         snprintf(u, sizeof(u), "%lu回", (unsigned long)sd_recoveries);
         info("SD復帰", u);
+        snprintf(u, sizeof(u), "%lu回(%d) 最長%lums", (unsigned long)sd_errors, sd_last_error, (unsigned long)sd_longest_ms);
+        info("SD読込エラー", u);
         {
             uint32_t untouched = 0; // the stack grows down from the end
             while (untouched < stack_core1_size && stack_core1[untouched] == 0xC0DE5AFEu)

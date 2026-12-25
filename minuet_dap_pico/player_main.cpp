@@ -275,9 +275,53 @@ static void start_card(bool skip)
 // main loop
 // ---------------------------------------------------------------------------
 
+volatile uint32_t pause_count = 0, pause_longest_ms = 0;
+
+// Diagnosis: a round of the main loop that took long is a pause of the
+// playback. The log gets its length, the longest step and the SD read time.
+static const char *step_name = "他", *step_longest = "他";
+static uint32_t step_start = 0, step_longest_ms = 0;
+
+static void step(const char *name)
+{
+    uint32_t now = to_ms_since_boot(get_absolute_time());
+    if ((now - step_start) > step_longest_ms)
+    {
+        step_longest_ms = now - step_start;
+        step_longest = step_name;
+    }
+    step_name = name;
+    step_start = now;
+}
+
+static void pause_watch()
+{
+    static uint32_t last = 0, sd_ms = 0, recoveries = 0, errors = 0;
+    step("他");
+    uint32_t ms = step_start - last;
+    if ((last != 0) && music_playing && !pause && (ms > 1500))
+    {
+        uint32_t sd = sd_busy_ms - sd_ms;
+        pause_count = pause_count + 1;
+        if (ms > pause_longest_ms)
+        {
+            pause_longest_ms = ms;
+        }
+        play_log_add("中断%lu.%lus %s", (unsigned long)(ms / 1000), (unsigned long)(ms / 100 % 10), step_longest);
+        play_log_add("SD%lu.%lus 誤%lu 復%lu", (unsigned long)(sd / 1000), (unsigned long)(sd / 100 % 10),
+                     (unsigned long)(sd_errors - errors), (unsigned long)(sd_recoveries - recoveries));
+    }
+    last = step_start;
+    step_longest_ms = 0;
+    sd_ms = sd_busy_ms;
+    recoveries = sd_recoveries;
+    errors = sd_errors;
+}
+
 // decode some audio, or start the next track when nothing decodes
 static void service_playback()
 {
+    step("再生");
     if (decoder && decoder->isRunning())
     {
         if (!pause && !decoder->loop() && !seeking)
@@ -311,6 +355,7 @@ static void service_playback()
         return;
     }
     static int failures = 0;
+    step("開始");
     start_current_track();
     if (!(decoder && decoder->isRunning()))
     {
@@ -337,6 +382,7 @@ static void service_playback()
 // work asked for by core1
 static void service_requests()
 {
+    step("他");
     if (let_music_stop)
     {
         stop_playback();
@@ -376,7 +422,9 @@ static void service_requests()
         (now - prefetch_checked) > 500)
     {
         prefetch_checked = now;
+        step("次曲");
         prefetch_next_tag();
+        step("他");
     }
 
     // shuffle over the card: read one more folder while there is time
@@ -388,7 +436,9 @@ static void service_requests()
     if ((now - index_checked) > 40)
     {
         index_checked = now;
+        step("一覧");
         shuffle_all_service(idle || buffer_ok);
+        step("他");
     }
 
     // The DAC volume is an I2C write (core0 waits for it): while playing it is
@@ -473,6 +523,7 @@ int main()
     {
         service_playback();
         service_requests();
+        pause_watch();
         music_playing_pre = music_playing;
 
         // idle, or the output ring nearly full: rest a little (wakes on an

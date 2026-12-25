@@ -160,8 +160,9 @@ int upsampling_factor(uint32_t rate);
 extern volatile bool decoder_begin_ok; // the last track's decoder started
 
 // recent playback events (core0 writes, the System screen shows them)
-#define play_log_size 6
+#define play_log_size 10
 void play_log_add(const char *fmt, ...);
+extern volatile uint32_t pause_count, pause_longest_ms; // core0 did not come round for > 1.5 s
 int play_log_get(int i, char *out, int n); // i = 0 newest; 0 if none
 
 #define sd_init_skip_button1 6

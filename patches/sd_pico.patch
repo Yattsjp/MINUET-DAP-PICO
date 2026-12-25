@@ -1,345 +1,48 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b1b2a09..6a5a0fb 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -4,6 +4,7 @@ add_library(common_stuff_sd_pico INTERFACE)
- target_link_libraries(common_stuff_sd_pico INTERFACE
-         pico_stdlib
-         pico_sdio
-+        hardware_clocks
-         )
- 
- add_library(sd_pico STATIC fatfs_sdio.c)
 diff --git a/fatfs_sdio.c b/fatfs_sdio.c
-index a2463fb..587a267 100644
+index 587a267..adf7ebe 100644
 --- a/fatfs_sdio.c
 +++ b/fatfs_sdio.c
-@@ -23,31 +23,86 @@
-  *
-  */
- 
-+/*
-+ * FatFs disk I/O for the pico_sdio driver.
-+ *
-+ * Changes for Pico Pi DAP Zero v0.4:
-+ *  - SD clock divider derived from clk_sys (keeps the card <= 25 MHz
-+ *    whatever the system clock is)
-+ *  - reads go straight into word aligned buffers (no bounce copy);
-+ *    optional multi block reads (CMD23 + CMD18, -DSD_MULTI_BLOCK_READ=1)
-+ *  - write completion uses a real time based timeout (the old static
-+ *    counter never reset, so after 10 waits every later write failed)
-+ */
-+
- #pragma GCC optimize("O2")
- #include <stdio.h>
-+#include <string.h>
-+#include "pico/stdlib.h"
- #include "pico/sdio.h"
-+#include "hardware/clocks.h"
- #include "ff.h"
- #include "diskio.h"
--#include <string.h>
--DSTATUS Stat = STA_NOINIT;
- 
--DSTATUS disk_status(
--    BYTE pdrv /* [IN] Physical drive number */
--)
-+#ifndef SD_MAX_CLOCK_HZ
-+#define SD_MAX_CLOCK_HZ 25000000u
-+#endif
-+#define SD_WRITE_TIMEOUT_US 500000u
-+#define SD_READ_TIMEOUT_US 200000u
-+
-+static DSTATUS Stat = STA_NOINIT;
-+// Multi block reads use CMD23, which not every card supports, and the
-+// driver cannot always recover from a rejected command. Off by default.
-+#ifndef SD_MULTI_BLOCK_READ
-+#define SD_MULTI_BLOCK_READ 0
-+#endif
-+static bool multi_block_ok = SD_MULTI_BLOCK_READ;
-+
-+// set from the System screen setting (applied at start-up)
-+void sd_set_multi_block(bool on)
- {
--    if (pdrv != 0)
-+    multi_block_ok = on;
-+}
-+
-+// after a change of the system clock: the card clock again at <= 25 MHz
-+static uint sd_fast_divider(void);
-+void sd_reclock(void)
-+{
-+    if (!(Stat & STA_NOINIT))
-     {
--        return STA_NOINIT; /* Supports only single drive */
-+        sd_set_clock_divider(sd_fast_divider());
-     }
--    else
-+}
-+static uint32_t tmp_sector[512 / 4];
-+
-+// f_sd = clk_sys / (2 * div)
-+static uint sd_fast_divider(void)
-+{
-+    uint32_t sys = clock_get_hz(clk_sys);
-+    uint div = (sys + 2 * SD_MAX_CLOCK_HZ - 1) / (2 * SD_MAX_CLOCK_HZ);
-+    if (div < 2)
-     {
--        return Stat;
-+        div = 2;
-     }
-+    return div;
+@@ -144,12 +144,42 @@ static bool sd_reinit(void)
+     return true;
  }
  
--DSTATUS disk_initialize(
--    BYTE pdrv /* Physical drive nmuber (0) */
--)
-+static uint sd_write_divider(void)
-+{
-+    // writes were run 10x slower than reads in the original driver
-+    return sd_fast_divider() * 10;
-+}
++// times of the reads (diagnosis: what a pause of the playback waited for)
++volatile uint32_t sd_busy_ms = 0;    // sum of the reads of 20 ms and more
++volatile uint32_t sd_longest_ms = 0; // the longest one
++volatile uint32_t sd_errors = 0;     // failed read attempts
++volatile int sd_last_error = 0;
 +
-+DSTATUS disk_status(BYTE pdrv)
-+{
-+    if (pdrv != 0)
-+    {
-+        return STA_NOINIT;
-+    }
-+    return Stat;
-+}
-+
-+DSTATUS disk_initialize(BYTE pdrv)
+ static int read_blocks(uint32_t *buf, uint32_t sector, uint count)
  {
-     if (pdrv != 0)
-     {
-@@ -60,8 +115,8 @@ DSTATUS disk_initialize(
-     if (sd_init_1pin() == 0)
- #endif
-     {
--        sd_set_clock_divider(3);
--        Stat &= ~STA_NOINIT; /* Clear STA_NOINIT */
-+        sd_set_clock_divider(sd_fast_divider());
-+        Stat &= ~STA_NOINIT;
-     }
-     else
-     {
-@@ -70,90 +125,161 @@ DSTATUS disk_initialize(
-     return Stat;
+-    return sd_readblocks_sync(buf, sector, count);
++    int rc = sd_readblocks_sync(buf, sector, count);
++    if (rc != SD_OK)
++    {
++        sd_errors++;
++        sd_last_error = rc;
++    }
++    return rc;
  }
  
--DRESULT disk_read(
--    BYTE pdrv,    /* Physical drive nmuber (0) */
--    BYTE *buff,   /* Pointer to the data buffer to store read data */
--    LBA_t sector, /* Start sector number (LBA) */
--    UINT count    /* Sector count (1..128) */
--)
-+// read errors that needed the card to be initialised again (diagnosis)
-+volatile uint32_t sd_recoveries = 0;
++static DRESULT disk_read_blocks(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count);
 +
-+// the card does not answer properly any more: start it again
-+static bool sd_reinit(void)
+ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 +{
-+    sd_recoveries++;
-+#ifdef sdio_4pin
-+    if (sd_init_4pins() != 0)
-+#else
-+    if (sd_init_1pin() != 0)
-+#endif
++    uint32_t t = time_us_32();
++    DRESULT res = disk_read_blocks(pdrv, buff, sector, count);
++    uint32_t ms = (time_us_32() - t) / 1000;
++    if (ms >= 20)
 +    {
-+        return false;
++        sd_busy_ms += ms;
 +    }
-+    sd_set_clock_divider(sd_fast_divider());
-+    return true;
-+}
-+
-+static int read_blocks(uint32_t *buf, uint32_t sector, uint count)
-+{
-+    return sd_readblocks_sync(buf, sector, count);
-+}
-+
-+DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
- {
-     if (pdrv != 0)
-     {
--        return STA_NOINIT;
-+        return RES_PARERR;
-+    }
-+    if (Stat != 0)
++    if (ms > sd_longest_ms)
 +    {
-+        return RES_NOTRDY;
-     }
- 
--    sd_set_clock_divider(3);
-+    sd_set_clock_divider(sd_fast_divider());
- 
--    if (Stat == 0)
-+    bool aligned = (((uintptr_t)buff) & 3u) == 0;
-+    UINT done = 0;
-+    while (done < count)
-     {
--        for (int i = 0; i < count; i++)
-+        uint8_t *dst = buff + 512u * done;
-+        if (aligned && multi_block_ok && (count - done) > 1)
-         {
--            uint32_t tmp_bff[512/4];
--            if (sd_readblocks_sync(&tmp_bff[0], sector + i, 1) == 0)
-+            uint n = count - done;
-+            if (n > PICO_SD_MAX_BLOCK_COUNT)
-             {
--                memcpy((uint8_t *)buff + 512 * i, tmp_bff, 512);
-+                n = PICO_SD_MAX_BLOCK_COUNT;
-             }
--            else
-+            if (read_blocks((uint32_t *)dst, sector + done, n) == SD_OK)
-             {
--                printf("read error\n");
--                return RES_ERROR;
-+                done += n;
-+                continue;
-             }
-+            // card does not like CMD23: use single block reads from now on
-+            printf("sd: multi block read failed, falling back\n");
-+            multi_block_ok = false;
-         }
- 
--        return RES_OK;
-+        int rc;
-+        if (aligned)
-+        {
-+            rc = read_blocks((uint32_t *)dst, sector + done, 1);
-+        }
-+        else
-+        {
-+            rc = read_blocks(tmp_sector, sector + done, 1);
-+            if (rc == SD_OK)
-+            {
-+                memcpy(dst, tmp_sector, 512);
-+            }
-+        }
-+        if (rc != SD_OK)
-+        {
-+            // one retry, then once more after initialising the card again
-+            // (it can be left in a state where it answers no command)
-+            rc = read_blocks(tmp_sector, sector + done, 1);
-+            if (rc != SD_OK && sd_reinit())
-+            {
-+                rc = read_blocks(tmp_sector, sector + done, 1);
-+            }
-+            if (rc != SD_OK)
-+            {
-+                printf("sd: read error %d\n", rc);
-+                return RES_ERROR;
-+            }
-+            memcpy(dst, tmp_sector, 512);
-+        }
-+        done++;
-     }
--    else
-+    return RES_OK;
-+}
-+
-+static DRESULT write_blocks(const uint32_t *data, uint32_t sector, uint count)
-+{
-+    if (sd_writeblocks_async(data, sector, count) != 0)
-     {
--        printf("Stat error\n");
-         return RES_ERROR;
-     }
-+    absolute_time_t until = make_timeout_time_us(SD_WRITE_TIMEOUT_US);
-+    int rc = 0;
-+    while (!sd_write_complete(&rc))
-+    {
-+        if (time_reached(until))
-+        {
-+            printf("sd: write timeout\n");
-+            return RES_ERROR;
-+        }
-+        tight_loop_contents();
++        sd_longest_ms = ms;
 +    }
-+    return (rc == 0) ? RES_OK : RES_ERROR;
- }
- 
--DRESULT disk_write(
--    BYTE pdrv,        /* Physical drive nmuber (0) */
--    const BYTE *buff, /* Pointer to the data to be written */
--    LBA_t sector,     /* Start sector number (LBA) */
--    UINT count        /* Sector count (1..128) */
--)
-+DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
- {
-     if (pdrv != 0)
-     {
--        return STA_NOINIT;
-+        return RES_PARERR;
-     }
-+    if (Stat != 0)
-+    {
-+        return RES_NOTRDY;
-+    }
-+
-+    sd_set_clock_divider(sd_write_divider());
- 
--    sd_set_clock_divider(30);
--    
--    if (Stat == 0)
-+    DRESULT res = RES_OK;
-+    for (UINT i = 0; i < count; i++)
-     {
--        if (sd_writeblocks_async((uint32_t *)buff, sector, count) != 0)
-+        const uint8_t *src = buff + 512u * i;
-+        const uint32_t *p = (const uint32_t *)src;
-+        if (((uintptr_t)src) & 3u)
-         {
--            return RES_ERROR;
-+            memcpy(tmp_sector, src, 512);
-+            p = tmp_sector;
-         }
--
--        static int timeout = 10;
--        int rc;
--        while (!sd_write_complete(&rc))
-+        res = write_blocks(p, sector + i, 1);
-+        if (res != RES_OK)
-         {
--            printf("Waiting for completion\n");
--            if (!--timeout)
-+            // one retry
-+            res = write_blocks(p, sector + i, 1);
-+            if (res != RES_OK)
-             {
--                return RES_ERROR;
-+                break;
-             }
-         }
--        return RES_OK;
--    }
--    else
--    {
--        return RES_ERROR;
-     }
-+
-+    sd_set_clock_divider(sd_fast_divider());
 +    return res;
- }
- 
--DRESULT disk_ioctl(
--    BYTE pdrv, /* Physical drive nmuber (0) */
--    BYTE cmd,  /* Control code */
--    void *buff /* Buffer to send/receive data block */
--)
-+DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
++}
++
++static DRESULT disk_read_blocks(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
  {
-+    (void)pdrv;
-     switch (cmd)
+     if (pdrv != 0)
      {
-     case CTRL_SYNC:
-@@ -167,7 +293,7 @@ DRESULT disk_ioctl(
-     case GET_BLOCK_SIZE:
-         return RES_ERROR;
-     }
--    return RES_ERROR;
-+    return RES_PARERR;
- }
- 
- DWORD get_fattime(void)

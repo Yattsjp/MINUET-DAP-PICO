@@ -44,6 +44,7 @@ void settings_track_changed();   // a new track started (saved later)
 extern "C" void sd_set_multi_block(bool on);
 extern "C" void sd_reclock(void);
 extern "C" volatile uint32_t sd_recoveries;
+extern "C" volatile uint32_t sd_busy_ms, sd_errors;
 
 // ---- clock_gen.cpp ----
 // set_si5351() (declared in minuet_dap_pico.h)

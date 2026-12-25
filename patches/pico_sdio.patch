@@ -1,254 +1,35 @@
 diff --git a/sdio.c b/sdio.c
-index ef796d3..3abe252 100644
+index 3abe252..d4d391f 100644
 --- a/sdio.c
 +++ b/sdio.c
-@@ -123,6 +123,20 @@ inline static int safe_wait_tx_not_full(pio_hw_t *pio, uint sm) {
-     return SD_OK;
+@@ -138,13 +138,15 @@ static void sd_recover_data_sm(void)
  }
  
-+// Bring the data path back to idle after a failed / stuck transfer so the
-+// next command does not wait forever.
-+static void sd_recover_data_sm(void)
-+{
-+    dma_channel_abort(sd_pio_dma_channel);
-+    dma_channel_abort(sd_chain_dma_channel);
-+    dma_channel_abort(sd_data_dma_channel);
-+    pio_sm_set_enabled(sd_pio, SD_DAT_SM, false);
-+    pio_sm_clear_fifos(sd_pio, SD_DAT_SM);
-+    pio_sm_restart(sd_pio, SD_DAT_SM);
-+    pio_sm_exec(sd_pio, SD_DAT_SM, pio_encode_jmp(sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd));
-+    pio_sm_set_enabled(sd_pio, SD_DAT_SM, true);
-+}
-+
  inline static int safe_dma_wait_for_finish(pio_hw_t *pio, uint sm, uint chan) {
-     int wooble = 0;
+-    int wooble = 0;
++    // a response comes within 64 clocks (32 us even at the 2 MHz of the
++    // initialisation); this was a count that took about half a second
++    absolute_time_t until = make_timeout_time_ms(50);
      while (dma_channel_is_busy(chan)) {
-@@ -159,7 +173,6 @@ static inline int acquiesce_sm(int sm) {
- }
- 
- static int __time_critical_func(start_single_dma)(uint dma_channel, uint sm, uint32_t *buf, uint byte_length, bool bswap, bool sniff) {
--    gpio_set_mask(1);
-     uint word_length = (byte_length + 3) / 4;
-     dma_channel_config c = dma_channel_get_default_config(dma_channel);
-     channel_config_set_bswap(&c, bswap);
-@@ -181,7 +194,6 @@ static int __time_critical_func(start_single_dma)(uint dma_channel, uint sm, uin
-         dma_hw->sniff_data = 0;
-     }
-     dma_channel_start(dma_channel);
--    gpio_clr_mask(1);
-     return SD_OK;
- }
- 
-@@ -217,14 +229,12 @@ static void __time_critical_func(start_chain_dma_read_with_address_size_only)(ui
-             false
-     );
- 
--    gpio_set_mask(1);
- //    if (sniff)
- //    {
- //        dma_enable_sniffer(sd_data_dma_channel, DMA_SNIFF_CTRL_CALC_VALUE_CRC16);
- //        dma_hw->sniff_data = 0;
- //    }
-     dma_channel_start(sd_chain_dma_channel);
--    gpio_clr_mask(1);
- }
- 
- static void __time_critical_func(start_chain_dma_read_with_full_cb)(uint sm, uint32_t *buf) {
-@@ -245,9 +255,7 @@ static void __time_critical_func(start_chain_dma_read_with_full_cb)(uint sm, uin
-             4, // send 4 words to ctrl block of data chain per transfer
-             false
-     );
--    gpio_set_mask(1);
-     dma_channel_start(sd_chain_dma_channel);
--    gpio_clr_mask(1);
- }
- static __attribute__((used)) __noinline void spoop() {
-     int dma_channel = 3;
-@@ -258,13 +266,16 @@ static __attribute__((used)) __noinline void spoop() {
-     channel_config_set_transfer_data_size(&config, DMA_SIZE_8);
-     dma_channel_set_config(dma_channel, &config, false);
- 
-+#if PICO_RP2040
-+    // a raw RP2040 control word for the (unused) channel 3; the RP2350 has
-+    // another layout of this register
-     *(volatile uint32_t *)(DMA_BASE + DMA_CH3_AL1_CTRL_OFFSET) = 0x00089831;
-+#endif
- }
- static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_length, bool enable)
- {
-     spoop();
-     int rc;
--    gpio_set_mask(1);
-     assert(!(3u & (uintptr_t)buf)); // in all fairness we should receive into a buffer from the pool
-     uint bit_length = byte_length * 8;
-     if (sm == SD_DAT_SM) {
-@@ -286,8 +297,6 @@ static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_len
-         pio_sm_put(sd_pio, sm, sd_pio_cmd(sd_cmd_or_dat_offset_state_receive_bits, bit_length - 1));
-         pio_sm_set_wrap(sd_pio, sm, sd_cmd_or_dat_wrap_target, sd_cmd_or_dat_wrap);
-     }
--    gpio_clr_mask(1);
--    gpio_set_mask(1);
-     if (enable) pio_sm_set_enabled(sd_pio, sm, true);
-     if (bit_length & 31u)
-     {
-@@ -302,30 +311,41 @@ static int __time_critical_func(start_read)(int sm, uint32_t *buf, uint byte_len
-     pio_sm_put(sd_pio, sm, sd_pio_cmd(sd_cmd_or_dat_offset_state_inline_instruction, pio_encode_jmp(
-             sm == SD_DAT_SM ? sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd
-                             : sd_cmd_or_dat_offset_no_arg_state_wait_high)));
--    gpio_clr_mask(1);
-     return SD_OK;
- }
- 
- static int __time_critical_func(finish_read)(uint dma_channel, int sm, uint16_t *suffixed_crc, uint16_t *sniffed_crc)
- {
--    gpio_set_mask(1);
-     int rc = safe_dma_wait_for_finish(sd_pio, sm, dma_channel);
-     if (rc != SD_OK) return rc;
-     if (sniffed_crc) {
-         *sniffed_crc = (uint16_t)dma_hw->sniff_data;
-     }
-     if (sm == SD_DAT_SM) {
--        // todo not forever
--        while (pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
-+        // the CRC words follow the data at once: a card that stopped sending
-+        // must not hold the player here for ever (the caller retries)
-+        absolute_time_t crc_until = make_timeout_time_ms(20);
-+        while (pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM)) {
-+            if (time_reached(crc_until)) {
-+                printf("sd: no crc\n");
-+                sd_recover_data_sm();
-+                return SD_ERR_STUCK;
-+            }
-+        }
-         uint32_t w = sd_pio->rxf[SD_DAT_SM];
-         if (suffixed_crc) *suffixed_crc = w >> 16u;
-         if (bus_width == bw_wide) {
--            while (pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
-+            while (pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM)) {
-+                if (time_reached(crc_until)) {
-+                    printf("sd: no crc\n");
-+                    sd_recover_data_sm();
-+                    return SD_ERR_STUCK;
-+                }
-+            }
-             sd_pio->rxf[SD_DAT_SM];
+-        wooble++;
+-        if (wooble > 8000000) {
++        if (time_reached(until)) {
+             check_pio_debug("stuck dma");
+             printf("stuck dma channel %d rem %08x %d @ %d\n", chan, (uint)dma_hw->ch[chan].transfer_count, sm, (int)pio->sm[sm].addr);
+-            // __breakpoint();
++            // the late data must not go into the buffer of the next command
++            dma_channel_abort(chan);
+             return SD_ERR_STUCK;
          }
      }
-     assert(pio_sm_is_rx_fifo_empty(sd_pio, sm));
--    gpio_clr_mask(1);
-     return SD_OK;
- }
- 
-@@ -626,12 +646,18 @@ static int sd_init( bool _allow_four_data_pins)
-         return -1;
-     }
- 
-+    // ACMD41 until the card is ready (max ~1.5 s, the spec allows 1 s)
-+    absolute_time_t acmd41_until = make_timeout_time_ms(1500);
-     do
-     {
-         sd_command(sd_make_command(55, 0, 0, 0, 0), response_buffer, 6);
-         sd_command(sd_make_command(41, 0x40, 0x10, 0, 0), response_buffer, 6); // HCS=1, 3.2-3.3V only
-         fixup_cmd_response_48(response_buffer);
--        assert(byte_buf[0] == 0x3f);
-+        if (time_reached(acmd41_until))
-+        {
-+            printf("sd: card not ready\n");
-+            return SD_ERR_STUCK;
-+        }
-     }
-     while (!(byte_buf[1] & 0x80u)); // repeat while nbusy bit is low
-     // printf("Card ready\r\n");
-@@ -711,11 +737,21 @@ int sd_readblocks_sync(uint32_t *buf, uint32_t block, uint block_count)
-     *p++ = 0;
-     *p++ = 0;
-     int rc = sd_readblocks_scatter_async(ctrl_words, block, block_count);
--    if (rc == SD_OK)
-+    if (rc != SD_OK)
-+    {
-+        sd_recover_data_sm();
-+    }
-+    else
-     {
--//        printf("waiting for finish\n");
-+        absolute_time_t until = make_timeout_time_ms(250);
-         while (!sd_scatter_read_complete(&rc))
-         {
-+            if (time_reached(until))
-+            {
-+                printf("sd: read timeout\n");
-+                sd_recover_data_sm();
-+                return SD_ERR_STUCK;
-+            }
-             tight_loop_contents();
-         }
- //        for(int i=0;i<block_count;i++)
-@@ -768,8 +804,13 @@ int sd_readblocks_scatter_async(uint32_t *control_words, uint32_t block, uint bl
-     }
- 
-     // todo further state checks
-+    // the data state machine must be idle; never spin forever on it
-+    absolute_time_t idle_until = make_timeout_time_ms(100);
-     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
--        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
-+        if (time_reached(idle_until)) {
-+            printf("sd: data state machine stuck at %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
-+            return SD_ERR_STUCK;
-+        }
-     }
-     assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
-     assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
-@@ -859,9 +900,7 @@ static void __time_critical_func(start_chain_dma_write)(uint sm, uint32_t *buf)
-             4, // send 4 words to ctrl block of data chain per transfer
-             false
-     );
--    gpio_set_mask(1);
-     dma_channel_start(sd_chain_dma_channel);
--    gpio_clr_mask(1);
- }
- 
- static __unused uint8_t flapulent[1024];
-@@ -983,16 +1022,23 @@ int sd_writeblocks_async(const uint32_t *data, uint32_t sector_num, uint sector_
-     *p++ = 0;
- 
-     // todo further state checks
-+    absolute_time_t idle_until = make_timeout_time_ms(100);
-     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
--        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
--
-+        if (time_reached(idle_until)) {
-+            printf("sd: write: data state machine stuck\n");
-+            sd_recover_data_sm();
-+            return SD_ERR_STUCK;
-+        }
-     }
--    assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
-     assert(pio_sm_is_tx_fifo_empty(sd_pio, SD_DAT_SM));
-     pio_sm_put(sd_pio, SD_DAT_SM, sd_pio_cmd(sd_cmd_or_dat_offset_state_inline_instruction, pio_encode_jmp(sd_cmd_or_dat_offset_no_arg_state_wait_high)));
-+    idle_until = make_timeout_time_ms(100);
-     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
--        // printf("reps %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
--
-+        if (time_reached(idle_until)) {
-+            printf("sd: write: data state machine stuck (2)\n");
-+            sd_recover_data_sm();
-+            return SD_ERR_STUCK;
-+        }
-     }
- 
-     assert(sector_count);
-@@ -1094,8 +1140,13 @@ int sd_read_sectors_1bit_crc_async(uint32_t *sector_buf, uint32_t sector, uint s
-     *p++ = 0;
- 
-     // todo further state checks
-+    // the data state machine must be idle; never spin forever on it
-+    absolute_time_t idle_until = make_timeout_time_ms(100);
-     while (sd_pio->sm[SD_DAT_SM].addr != sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd) {
--        printf("oops %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
-+        if (time_reached(idle_until)) {
-+            printf("sd: data state machine stuck at %d\n", (uint)sd_pio->sm[SD_DAT_SM].addr);
-+            return SD_ERR_STUCK;
-+        }
-     }
-     assert(sd_pio->sm[SD_DAT_SM].addr == sd_cmd_or_dat_offset_no_arg_state_waiting_for_cmd);
-     assert(pio_sm_is_rx_fifo_empty(sd_pio, SD_DAT_SM));
+@@ -408,7 +410,9 @@ int __noinline sd_command(uint64_t packed_command, uint32_t *receive_buf, uint b
+                     crc = crc7_table[crc ^ (uint8_t) (w1 >> 24u)];
+                     if ((crc | 1u) != (uint8_t) (w1 >> 16u))
+                     {
+-                        panic("bad crc %02x != %02x\n", crc | 1u, (uint8_t) (w1 >> 16u));
++                        // (was a panic: one disturbed response stopped the
++                        // player for good; the caller tries again)
++                        printf("sd: bad response crc\n");
+                         ok = false;
+                     }
+                 }
