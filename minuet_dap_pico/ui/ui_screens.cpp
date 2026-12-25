@@ -300,13 +300,40 @@ namespace ui
         layout(now, tm);
     }
 
+    // order of the styles for the user, similar ones together; the style
+    // numbers themselves are saved on the card and never change
+    static const uint8_t style_order[] = {
+        0, 9, 2, 6, 3,      // bars and lines
+        5, 11, 16,          // with a history
+        8, 10,              // waveform
+        1, 7, 13, 15,       // meters
+        4, 14, 12, 17, 21,  // light and patterns
+        18, 19, 20, 22,     // scenes
+    };
+    static_assert(sizeof(style_order) == spectrum_styles, "every style once");
+
+    int spectrum_style_at(int pos)
+    {
+        return style_order[(pos >= 0 && pos < spectrum_styles) ? pos : 0];
+    }
+
+    const char *spectrum_group_name(int pos)
+    {
+        return pos < 5 ? "棒グラフ" : pos < 8 ? "時間の流れ" : pos < 10 ? "波形" : pos < 14 ? "メーター" : pos < 19 ? "光と模様" : "風景・キャラクター";
+    }
+
+    // the next chosen style after `after` (-1: the first one)
     static int next_style(uint32_t mask, int after)
     {
-        for (int i = after + 1; i < spectrum_styles; i++)
+        int pos = 0;
+        while (after >= 0 && pos < spectrum_styles && style_order[pos++] != after)
         {
-            if (mask & (1u << i))
+        }
+        for (; pos < spectrum_styles; pos++)
+        {
+            if (mask & (1u << style_order[pos]))
             {
-                return i;
+                return style_order[pos];
             }
         }
         return -1;
@@ -503,7 +530,8 @@ namespace ui
         static const char *n[spectrum_styles] = {"LED", "アナログメーター", "ミラー", "ライン", "サークル",
                                                  "ウォーターフォール", "ドットマトリクス", "レベルメーター", "オシロスコープ", "レインボー",
                                                  "ゴニオメーター", "3Dスペクトラム", "パーティクル", "ニキシー管",
-                                                 "カレイドスコープ", "テープデッキ", "ピアノ", "デジタルレイン"};
+                                                 "カレイドスコープ", "テープデッキ", "ピアノ", "デジタルレイン",
+                                                 "夜の街", "水面", "オーロラ", "星空ワープ", "ドット絵バンド"};
         return n[(style >= 0 && style < spectrum_styles) ? style : 0];
     }
 
@@ -1578,6 +1606,591 @@ namespace ui
         });
     }
 
+    // ---- 18 .. 22: scenes --------------------------------------------------------
+    // a level that jumps above its running average (a drum, a plucked string)
+    struct Onset
+    {
+        int16_t avg;
+        uint8_t t, side; // frames left of the reaction; alternates per hit
+        bool step(int level, int rise, int frames)
+        {
+            bool hit = (level - avg > rise) && (t <= frames / 2);
+            avg = (int16_t)(avg + (level - avg) / 4);
+            if (hit)
+            {
+                t = (uint8_t)frames;
+                side ^= 1;
+            }
+            else if (t)
+            {
+                t--;
+            }
+            return hit;
+        }
+    };
+
+    static int band_mean(const uint8_t *levels, int bands, int from, int to) // of 24
+    {
+        int s = 0, n = 0;
+        for (int b = from * bands / 24; b < to * bands / 24; b++, n++)
+        {
+            s += levels[b];
+        }
+        return n ? s / n : 0;
+    }
+
+    static uint32_t cell_hash(uint32_t a, uint32_t b)
+    {
+        uint32_t h = a * 7919u + b * 104729u + 12345u;
+        h ^= h >> 13;
+        h *= 0x5bd1e995u;
+        return h ^ (h >> 15);
+    }
+
+    static uint16_t scene_frame = 0; // time of the scenes
+
+    // ---- 18: city at night -----------------------------------------------------
+    // two bands per building: the lit floors are the level
+    static void draw_city(const uint8_t *levels, int bands)
+    {
+        static const uint8_t floors[12] = {12, 16, 10, 14, 17, 11, 15, 9, 16, 12, 14, 10};
+        static Onset beat;
+        beat.step(band_mean(levels, bands, 0, 4), 16, 6);
+        scene_frame++;
+        const int ground = 180, n = 12, bw = 20;
+        const uint16_t white = rgb(255, 255, 255);
+        const uint16_t sky = blend(col::bg, col::blue, 70);
+        const uint16_t wall = blend(col::bg, col::panel2, 150), dark = blend(wall, rgb(0, 0, 0), 110);
+        const uint16_t back = blend(col::bg, col::blue, 34), warm = rgb(255, 206, 110);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int y = c.cy0; y < c.cy1 && y < ground; y++)
+            {
+                fill_rect(c, 0, y, screen_w, 1, blend(col::bg, sky, ((y - spec_y0) * 256) / (ground - spec_y0)));
+            }
+            for (uint32_t i = 0; i < 36; i++) // stars
+            {
+                uint32_t h = cell_hash(i, 5);
+                int tw = ((h >> 20) + scene_frame) & 63;
+                put_px(c, (int)(h % screen_w), spec_y0 + (int)((h >> 9) % 60),
+                       blend(col::bg, white, tw < 6 ? 90 : 170));
+            }
+            fill_circle8(c, 206 * 8, 44 * 8, 9 * 8, blend(warm, white, 140));
+            fill_circle8(c, 202 * 8, 41 * 8, 8 * 8, blend(col::bg, sky, 30));
+            for (int i = 0; i < 9; i++) // far away
+            {
+                int h = 58 + (int)(cell_hash((uint32_t)i, 9) % 62);
+                fill_rect(c, i * 28 - 6, ground - h, 24, h, back);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int b = i * bands / n;
+                int lv = levels[b] > levels[b + 1] ? levels[b] : levels[b + 1];
+                int fl = floors[i], x = i * bw, top = ground - fl * 8 - 4;
+                int lit = (lv * fl + 128) / 255;
+                fill_rect(c, x + 1, top, bw - 2, ground - top, wall);
+                fill_rect(c, x + bw - 3, top, 2, ground - top, dark);
+                if (fl >= 15) // aerial, its lamp flashes on the beat
+                {
+                    fill_rect(c, x + 9, top - 10, 1, 10, wall);
+                    fill_rect(c, x + 8, top - 12, 3, 3, beat.t ? col::red : blend(col::bg, col::red, 90));
+                }
+                for (int f = 0; f < fl; f++)
+                {
+                    int y = ground - (f + 1) * 8;
+                    if (y >= c.cy1 || y + 5 <= c.cy0)
+                    {
+                        continue;
+                    }
+                    for (int k = 0; k < 3; k++)
+                    {
+                        uint32_t h = cell_hash((uint32_t)(i * 4 + k), (uint32_t)f);
+                        uint16_t cl = dark;
+                        if (f < lit)
+                        {
+                            cl = blend(warm, (h & 3) == 0 ? white : col::amber, (int)(h >> 8) & 127);
+                            cl = blend(cl, dark, (h & 28) == 0 ? 120 : 0); // someone is out
+                        }
+                        else if ((h & 15) == 0)
+                        {
+                            cl = blend(dark, warm, 90);
+                        }
+                        fill_rect(c, x + 3 + k * 5, y, 4, 5, cl);
+                    }
+                }
+            }
+            // the street with cars, one lane each way
+            fill_rect(c, 0, ground, screen_w, spec_y1 - ground, blend(col::bg, col::line, 90));
+            for (int i = 0; i < 4; i++)
+            {
+                int a = (scene_frame * 2 + i * 67) % 268 - 14, d = 254 - (scene_frame + i * 71) % 284;
+                fill_rect(c, a, ground + 2, 9, 3, blend(col::bg, col::text3, 160));
+                fill_rect(c, a + 9, ground + 3, 2, 2, white);
+                fill_rect(c, a + 11, ground + 4, 7, 1, blend(col::bg, warm, 130));
+                fill_rect(c, d, ground + 7, 9, 3, blend(col::bg, col::text3, 110));
+                fill_rect(c, d + 9, ground + 8, 2, 2, col::red);
+            }
+        });
+    }
+
+    // ---- 19: water -------------------------------------------------------------
+    // rings on a pond: the bass drops in the middle, the other bands along the
+    // width; the moon mirrors in it. No height field in RAM: each ring is a
+    // short wave packet around its radius, seen from a low angle.
+    struct Drop
+    {
+        int16_t x, y, r;
+        uint8_t amp;
+    };
+    static const int max_drops = 10;
+    static Drop drops[max_drops];
+
+    static void draw_water(const uint8_t *levels, int bands)
+    {
+        trig_init();
+        scene_frame++;
+        static Onset hits[4];
+        static const uint8_t range[5] = {0, 5, 11, 17, 24};
+        for (Drop &d : drops)
+        {
+            if (d.amp)
+            {
+                d.r += 3;
+                d.amp = (uint8_t)(d.amp - (d.amp / 24 + 1));
+                d.amp = d.amp < 6 ? 0 : d.amp;
+            }
+        }
+        for (int k = 0; k < 4; k++)
+        {
+            int lv = band_mean(levels, bands, range[k], range[k + 1]);
+            if (!hits[k].step(lv, k ? 9 : 14, 8))
+            {
+                continue;
+            }
+            Drop *q = &drops[0]; // the weakest one
+            for (Drop &d : drops)
+            {
+                q = d.amp < q->amp ? &d : q;
+            }
+            uint32_t h = prand();
+            q->x = (int16_t)(k ? 10 + (int)(h % 220) : 90 + (int)(h % 60));
+            q->y = (int16_t)(spec_y0 + 20 + (int)((h >> 10) % (k ? 135 : 80)));
+            q->r = 2;
+            q->amp = (uint8_t)(k ? 60 + lv / 4 : 110 + lv / 3);
+        }
+        // deep to bright
+        uint16_t lut[64];
+        const uint16_t deep = blend(col::bg, col::blue, 36), mid = blend(deep, blend(col::blue, col::accent, 128), 150);
+        for (int i = 0; i < 64; i++)
+        {
+            lut[i] = i < 36 ? blend(deep, mid, i * 7) : blend(mid, rgb(255, 255, 255), (i - 36) * 9);
+        }
+        const int cw = 3, ch = 2;
+        compose(spec_y0, spec_y1, deep, [&](Canvas &c) {
+            for (int y = spec_y0; y < spec_y1; y += ch)
+            {
+                if (y + ch <= c.cy0 || y >= c.cy1)
+                {
+                    continue;
+                }
+                // the drops that reach this row
+                struct
+                {
+                    int x, dy2, r2, inv, amp;
+                } act[max_drops];
+                int na = 0;
+                for (const Drop &d : drops)
+                {
+                    int dy = (y - d.y) * 2; // seen from the side
+                    if (d.amp && dy <= d.r + 12 && dy >= -d.r - 12)
+                    {
+                        act[na++] = {d.x, dy * dy, d.r * d.r, 32768 / d.r, d.amp};
+                    }
+                }
+                const int depth = ((y - spec_y0) * 14) / (spec_y1 - spec_y0);
+                const int swell = sin_q14[(y * 5 + scene_frame * 3) & 255] >> 12;
+                const int moon_w = 9 + (y - spec_y0) / 10;
+                for (int x = 0; x < screen_w; x += cw)
+                {
+                    int h = 0;
+                    for (int i = 0; i < na; i++)
+                    {
+                        int dx = x - act[i].x;
+                        int e = ((dx * dx + act[i].dy2 - act[i].r2) / 4 * act[i].inv) >> 14; // distance from the ring, 1/2 px
+                        if (e > -24 && e < 24)
+                        {
+                            int win = 24 - (e < 0 ? -e : e);
+                            h += ((sin_q14[(e * 11 + 64) & 255] >> 7) * win * act[i].amp) >> 14;
+                        }
+                    }
+                    int v = 10 + depth + swell + h / 2;
+                    int m = x - screen_w / 2 + swell * 2 + h / 2;
+                    m = m < 0 ? -m : m;
+                    if (m < moon_w && ((y / ch + (h >> 3)) & 3) != 0)
+                    {
+                        v += 28 - (m * 24) / moon_w;
+                    }
+                    fill_rect(c, x, y, cw, ch, lut[v < 0 ? 0 : (v > 63 ? 63 : v)]);
+                }
+            }
+        });
+    }
+
+    // ---- 20: aurora ------------------------------------------------------------
+    // two curtains; bass on the left, treble on the right: the louder, the higher
+    // and brighter. Everything moves slowly.
+    static void draw_aurora(const uint8_t *levels, int bands)
+    {
+        trig_init();
+        scene_frame++;
+        static uint8_t slow[32];
+        for (int b = 0; b < bands && b < 32; b++)
+        {
+            int d = levels[b] - slow[b];
+            slow[b] = (uint8_t)(slow[b] + (d > 0 ? (d + 3) / 4 : (d - 7) / 8));
+        }
+        const int n = screen_w / 2, t = scene_frame;
+        // per column (2 px): lower edge, height and brightness of both curtains
+        uint8_t edge[2][screen_w / 2], tall[2][screen_w / 2], lum[2][screen_w / 2];
+        for (int i = 0; i < n; i++)
+        {
+            int p = i * (bands - 1) * 16 / n, b = p >> 4, f = p & 15;
+            int lv = (slow[b] * (16 - f) + slow[b + 1] * f) >> 4;
+            for (int k = 0; k < 2; k++)
+            {
+                int s1 = sin_q14[(i * (k ? 3 : 2) + t + k * 90) & 255] >> 8;       // +-64
+                int s2 = sin_q14[(i * (k ? 7 : 5) - t * 2 + k * 40) & 255] >> 8;
+                int s3 = sin_q14[(i * (k ? 17 : 13) + t * 3 + (s1 >> 1)) & 255] >> 8; // folds
+                edge[k][i] = (uint8_t)((k ? 118 : 146) + s1 / 5 + s2 / 9);
+                tall[k][i] = (uint8_t)(24 + (lv * (k ? 62 : 84)) / 255 + s2 / 12 + s3 / 16);
+                int l = 60 + (lv * 195) / 255;
+                lum[k][i] = (uint8_t)((l * (190 + s3) * (k ? 3 : 4)) >> 10);
+            }
+        }
+        uint16_t hue[2][16];
+        const uint16_t green = blend(col::accent, rgb(120, 255, 150), 110);
+        for (int i = 0; i < 16; i++)
+        {
+            hue[0][i] = i < 8 ? blend(green, col::accent, i * 32) : blend(col::accent, col::violet, (i - 8) * 32);
+            hue[1][i] = blend(col::blue, col::violet, i * 16);
+        }
+        const uint16_t sky = blend(col::bg, col::blue, 26);
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            for (int y = c.cy0 & ~1; y < c.cy1; y += 2)
+            {
+                const uint16_t base = blend(col::bg, sky, ((y - spec_y0) * 256) / (spec_y1 - spec_y0));
+                fill_rect(c, 0, y, screen_w, 2, base);
+                for (int i = 0; i < n; i++)
+                {
+                    uint16_t cl = base;
+                    for (int k = 1; k >= 0; k--)
+                    {
+                        int up = edge[k][i] - y; // above the lower edge
+                        if (up < -6 || up >= tall[k][i])
+                        {
+                            continue;
+                        }
+                        int a = lum[k][i];
+                        if (up < 0)
+                        {
+                            a = (a * (6 + up)) / 6;
+                            up = 0;
+                        }
+                        int rel = (up * 256) / tall[k][i], left = 256 - rel;
+                        a = (a * ((left * left) >> 8)) >> 8;
+                        cl = blend(cl, hue[k][rel >> 4], a);
+                    }
+                    if (cl != base)
+                    {
+                        fill_rect(c, i * 2, y, 2, 2, cl);
+                    }
+                }
+            }
+            for (uint32_t i = 0; i < 40; i++)
+            {
+                uint32_t h = cell_hash(i, 77);
+                int tw = ((h >> 20) + scene_frame) & 63;
+                blend_px(c, (int)(h % screen_w), spec_y0 + (int)((h >> 9) % 130), rgb(255, 255, 255), tw < 8 ? 60 : 130);
+            }
+            // hills with trees
+            const uint16_t hill = blend(col::bg, rgb(0, 0, 0), 150);
+            for (int x = 0; x < screen_w; x++)
+            {
+                int y = 176 + (sin_q14[(x + 30) & 255] >> 11) + (sin_q14[(x * 3) & 255] >> 13);
+                int tr = x % 9, tree = (int)(cell_hash((uint32_t)(x / 9), 3) % 14);
+                tr = tr > 4 ? 8 - tr : tr;
+                y -= (tree > 4) ? tr * tree / 5 : 0;
+                fill_rect(c, x, y, 1, spec_y1 - y, hill);
+            }
+        });
+    }
+
+    // ---- 21: flight through the stars ------------------------------------------
+    struct Star
+    {
+        int8_t x, y;
+        uint8_t band;
+        uint16_t z; // distance, 1/16
+    };
+    static const int max_stars = 90;
+    static Star stars[max_stars];
+
+    static void draw_warp(const uint8_t *levels, int bands)
+    {
+        static int speed = 0; // 1/16
+        static Onset beat;
+        const int bass = band_mean(levels, bands, 0, 4);
+        beat.step(bass, 14, 6);
+        int want = 16 + bass / 4 + beat.t * 22;
+        speed += (want - speed) / (want > speed ? 2 : 6);
+        const int cx = screen_w / 2, cy = (spec_y0 + spec_y1) / 2;
+        for (Star &s : stars)
+        {
+            int z = s.z - speed;
+            if (z < 90 || (s.x == 0 && s.y == 0))
+            {
+                uint32_t h = prand();
+                s.x = (int8_t)((int)(h & 255) - 128);
+                s.y = (int8_t)((int)((h >> 8) & 255) - 128);
+                s.x = (s.x > -8 && s.x < 8) ? 20 : s.x; // not straight at us
+                s.band = (uint8_t)((h >> 16) % (uint32_t)bands);
+                z = (s.z == 0) ? 200 + (int)((h >> 20) % 3800) : 3600 + (int)((h >> 20) & 511);
+            }
+            s.z = (uint16_t)z;
+        }
+        const uint16_t white = rgb(255, 255, 255);
+        const int trail = speed * 2 + speed * speed / 64;
+        compose(spec_y0, spec_y1, col::bg, [&](Canvas &c) {
+            // a glow far ahead that breathes with the bass
+            for (int i = 0; i < 4; i++)
+            {
+                fill_circle8(c, cx * 8, cy * 8, (4 - i) * (5 + bass / 32) * 8,
+                             blend(col::bg, col::violet, 14 + i * (10 + bass / 12)));
+            }
+            for (const Star &s : stars)
+            {
+                int z = s.z, zt = z + trail;
+                int x1 = cx + s.x * 1100 / z, y1 = cy + s.y * 1100 / z;
+                int x0 = cx + s.x * 1100 / zt, y0 = cy + s.y * 1100 / zt;
+                int hi = y0 < y1 ? y0 : y1, lo = y0 < y1 ? y1 : y0;
+                if (lo < c.cy0 - 2 || hi > c.cy1 + 2)
+                {
+                    continue;
+                }
+                int near = 256 - z / 17;
+                near = near < 24 ? 24 : near;
+                int lv = levels[s.band];
+                uint16_t tint = blend(white, hue_color(s.band * 1300 / bands), 40 + lv / 2);
+                int br = (near + (256 - near) / 3) * (150 + lv * 106 / 255) / 256;
+                int dx = x1 - x0, dy = y1 - y0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+                int len = ax > ay ? ax : ay;
+                len = len > 90 ? 90 : (len < 1 ? 1 : len);
+                for (int i = 0; i < len; i++)
+                {
+                    blend_px(c, x0 + dx * i / len, y0 + dy * i / len, tint, br * i * 3 / len / 4 + 8);
+                }
+                int d = near > 190 ? 3 : (near > 70 ? 2 : 1);
+                fill_rect(c, x1, y1, d, d, blend(col::bg, tint, br));
+            }
+        });
+    }
+
+    // ---- 22: pixel art band ----------------------------------------------------
+    // guitar, singer, bass and drums on a stage; everyone plays when the bands
+    // of the instrument jump, the wall behind shows the spectrum
+    static const char *const px_head[9] = {"..hhhhhh..", ".hhhhhhhh.", "hhhhhhhhhh", "hhhsshsshh", "hssssssssh",
+                                           "hsessssesh", "hsessssesh", ".ssssssss.", "..ssssss.."};
+    static const char *const px_body[6] = {"..cccccc..", ".cccccccc.", ".cccccccc.", "..cccccc..", "..cccccc..", "..dddddd.."};
+    static const char *const px_legs[5] = {"..pppppp..", "..pp..pp..", "..pp..pp..", "..pp..pp..", ".kkk..kkk."};
+    static const char *const px_guitar[7] = {".............nnmm", "...........nnn...", ".gg..g...nnn.....", "gggggggnnn.......",
+                                             "ggwwwggg.........", "gggggggg.........", ".ggg..gg........."};
+    static const char *const px_kick[9] = {"...ooooo...", ".oowwwwwoo.", ".owwwwwwwo.", "owwwwwwwwwo", "owwwwawwwwo",
+                                           "owwwwwwwwwo", ".owwwwwwwo.", ".oowwwwwoo.", "...ooooo..."};
+
+    static void draw_band(const uint8_t *levels, int bands)
+    {
+        trig_init();
+        scene_frame++;
+        static Onset kick, bs, gt, vo, hat;
+        const int voice = band_mean(levels, bands, 10, 17);
+        kick.step(band_mean(levels, bands, 0, 4), 12, 5);
+        bs.step(band_mean(levels, bands, 3, 8), 8, 5);
+        gt.step(band_mean(levels, bands, 8, 15), 7, 5);
+        vo.step(voice, 6, 6);
+        hat.step(band_mean(levels, bands, 18, 24), 6, 4);
+        const int S = 3, floor_y = 172;
+        const uint16_t white = rgb(255, 255, 255), black = rgb(16, 16, 22), skin = rgb(250, 208, 172);
+        const uint16_t metal = rgb(176, 184, 196), gold = rgb(240, 196, 84), wood = rgb(150, 96, 56);
+        const uint16_t wall = blend(col::bg, col::violet, 26), stage = blend(col::bg, col::amber, 60);
+
+        compose(spec_y0, spec_y1, wall, [&](Canvas &c) {
+            // art pixels: x from the left of the screen, y up from the stage floor (0 = lowest row)
+            auto R = [&](int x, int up, int w, int h, uint16_t cl) {
+                fill_rect(c, x * S, floor_y - (up + h) * S, w * S, h * S, cl);
+            };
+            struct Look
+            {
+                uint16_t hair, cloth, pants, inst;
+            };
+            auto sprite = [&](const char *const *rows, int n, int x, int up, const Look &k) {
+                for (int r = 0; r < n; r++)
+                {
+                    int y = up + n - 1 - r;
+                    for (int i = 0; rows[r][i]; i++)
+                    {
+                        uint16_t cl;
+                        switch (rows[r][i])
+                        {
+                        case 'h': cl = k.hair; break;
+                        case 's': cl = skin; break;
+                        case 'c': cl = k.cloth; break;
+                        case 'd': cl = blend(k.cloth, black, 130); break;
+                        case 'p': cl = k.pants; break;
+                        case 'g': cl = k.inst; break;
+                        case 'o': cl = k.inst; break;
+                        case 'a': cl = col::accent; break;
+                        case 'n': cl = wood; break;
+                        case 'm': cl = metal; break;
+                        case 'w': cl = white; break;
+                        case 'e':
+                        case 'k': cl = black; break;
+                        default: continue;
+                        }
+                        R(x + i, y, 1, 1, cl);
+                    }
+                }
+            };
+
+            // LED wall
+            fill_rect(c, 12, 32, 216, 66, blend(col::bg, black, 120));
+            for (int b = 0; b < bands; b++)
+            {
+                int on = levels[b] * 10 / 255;
+                for (int j = 0; j < 10; j++)
+                {
+                    uint16_t cl = j < on ? blend(col::bg, hue_color(b * 1300 / bands), 190) : blend(col::bg, col::line, 80);
+                    fill_rect(c, 14 + b * 9, 91 - j * 6, 7, 4, cl);
+                }
+            }
+            // spotlights from both corners swing over the stage
+            for (int k = 0; k < 2; k++)
+            {
+                int sw = sin_q14[(scene_frame * 2 + k * 100) & 255] >> 9; // +-32
+                int x0 = k ? 214 : 26, x1 = (k ? 150 : 90) + sw;
+                uint16_t cl = k ? col::amber : col::accent;
+                int a = 34 + kick.t * 12;
+                for (int y = c.cy0 < 30 ? 30 : c.cy0; y < c.cy1 && y < floor_y; y++)
+                {
+                    int q = ((y - 30) * 256) / (floor_y - 30), m = x0 + (((x1 - x0) * q) >> 8), w = 2 + ((26 * q) >> 8);
+                    for (int x = m - w; x < m + w; x++)
+                    {
+                        blend_px(c, x, y, cl, a);
+                    }
+                }
+            }
+            fill_rect(c, 0, floor_y, screen_w, spec_y1 - floor_y, stage);
+            fill_rect(c, 0, floor_y, screen_w, 2, blend(stage, white, 60));
+
+            // legs stay, the rest goes down one step on a hit
+            auto person = [&](int x, int dip, const Look &k) {
+                sprite(px_legs, 5, x, 0, k);
+                sprite(px_body, 6, x, 5 - dip, k);
+                sprite(px_head, 9, x, 11 - dip, k);
+            };
+            // guitar and bass: strumming hand and the hand on the neck
+            auto guitarist = [&](int x, const Onset &o, const Look &k, bool cap) {
+                int dip = o.t > 2 ? 1 : 0, u = -dip;
+                person(x + 2, dip, k);
+                if (cap)
+                {
+                    R(x + 2, 17 + u, 10, 2, k.inst);
+                    R(x + 11, 17 + u, 3, 1, k.inst);
+                }
+                sprite(px_guitar, 7, x, 4 + u, k);
+                int hand = (o.t && o.side) ? 5 : 7;
+                R(x + 2, 8 + u, 2, 2, k.cloth);
+                R(x + 3, hand + u, 2, 2, skin);
+                R(x + 10, 8 + u, 2, 2, skin);
+                if (o.t > 1)
+                {
+                    R(x + 6, 11 - dip, 2, 1, black); // mouth
+                }
+            };
+            const Look guitar = {rgb(240, 120, 60), rgb(214, 60, 70), rgb(60, 80, 140), rgb(238, 74, 60)};
+            const Look singer = {rgb(250, 140, 190), rgb(120, 90, 220), rgb(60, 50, 90), white};
+            const Look bassist = {rgb(70, 90, 170), rgb(50, 150, 130), rgb(52, 56, 70), rgb(70, 150, 240)};
+            const Look drummer = {rgb(240, 214, 110), rgb(240, 170, 60), black, rgb(200, 50, 70)};
+            guitarist(1, gt, guitar, false);
+
+            // singer: long hair, sings with the level of the voice
+            {
+                int dip = vo.t > 3 ? 1 : 0, x = 21;
+                R(x - 1, 7 - dip, 2, 9, singer.hair);
+                R(x + 9, 7 - dip, 2, 9, singer.hair);
+                person(x, dip, singer);
+                int open = voice > 150 ? 2 : (voice > 70 ? 1 : 0);
+                R(x + 4, 12 - open - dip, 2, 1 + open, rgb(170, 40, 60));
+                if (voice > 130 || vo.t > 3) // an arm goes up
+                {
+                    int w = (scene_frame >> 2) & 1;
+                    R(x - 2, 9 - dip, 3, 2, singer.cloth);
+                    R(x - 3 - w, 11 - dip, 2, 4, skin);
+                }
+                else
+                {
+                    R(x, 6 - dip, 2, 3, singer.cloth);
+                    R(x, 5 - dip, 2, 1, skin);
+                }
+                R(x + 11, 0, 1, 10, metal); // microphone on its stand
+                R(x + 9, 0, 5, 1, metal);
+                R(x + 8, 10, 4, 1, metal);
+                R(x + 7, 10, 2, 2, black);
+                R(x + 8, 8 - dip, 3, 2, singer.cloth);
+                R(x + 10, 8 - dip, 2, 2, skin);
+            }
+            guitarist(36, bs, bassist, true);
+
+            // drums
+            {
+                int x = 60;
+                sprite(px_body, 6, x, 5, drummer);
+                sprite(px_head, 9, x, 11 - (kick.t > 3 ? 1 : 0), drummer);
+                int hl = hat.t > 1 ? 1 : 0;
+                R(x - 4, 0, 1, 12, metal); // cymbals
+                R(x + 13, 0, 1, 13, metal);
+                R(x - 6, 12 - (hl && hat.side), 6, 1, gold);
+                R(x + 10, 13 - (hl && !hat.side), 7, 1, gold);
+                R(x - 5, 4, 5, 4, drummer.inst); // toms
+                R(x - 5, 8, 5, 1, white);
+                R(x + 10, 4, 5, 4, drummer.inst);
+                R(x + 10, 8, 5, 1, white);
+                bool left = hl && hat.side, right = hl && !hat.side;
+                R(x, 8, 1, 2, skin);
+                R(x + 9, 8, 1, 2, skin);
+                for (int i = 0; i < 4; i++) // sticks: up, or on the cymbal
+                {
+                    R(x - 1 - i, left ? 10 + i / 2 : 10 + i * 2, 1, left ? 1 : 2, wood);
+                    R(x + 10 + i, right ? 11 + i / 2 : 10 + i * 2, 1, right ? 1 : 2, wood);
+                }
+                sprite(px_kick, 9, x, 0, drummer);
+                if (kick.t > 2)
+                {
+                    R(x + 3, 3, 5, 3, col::accent);
+                }
+            }
+            // the audience
+            for (int i = 0; i < 11; i++)
+            {
+                uint32_t h = cell_hash((uint32_t)i, 41);
+                int x = i * 23 + 4 + (int)(h % 7), up = ((h >> 5) & 1) == kick.side ? kick.t : 0;
+                fill_circle8(c, x * 8, (190 - up) * 8, 8 * 8, black);
+                if ((h >> 7) % 3 == 0)
+                {
+                    fill_rect(c, x + 8, 176 - up * 2, 3, 20, black);
+                }
+            }
+        });
+    }
+
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
         int pitch = 216 / (bands > 0 ? bands : 1);
@@ -1641,6 +2254,26 @@ namespace ui
         else if (style == 17)
         {
             draw_rain(levels, bands);
+        }
+        else if (style == 18)
+        {
+            draw_city(levels, bands);
+        }
+        else if (style == 19)
+        {
+            draw_water(levels, bands);
+        }
+        else if (style == 20)
+        {
+            draw_aurora(levels, bands);
+        }
+        else if (style == 21)
+        {
+            draw_warp(levels, bands);
+        }
+        else if (style == 22)
+        {
+            draw_band(levels, bands);
         }
         else if (style == 2) // mirrored around the centre line
         {

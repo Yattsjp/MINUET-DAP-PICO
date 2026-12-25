@@ -1803,8 +1803,10 @@ static void system_build()
     {
         it = ui::ListItem();
         it.kind = ui::list_check;
-        it.label = ui::spectrum_style_name(i);
-        it.checked = (spectrum_mask >> i) & 1;
+        const int style = ui::spectrum_style_at(i);
+        it.label = ui::spectrum_style_name(style);
+        it.checked = (spectrum_mask >> style) & 1;
+        it.note = ui::spectrum_group_name(i);
         sys_items.push_back(it);
     }
 
@@ -2534,7 +2536,7 @@ static void system_change(int dir)
     }
     else if (sys_sel >= sys_spec_first && sys_sel < sys_spec_first + ui::spectrum_styles)
     {
-        spectrum_mask ^= (1u << (sys_sel - sys_spec_first));
+        spectrum_mask ^= (1u << ui::spectrum_style_at(sys_sel - sys_spec_first));
         g_player.set_spectrum_styles(spectrum_mask);
         ui_settings_dirty = true;
         system_screen();

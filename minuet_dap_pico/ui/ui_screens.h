@@ -37,7 +37,7 @@ namespace ui
     };
     const char *view_name(ViewMode m);
 
-    constexpr int spectrum_styles = 18;
+    constexpr int spectrum_styles = 23; // at most 23: the mask is saved as 7 digits
     constexpr uint32_t spectrum_default_mask = 0x1F; // the first five
 
     // ---- status bar -----------------------------------------------------
@@ -205,6 +205,8 @@ namespace ui
     };
 
     const char *spectrum_style_name(int style);
+    int spectrum_style_at(int pos);           // the style at a place of the list
+    const char *spectrum_group_name(int pos); // what kind of styles stand there
     // needle positions (0..1024, see spectrum::vu_pos) for the meter style
     void set_vu(int pos_l, int pos_r, bool peak_l, bool peak_r);
     void set_wave(const int16_t *samples, int n);                // oscilloscope
