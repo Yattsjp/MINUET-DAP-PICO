@@ -311,6 +311,15 @@ static void pause_watch()
         starving = true;
         t0 = last_round;
     }
+    // The time shown and the seek bar follow the clock: silence for lack of
+    // data does not count (the bar ran on past the end of the track)
+    if (playing && !seek && (u > last_underruns) && (bus_rate > 0))
+    {
+        static uint32_t rest = 0; // what is left below 1 ms
+        uint64_t t = (uint64_t)(u - last_underruns) * AUDIO_OUT_PERIOD_FRAMES * 1000 + rest;
+        play_start = play_start + (int)(t / bus_rate);
+        rest = (uint32_t)(t % bus_rate);
+    }
     last_underruns = u;
     if (starving && (!playing || (audio_out_buffered_frames() >= AUDIO_OUT_RING_FRAMES / 2)))
     {
