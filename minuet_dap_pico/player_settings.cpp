@@ -52,6 +52,25 @@ static string read_text_file(const string &name)
     return s;
 }
 
+// all lines of a text file of at most one sector (read_text_file: the first)
+static string read_text_lines(const string &name)
+{
+    FIL f;
+    UINT br = 0;
+    char text[513];
+    if (f_open(&f, settings_file(name).c_str(), FA_READ | FA_OPEN_EXISTING) != FR_OK)
+    {
+        return "";
+    }
+    if (f_read(&f, text, sizeof(text) - 1, &br) != FR_OK)
+    {
+        br = 0;
+    }
+    f_close(&f);
+    text[br] = 0;
+    return text;
+}
+
 static int read_number_file(const string &name, int def, int lo, int hi)
 {
     string s = read_text_file(name);
@@ -61,22 +80,23 @@ static int read_number_file(const string &name, int def, int lo, int hi)
 // Text: one whole 512 byte sector written over the existing file, the rest
 // filled with NUL. Recreating the file every time would free and allocate a
 // cluster: several FAT / directory writes instead of one data sector.
-static void write_text_file(const string &name, const string &text)
+static bool write_text_file(const string &name, const string &text)
 {
     static char sector[512];
     FIL f;
     UINT bw = 0;
     memset(sector, 0, sizeof(sector));
     memcpy(sector, text.data(), text.size() < sizeof(sector) - 1 ? text.size() : sizeof(sector) - 1);
-    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) == FR_OK)
+    if (f_open(&f, settings_file(name).c_str(), FA_WRITE | FA_OPEN_ALWAYS) != FR_OK)
     {
-        f_write(&f, sector, sizeof(sector), &bw);
-        if (f_size(&f) > sizeof(sector))
-        {
-            f_truncate(&f);
-        }
-        f_close(&f);
+        return false;
     }
+    bool ok = (f_write(&f, sector, sizeof(sector), &bw) == FR_OK) && (bw == sizeof(sector));
+    if (f_size(&f) > sizeof(sector))
+    {
+        f_truncate(&f);
+    }
+    return (f_close(&f) == FR_OK) && ok;
 }
 
 // Numbers: a fixed 8 byte record over the existing file
@@ -178,8 +198,27 @@ static string dac_params_name()
     return "dac_params_" + name;
 }
 
+static bool ui_pending = false, ui_quiet = false, hw_pending = false, dac_pending = false;
+static UiSettings ui_pending_v;
+
+// what the card holds: nothing is written when a DAC screen was only looked at
+static bool dac_saved_known = false;
+static int dac_saved_filter = -1;
+static int dac_saved_params[DAC_PARAM_MAX] = {0};
+
+static void dac_settings_on_card()
+{
+    dac_saved_known = true;
+    dac_saved_filter = digital_filter;
+    memcpy(dac_saved_params, dac_param_values, sizeof(dac_saved_params));
+}
+
 void read_digital_filter()
 {
+    if (dac_pending)
+    {
+        return; // changed while music played, not written yet: the card is older
+    }
     int filters = dac1->get_digital_filter_num();
     if (filters > 0)
     {
@@ -201,31 +240,43 @@ void read_digital_filter()
         }
         f_close(&f);
     }
+    dac_settings_on_card();
 }
 
-void write_digital_filter()
+static bool write_digital_filter()
 {
+    bool ok = true;
     if (dac1->get_digital_filter_num() > 0)
     {
-        write_number_file(dac1->get_digital_filter_text_name(), digital_filter);
+        ok = write_number_file(dac1->get_digital_filter_text_name(), digital_filter);
     }
     int n = dac1->get_param_num();
     FIL f;
-    if (n > 0 && f_open(&f, settings_file(dac_params_name()).c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+    if (n > 0)
     {
+        if (f_open(&f, settings_file(dac_params_name()).c_str(), FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        {
+            return false;
+        }
         string text;
         for (int i = 0; i < n && i < DAC_PARAM_MAX; i++)
         {
             text += to_string(dac_param_values[i]) + "\n";
         }
         UINT bw = 0;
-        f_write(&f, text.data(), text.size(), &bw);
-        f_close(&f);
+        ok = (f_write(&f, text.data(), text.size(), &bw) == FR_OK) && (bw == text.size()) && ok;
+        ok = (f_close(&f) == FR_OK) && ok;
     }
+    if (ok)
+    {
+        dac_settings_on_card();
+    }
+    return ok;
 }
 
 void apply_dac_settings()
 {
+    I2cLock lock;
     if (digital_filter >= 0)
     {
         dac1->set_digital_filter(digital_filter);
@@ -277,7 +328,7 @@ void ui_settings_load(UiSettings *u)
     u->crossfeed = read_number_file("crossfeed.txt", u->crossfeed, 0, 3);
     u->loudness = read_number_file("loudness.txt", u->loudness, 0, 3);
     // custom bands: one line each, "type Hz 0.1dB Qx100"
-    string t = read_text_file("eq_custom.txt");
+    string t = read_text_lines("eq_custom.txt");
     const char *c = t.c_str();
     for (int i = 0; i < MINUET_EQ_BANDS && *c; i++)
     {
@@ -306,7 +357,7 @@ void ui_settings_load(UiSettings *u)
 }
 
 // only the files whose value changed are written
-void ui_settings_save(const UiSettings &u)
+bool ui_settings_save(const UiSettings &u)
 {
     static UiSettings on_card;
     static bool known = false;
@@ -316,6 +367,7 @@ void ui_settings_save(const UiSettings &u)
         known = true;
     }
     f_mkdir(pmp_path.c_str());
+    bool ok = true;
     struct
     {
         const char *name;
@@ -338,7 +390,7 @@ void ui_settings_save(const UiSettings &u)
     {
         if (e.value != e.old)
         {
-            write_number_file(e.name, e.value);
+            ok = write_number_file(e.name, e.value) && ok;
         }
     }
     if (memcmp(u.eq_band, on_card.eq_band, sizeof(u.eq_band)) != 0)
@@ -350,9 +402,13 @@ void ui_settings_save(const UiSettings &u)
             snprintf(line, sizeof(line), "%d %d %d %d\n", u.eq_band[i][0], u.eq_band[i][1], u.eq_band[i][2], u.eq_band[i][3]);
             t += line;
         }
-        write_text_file("eq_custom.txt", t);
+        ok = write_text_file("eq_custom.txt", t) && ok;
     }
-    on_card = u;
+    if (ok)
+    {
+        on_card = u; // else all of it is tried again with the next change
+    }
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -378,13 +434,15 @@ void hardware_settings_load()
     }
 }
 
-void hardware_settings_save()
+static bool hardware_settings_save()
 {
+    bool ok = true;
     f_mkdir(pmp_path.c_str());
     for (int i = 0; i < hw_settings_num; i++)
     {
-        write_number_file(hw_setting_files[i], hw_settings[i]);
+        ok = write_number_file(hw_setting_files[i], hw_settings[i]) && ok;
     }
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -439,12 +497,10 @@ void player_state_save_now()
     }
 }
 
-static bool ui_pending = false, hw_pending = false, dac_pending = false;
-static UiSettings ui_pending_v;
-
-void settings_save_later_ui(const UiSettings &u)
+void settings_save_later_ui(const UiSettings &u, bool quiet)
 {
     ui_pending_v = u;
+    ui_quiet = quiet && (ui_quiet || !ui_pending);
     ui_pending = sd_status;
 }
 
@@ -455,12 +511,18 @@ void settings_save_later_hw()
 
 void settings_save_later_dac()
 {
+    if (dac_saved_known && (digital_filter == dac_saved_filter) &&
+        (memcmp(dac_saved_params, dac_param_values, sizeof(dac_saved_params)) == 0))
+    {
+        dac_pending = false;
+        return;
+    }
     dac_pending = sd_status;
 }
 
 bool settings_pending()
 {
-    return ui_pending || hw_pending || dac_pending;
+    return (ui_pending && !ui_quiet) || hw_pending || dac_pending;
 }
 
 // core1, every loop: saves when nothing plays (paused / stopped)
@@ -520,24 +582,26 @@ void player_state_service()
     if (ui_pending)
     {
         ui_pending = false;
+        if (ui_quiet)
+        {
+            ui_settings_save(ui_pending_v); // the view of the player: no dialog
+            return;
+        }
         settings_saving_notify(false);
-        ui_settings_save(ui_pending_v);
-        settings_saving_notify(true);
+        settings_saving_notify(true, ui_settings_save(ui_pending_v));
         return;
     }
     if (hw_pending)
     {
         hw_pending = false;
         settings_saving_notify(false);
-        hardware_settings_save();
-        settings_saving_notify(true);
+        settings_saving_notify(true, hardware_settings_save());
         return;
     }
     if (dac_pending)
     {
         dac_pending = false;
         settings_saving_notify(false);
-        write_digital_filter(); // filter + parameters
-        settings_saving_notify(true);
+        settings_saving_notify(true, write_digital_filter()); // filter + parameters
     }
 }

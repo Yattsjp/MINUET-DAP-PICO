@@ -136,7 +136,7 @@ uint8_t pcm512x::get_bck_divider(uint8_t bit, uint32_t freq)
     {
         bit = 32;
     }
-    if (freq % 48000 == 0)
+    if (rate_is_48k_family(freq))
     {
         div = 32 * 48000 * 8 * 2 / (bit * freq * 2);
     }
@@ -160,7 +160,7 @@ void pcm512x::set_bit_freq(uint8_t bit, uint32_t freq)
     write_i2c(dac_i2c_port, dac_address, 86, 0b001000);
 
     // select mclk
-    if (freq % 48000 == 0) // 48k
+    if (rate_is_48k_family(freq)) // 48k
     {
         //gpio 3,4 output
         write_i2c(dac_i2c_port, dac_address, 86, 0b001100);
@@ -178,7 +178,7 @@ void pcm512x::set_bit_freq(uint8_t bit, uint32_t freq)
     write_i2c(dac_i2c_port, dac_address, 29, 0b11);
 
     // osr clock divider = 8
-    write_i2c(dac_i2c_port, dac_address, 30, (32 / ((int)(freq / 44100))) - 1);
+    write_i2c(dac_i2c_port, dac_address, 30, (32 / ((freq < 88200) ? 1 : (int)(freq / 44100))) - 1);
 
     // BCK divider
     write_i2c(dac_i2c_port, dac_address, 32, (get_bck_divider(bit, freq) - 1));

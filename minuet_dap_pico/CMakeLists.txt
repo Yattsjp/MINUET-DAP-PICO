@@ -64,8 +64,9 @@ endif()
 #   standard model (RP2040 only; a separate image, the player is unchanged):
 #   diag/es9039_diag.cpp replaces the I2C functions of pico_i2c.cpp with
 #   time-limited ones and runs the Si5351A / ES9039 code of the player
+#   (not built by default: make MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG)
 if(NOT PICO_PLATFORM MATCHES "^rp2350")
-  add_executable(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG
+  add_executable(MINUET_DAP_PICO_PPDZ_ES9039SPRO_DIAG EXCLUDE_FROM_ALL
           diag/es9039_diag.cpp
           Si5351/si5351.cpp
           DAC/es9039.cpp

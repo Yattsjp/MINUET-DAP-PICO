@@ -106,6 +106,17 @@ volatile bool decoder_begin_ok = false;
 // the volume is not restored before this time (after a clock change)
 uint32_t volume_hold_until = 0;
 
+// The DAC first (it stops driving BCK / LRCK when it is no longer the I2S
+// master), then the clock generator, then the DAC on the new clocks
+static void change_clocks(uint32_t rate)
+{
+    I2cLock lock;
+    dac1->set_bit_freq(32, rate); // the bus always carries 32-bit slots
+    set_si5351(rate);
+    sleep_ms(50);
+    dac1->after_clock_change();
+}
+
 // new sample rate: let the queued audio finish, then change the clocks
 static void restart_bus(uint32_t rate)
 {
@@ -131,10 +142,7 @@ static void restart_bus(uint32_t rate)
     change_volume(0);
     volume_pre = 0;
     audio_out_stop(); // the data line is held low
-    dac1->set_bit_freq(32, rate); // the bus always carries 32-bit slots
-    set_si5351(rate);
-    sleep_ms(50);
-    dac1->after_clock_change();
+    change_clocks(rate);
     audio_out_start(prefill_frames);
     // zeros on the new clocks (the DMA plays silence until the prefill is
     // reached) while the DAC locks; the volume comes back right after
@@ -156,12 +164,8 @@ void service_clock_request()
     uint32_t r = bus_rate ? bus_rate : 44100;
     if (!audio_out_running())
     {
-        // nothing playing: only the clocks (DAC first when it stops driving
-        // BCK / LRCK, then the generator, then the DAC as master)
-        dac1->set_bit_freq(32, r);
-        set_si5351(r);
-        sleep_ms(50);
-        dac1->after_clock_change();
+        // nothing playing: only the clocks
+        change_clocks(r);
         return;
     }
     restart_bus(r);

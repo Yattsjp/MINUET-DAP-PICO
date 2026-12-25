@@ -27,6 +27,19 @@
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "pico/binary_info.h"
+#include "pico/mutex.h"
+
+auto_init_recursive_mutex(i2c_mutex);
+
+void i2c_lock()
+{
+    recursive_mutex_enter_blocking(&i2c_mutex);
+}
+
+void i2c_unlock()
+{
+    recursive_mutex_exit(&i2c_mutex);
+}
 
 void setup_i2c(uint8_t sda, uint8_t scl, i2c_inst_t i2c_port)
 {
@@ -69,6 +82,7 @@ static int i2c_result(i2c_inst_t *port, int ret)
 
 int read_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t* data)
 {
+    I2cLock lock;
     int bw = i2c_result(&i2c_port, i2c_write_timeout_us(&i2c_port, i2c_address, &reg, 1, true, i2c_timeout_us));
     if (bw != 1)
     {
@@ -80,6 +94,7 @@ int read_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t* dat
 
 int write_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t value)
 {
+    I2cLock lock;
     uint8_t reg_data[2];
     reg_data[0] = reg;
     reg_data[1] = value;
@@ -89,6 +104,7 @@ int write_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t val
 
 int write_i2c_multi(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t *value, int num)
 {
+    I2cLock lock;
     int bw = i2c_result(&i2c_port, i2c_write_timeout_us(&i2c_port, i2c_address, value, num, false,
                                                         i2c_timeout_us + i2c_timeout_byte_us * (uint32_t)num));
     return bw;
@@ -96,13 +112,16 @@ int write_i2c_multi(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t *value, in
 
 vector<uint8_t> i2c_bus_scan(i2c_inst_t i2c_port)
 {
+    I2cLock lock;
     vector<uint8_t> i2c_devices;
     for (int addr = 0; addr < 128; addr++)
     {
         uint8_t read_data;
         if (((addr & 0x78) != 0) && ((addr & 0x78) != 0x78))
         {
-            int ret = i2c_read_timeout_us(&i2c_port, addr, &read_data, 1, false, 1000);
+            // (after a time-out the I2C block is set up again, else the
+            // addresses after it are not found either)
+            int ret = i2c_result(&i2c_port, i2c_read_timeout_us(&i2c_port, addr, &read_data, 1, false, 1000));
             if (ret == 1)
             {
                 i2c_devices.push_back(addr);

@@ -190,7 +190,6 @@ extern int digital_filter;
 #define DAC_PARAM_MAX 5
 extern int dac_param_values[DAC_PARAM_MAX];
 void read_digital_filter();
-void write_digital_filter();
 void apply_dac_settings();
 void set_si5351(uint32_t sample_rate); // master clock (Si5340 or Si5351A)
 void load_current_tag(); // caller holds track_mutex
@@ -227,16 +226,17 @@ struct UiSettings
                charge_hold == o.charge_hold;
     }
 };
-void settings_save_later_ui(const UiSettings &u);
+void settings_save_later_ui(const UiSettings &u, bool quiet = false); // quiet: no dialog
 void settings_save_later_hw();
 void settings_save_later_dac();
 // settings changed but not written yet (they are written when nothing plays)
 bool settings_pending();
-// core1: shows a dialog while the settings are written (false: starts, true: done)
-void settings_saving_notify(bool done);
+// core1: shows a dialog while the settings are written (false: starts, true:
+// done; ok: whether everything was written)
+void settings_saving_notify(bool done, bool ok = true);
 void player_state_save_now(); // core1: save while no track is playing
 void ui_settings_load(UiSettings *u); // core1
-void ui_settings_save(const UiSettings &u);
+bool ui_settings_save(const UiSettings &u);
 int usb_volume_load();       // core1: USB-DAC volume (default 50)
 bool usb_volume_save(int v); // core1: remember the USB-DAC volume (false: not written)
 
@@ -303,7 +303,6 @@ enum hw_setting_index
 extern int hw_settings[hw_settings_num];
 void hardware_settings_load();
 int hardware_setting_choices(int i); // choices of hardware setting i
-void hardware_settings_save();
 
 void status_bar_left_update(uint8_t play_mode);
 

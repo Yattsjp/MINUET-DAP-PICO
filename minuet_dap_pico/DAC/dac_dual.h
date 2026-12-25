@@ -74,8 +74,14 @@ public:
     void set_param(int i, int value) override
     {
         l->set_param(i, value);
-        r->set_param(i, value);
+        if (!l->param_first_chip_only(i)) // e.g. only one I2S master
+        {
+            r->set_param(i, value);
+        }
     }
+    string get_param_note(int i) override { return l->get_param_note(i); }
+    int get_param_order(int pos) override { return l->get_param_order(pos); }
+    bool bck_lrck_from_dac() override { return l->bck_lrck_from_dac(); }
 
     string get_param_value_str(int i, int value) override { return l->get_param_value_str(i, value); }
     void after_clock_change() override

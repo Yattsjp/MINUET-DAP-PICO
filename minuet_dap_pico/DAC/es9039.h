@@ -94,6 +94,7 @@ public:
     string get_param_note(int i) override;
     int get_param_order(int pos) override;
     bool bck_lrck_from_dac() override { return master_mode; }
+    bool param_first_chip_only(int i) override { return i == param_master; }
     void after_clock_change() override;
     void set_param(int i, int value) override;
 

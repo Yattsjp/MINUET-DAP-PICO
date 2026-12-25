@@ -1020,8 +1020,6 @@ static void player_volume_changed()
     }
 }
 
-static const char *mode_names[playing_mode_num] = {"通常再生", "1曲リピート", "フォルダリピート", "全曲リピート", "フォルダシャッフル", "全曲シャッフル"};
-
 bool is_audio_file(string file_to_check)
 {
     string e = codec_name(file_to_check);
@@ -1433,6 +1431,7 @@ static void dac_menu_change(int dir, int step)
     {
         int num = dac1->get_digital_filter_num();
         digital_filter = (digital_filter + dir + num) % num;
+        I2cLock lock;
         dac1->set_digital_filter(digital_filter);
     }
     else if (p < DAC_PARAM_MAX)
@@ -1447,6 +1446,7 @@ static void dac_menu_change(int dir, int step)
             v = dac1->get_param_max(p);
         }
         dac_param_values[p] = v;
+        I2cLock lock;
         dac1->set_param(p, v);
     }
     dac_menu_draw();
@@ -1474,7 +1474,7 @@ static uint32_t last_activity_ms = 0;
 // display settings kept on the card: saved (when nothing plays) if changed
 static UiSettings ui_saved;
 
-static void remember_ui()
+static void remember_ui(bool quiet = false)
 {
     UiSettings u;
     u.theme = ui::current_theme();
@@ -1501,7 +1501,7 @@ static void remember_ui()
     if (!(u == ui_saved))
     {
         ui_saved = u;
-        settings_save_later_ui(u);
+        settings_save_later_ui(u, quiet);
     }
 }
 static const int sys_volume_row = sys_spec_first + ui::spectrum_styles + 1;
@@ -3261,6 +3261,7 @@ static void quick_change(int dir)
     {
         int num = dac1->get_digital_filter_num();
         digital_filter = (digital_filter + dir + num) % num;
+        I2cLock lock;
         dac1->set_digital_filter(digital_filter);
         settings_save_later_dac();
         break;
@@ -3529,7 +3530,7 @@ static void player_keys(bool pocket)
     else if (k_press(k_lr))
     {
         g_player.next_view(now_ms(), time_info());
-        remember_ui();
+        remember_ui(true); // changed often: saved without the dialog
     }
 }
 
@@ -3752,8 +3753,7 @@ static void dac_menu_keys()
     }
     else if (k_press(k_ll))
     {
-        apply_dac_settings();
-        settings_save_later_dac();
+        settings_save_later_dac(); // the changes are in the DAC already
         go_home();
         notify_saving_later();
     }
@@ -3945,7 +3945,6 @@ static void keys_service()
             }
             else if (base == scr_dac)
             {
-                apply_dac_settings();
                 settings_save_later_dac();
             }
             go_home();
@@ -4069,7 +4068,7 @@ static void redraw_screen_now()
 
 // ---- dialog over the screen while the settings are written ----------------
 
-void settings_saving_notify(bool done)
+void settings_saving_notify(bool done, bool ok)
 {
     if (!display_on)
     {
@@ -4080,8 +4079,8 @@ void settings_saving_notify(bool done)
         ui::dialog_draw(ui::icon_sd, "保存中…", ui::col::accent);
         return;
     }
-    ui::dialog_draw(ui::icon_sd, "保存しました", ui::col::accent);
-    dialog_until = now_ms() + 1200;
+    ui::dialog_draw(ui::icon_sd, ok ? "保存しました" : "保存できません", ok ? ui::col::accent : ui::col::red);
+    dialog_until = now_ms() + (ok ? 1200 : 2500);
 }
 
 // a screen with changed settings was left while music plays: they are

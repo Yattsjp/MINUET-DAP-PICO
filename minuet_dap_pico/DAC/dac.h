@@ -46,6 +46,13 @@ enum dac_type
     dac_bd34301,
 };
 
+// master clock family of a sample rate: 24.576 MHz for 48 kHz and everything
+// that divides it (8, 12, 16, 24, 32 kHz, 96, 192), 22.5792 MHz for 44.1 kHz
+static inline bool rate_is_48k_family(uint32_t rate)
+{
+    return (rate % 4000) == 0;
+}
+
 // set by a DAC parameter that changes who makes BCK / LRCK; core0 sets the
 // clocks up again (player_engine.cpp)
 extern volatile bool dac_clock_reconfig_request;
@@ -95,6 +102,8 @@ public:
     // the DAC makes BCK / LRCK itself (master): the clock generator gives
     // the master clock only
     virtual bool bck_lrck_from_dac() { return false; }
+    // dual mono: a parameter that only one of the two chips may take
+    virtual bool param_first_chip_only(int i) { (void)i; return false; }
 
     virtual ~dac() = default;
 };

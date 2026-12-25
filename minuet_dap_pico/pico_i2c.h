@@ -33,6 +33,19 @@ using namespace std;
 
 void setup_i2c(uint8_t sda, uint8_t scl, i2c_inst_t i2c_port);
 i2c_inst_t get_i2c_port(uint8_t sda, uint8_t scl);
+// One I2C user at a time: core0 (volume, clocks) and core1 (DAC menu) both
+// write to the DAC. The functions here lock for one transfer; hold an I2cLock
+// over a sequence that must not be interrupted (recursive).
+void i2c_lock();
+void i2c_unlock();
+struct I2cLock
+{
+    I2cLock() { i2c_lock(); }
+    ~I2cLock() { i2c_unlock(); }
+    I2cLock(const I2cLock &) = delete;
+    I2cLock &operator=(const I2cLock &) = delete;
+};
+
 int read_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t* data);
 int write_i2c(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t reg, uint8_t value);
 int write_i2c_multi(i2c_inst_t i2c_port, uint8_t i2c_address, uint8_t *value, int num);

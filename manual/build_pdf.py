@@ -54,8 +54,6 @@ body { margin: 0; }
          justify-content: center; page-break-after: always; position: relative;
          background: linear-gradient(160deg, #0e2a2b 0%, #123c3a 55%, #12937e 140%); color: #fff; }
 .cover .brand { position: absolute; top: 14mm; left: 16mm; height: 9mm; }
-.cover .brand-old {
-                color: #9fdccf; }
 .cover h1 { font-size: 26pt; line-height: 1.15; margin: 0; letter-spacing: .02em; font-weight: 700; }
 .cover .sub { font-size: 13pt; margin-top: 3mm; color: #cfeee7; letter-spacing: .3em; }
 .cover .bar { width: 22mm; height: 1.2mm; background: #3ad1b4; margin: 8mm 0 6mm; border-radius: 1mm; }

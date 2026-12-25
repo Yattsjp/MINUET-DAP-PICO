@@ -39,7 +39,7 @@ static void si5351_outputs(uint32_t rate, bool external_board, bool mclk_only)
     }
     int lrck = (int)rate;
     int bck = (int)(rate * 64);
-    int mclk = (int)((rate % 48000 == 0) ? mclk_48k : mclk_44_1k);
+    int mclk = (int)(rate_is_48k_family(rate) ? mclk_48k : mclk_44_1k);
     if (mclk_only)
     {
         // the DAC is the I2S master: BCK / LRCK outputs off (high impedance)
@@ -66,6 +66,7 @@ static void si5351_outputs(uint32_t rate, bool external_board, bool mclk_only)
 // Master clock for `sample_rate` (0 = off)
 void set_si5351(uint32_t sample_rate)
 {
+    I2cLock lock; // no other I2C access while the clocks (and pins) change
     bool dac_is_master = (dac1 != NULL) && (dac1->get_dac() == dac_pcm512x);
 
     si5340_set_mclk_44k(mclk_44_1k);

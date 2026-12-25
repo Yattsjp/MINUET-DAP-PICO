@@ -165,9 +165,11 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         MSNA_P2 = 128 * pll_b - pll_c * (int)(128 * pll_b / pll_c);
         MSNA_P3 = pll_c;
 
+        // the R divider has 3 bits (1 .. 128): the rest is left to the
+        // MultiSynth (up to 2048), needed for LRCK at 24 kHz and below
         MS0_P1 = 128 * div_a * clock_div[0] - 512;
         int div_2x = 1;
-        while ((MS0_P1 > (1 << 16)) || (div_a * clock_div[0] / div_2x > 254))
+        while ((R[0] < 7) && ((MS0_P1 > (1 << 16)) || (div_a * clock_div[0] / div_2x > 254)))
         {
             R[0]++;
             div_2x *= 2;
@@ -175,7 +177,7 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         }
         MS1_P1 = 128 * div_a * clock_div[1] - 512;
         div_2x = 1;
-        while ((MS1_P1 > (1 << 16)) || (div_a * clock_div[1] / div_2x > 254))
+        while ((R[1] < 7) && ((MS1_P1 > (1 << 16)) || (div_a * clock_div[1] / div_2x > 254)))
         {
             R[1]++;
             div_2x *= 2;
@@ -183,7 +185,7 @@ bool si5351_set_clock(i2c_inst_t i2c_port, uint8_t i2c_address, int clock0, int 
         }
         MS2_P1 = 128 * div_a * clock_div[2] - 512;
         div_2x = 1;
-        while ((MS2_P1 > (1 << 16)) || (div_a * clock_div[2] / div_2x > 254))
+        while ((R[2] < 7) && ((MS2_P1 > (1 << 16)) || (div_a * clock_div[2] / div_2x > 254)))
         {
             R[2]++;
             div_2x *= 2;

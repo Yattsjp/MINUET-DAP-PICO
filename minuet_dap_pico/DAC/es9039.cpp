@@ -164,7 +164,7 @@ void es9039::unmute()
 // master mode: BCK = MCLK / (MASTER_BCK_DIV + 1) = 64 fs (32-bit slots)
 void es9039::write_master_divider()
 {
-    uint32_t mclk = (rate % 48000 == 0) ? mclk_48k : mclk_44_1k;
+    uint32_t mclk = rate_is_48k_family(rate) ? mclk_48k : mclk_44_1k;
     uint32_t div = (rate > 0) ? mclk / (rate * 64) : 8;
     if (div < 1)
     {
