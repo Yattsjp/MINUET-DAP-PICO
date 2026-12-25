@@ -126,6 +126,8 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
         }
         else if (i2c_devices[i] >= 0x10 && i2c_devices[i] <= 0x13) // AK449X
         {
+            uint8_t c2 = 0; // Control 2 as found (shown on the info screen)
+            read_i2c(i2c_port, i2c_devices[i], 0x01, &c2);
             if (ak4191::detect(i2c_port, i2c_devices[i]))
             {
                 if (register_dac(i2c_device_data, dac_ak4191, i2c_devices[i]))
@@ -140,7 +142,7 @@ void get_i2c_devices(i2c_inst_t i2c_port, uint8_t* i2c_device_data, bool i2c_bus
                 dac_data_string[8] = "         AK449X : ";
             }
 
-            sprintf(str_addr_hex, "0x%x ", i2c_devices[i]);
+            sprintf(str_addr_hex, "0x%x(%02x) ", i2c_devices[i], c2);
             dac_data_string[8] += str_addr_hex;
         }
         else if (i2c_devices[i] >= 0x1C && i2c_devices[i] <= 0x1F) // BD34352 / BD34301

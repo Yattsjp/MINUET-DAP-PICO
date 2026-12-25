@@ -141,6 +141,7 @@ bool es9038q2m::set_mono(int ch)
     uint8_t reg2 = 0;
     read_i2c(dac_i2c_port, dac_address, 2, &reg2);
     uint8_t sel = (ch == 0) ? 0b00 : 0b01;
+    mono_ch = sel;
     reg2 = (uint8_t)((reg2 & 0xF0) | (sel << 2) | sel);
     write_i2c(dac_i2c_port, dac_address, 2, reg2);
     return true;
@@ -148,6 +149,10 @@ bool es9038q2m::set_mono(int ch)
 
 void es9038q2m::set_param(int i, int value)
 {
+    if ((mono_ch >= 0) && ((i >= 2) != (mono_ch == 1)))
+    {
+        return; // the value of the other chip
+    }
     if (value < -32768)
     {
         value = -32768;
@@ -157,7 +162,7 @@ void es9038q2m::set_param(int i, int value)
         value = 32767;
     }
     uint16_t v = (uint16_t)(int16_t)value;
-    uint8_t reg = (i == 0) ? 22 : 24;
+    uint8_t reg = (i & 1) ? 24 : 22;
     write_i2c(dac_i2c_port, dac_address, reg, (uint8_t)(v & 0xFF));
     write_i2c(dac_i2c_port, dac_address, reg + 1, (uint8_t)(v >> 8));
 }

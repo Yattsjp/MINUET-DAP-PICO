@@ -79,6 +79,7 @@ public:
             r->set_param(i, value);
         }
     }
+    int get_param_left_of(int i) override { return l->get_param_left_of(i); }
     string get_param_note(int i) override { return l->get_param_note(i); }
     int get_param_order(int pos) override { return l->get_param_order(pos); }
     bool bck_lrck_from_dac() override { return l->bck_lrck_from_dac(); }

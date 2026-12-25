@@ -262,6 +262,7 @@ dac_type es9039::get_dac()
 bool es9039::set_mono(int ch)
 {
     uint8_t slot = (ch == 0) ? 0 : 1;
+    mono_ch = slot;
     if (chip == es9039spro_variant)
     {
         // [6:5] line = DATA2 (default), [4:0] slot
@@ -283,10 +284,14 @@ string es9039::get_param_name(int i)
     {
     case param_master:
         return "I2S clock";
-    case param_thd_c2:
-        return "THD C2";
-    case param_thd_c3:
-        return "THD C3";
+    case param_thd_c2_l:
+        return "THD C2 L";
+    case param_thd_c2_r:
+        return "THD C2 R";
+    case param_thd_c3_l:
+        return "THD C3 L";
+    case param_thd_c3_r:
+        return "THD C3 R";
     case param_sync:
         return "Clock mode";
     default:
@@ -347,7 +352,8 @@ string es9039::get_param_note(int i)
 // menu order: I2S clock, clock mode, DPLL, then the THD compensation
 int es9039::get_param_order(int pos)
 {
-    static const int order[param_count] = {param_master, param_sync, param_dpll_bw, param_thd_c2, param_thd_c3};
+    static const int order[param_count] = {param_master, param_sync, param_dpll_bw,
+                                           param_thd_c2_l, param_thd_c2_r, param_thd_c3_l, param_thd_c3_r};
     return (pos >= 0 && pos < param_count) ? order[pos] : pos;
 }
 
@@ -405,9 +411,18 @@ void es9039::set_param(int i, int value)
         value = 32767;
     }
     uint16_t v = (uint16_t)(int16_t)value;
-    uint8_t base = (i == 0) ? REG_THD_C2 : REG_THD_C3;
+    bool right = (get_param_left_of(i) >= 0);
+    bool c2 = (i == param_thd_c2_l) || (i == param_thd_c2_r);
+    uint8_t base = c2 ? REG_THD_C2 : REG_THD_C3;
     for (uint8_t ch = 0; ch < channels; ch++)
     {
+        // CH1, 3, 5, 7 are the left channel and CH2, 4, 6, 8 the right one;
+        // in dual mono all channels of a chip are its side
+        bool ch_right = (mono_ch >= 0) ? (mono_ch == 1) : ((ch & 1) != 0);
+        if (ch_right != right)
+        {
+            continue;
+        }
         // multi-byte registers: LSB first, latched when the MSB is written
         write(base + ch * 2, (uint8_t)(v & 0xFF));
         write(base + ch * 2 + 1, (uint8_t)(v >> 8));

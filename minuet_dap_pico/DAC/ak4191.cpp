@@ -54,9 +54,14 @@ ak4191::ak4191(uint32_t mclk_44k)
 
 bool ak4191::detect(i2c_inst_t port, uint8_t address)
 {
-    // AK4191 and AK449x share the address range. The AK4191 needs 0x21 in
-    // register 10H and keeps it; the value read before is restored when
-    // the chip does not hold it.
+    // AK4191 and AK449x share the address range.
+    //   Control 2 (01H) after power on: AK449x 0x22, AK4191 0x12. In the
+    //   AK449x the driver sets bit 7, which is always 0 on the AK4191.
+    //   0x2x is also the "super slow" filter of an AK4191 that was set up
+    //   before (the Pico restarted, the DAC did not): then 10H holds 0x21.
+    // Only a chip that is still not known is tried with a write: the AK4191
+    // keeps 0x21 in 10H. (The AK4497 keeps it too, so this alone took an
+    // AK4497 for an AK4191; its 0AH = 0x02 clears the PW bit there: power off.)
     uint8_t before = 0, after = 0, c2 = 0;
     if (read_i2c(port, address, 0x10, &before) < 0)
     {
@@ -66,6 +71,10 @@ bool ak4191::detect(i2c_inst_t port, uint8_t address)
     if ((c2 & 0xC0) != 0) // Control 2 bits 7:6 are always 0 on the AK4191
     {
         return false;
+    }
+    if ((before != 0x21) && ((c2 & 0x38) == 0x20))
+    {
+        return false; // the power on value of the AK449x
     }
     write_i2c(port, address, 0x10, 0x21);
     read_i2c(port, address, 0x10, &after);
@@ -81,6 +90,16 @@ void ak4191::write(uint8_t r, uint8_t v)
 {
     reg[r] = v;
     write_i2c(dac_i2c_port, dac_address, r, v);
+}
+
+// Control 6 (08H): MCLK range, clock output for the DAC behind it, PLL.
+// MCLKO gives 11.2896 / 12.288 MHz, the same frequency as BCKO (OSR = 0),
+// which the AK4498EX data sheet asks for ("BCK and MCLK must be the same
+// frequency"). Boards that do not use the pin are not affected.
+uint8_t ak4191::control6(bool pll) const
+{
+    uint8_t mckdv = (mcks == 0b01) ? 1 : 0; // 22.5792 / 24.576 MHz: half
+    return (uint8_t)((1 << 5) | (mckdv << 4) | (mcks << 2) | (pll ? 1 : 0));
 }
 
 void ak4191::set_dac_address(uint8_t address)
@@ -106,7 +125,7 @@ void ak4191::reset_leave()
 void ak4191::setup()
 {
     write(0x10, 0x21);                         // required value
-    write(0x08, (uint8_t)(mcks << 2));         // MCLK range, PLL off
+    write(0x08, control6(false));              // MCLK range, MCLKO, PLL off
     write(0x00, 0b111 << 1);                   // 32-bit I2S, RSTN = 0
     write(0x01, 0x12 | 0x01);                  // SD filter, de-emphasis off, soft mute
     write(0x03, 0x00);                         // ATT: mute until the volume is set
@@ -114,7 +133,7 @@ void ak4191::setup()
     write(0x05, 0x00);                         // stereo, slave
     write(0x0A, 0x02);                         // OSTME: stereo modulator output
     apply_modulator();                         // OBIT / DSMSEL / GC
-    write(0x08, (uint8_t)((mcks << 2) | 0x01)); // PMPLL = 1
+    write(0x08, control6(true));               // PMPLL = 1
     sleep_ms(6);                               // PLL settles (>= 5 ms)
     reset_leave();
     unmute();
@@ -162,12 +181,12 @@ void ak4191::set_bit_freq(uint8_t bit, uint32_t freq)
     (void)bit;
     (void)freq;
     reset_enter();
-    write(0x08, (uint8_t)(mcks << 2));
+    write(0x08, control6(false));
 }
 
 void ak4191::after_clock_change()
 {
-    write(0x08, (uint8_t)((mcks << 2) | 0x01));
+    write(0x08, control6(true));
     sleep_ms(6);
     reset_leave();
 }

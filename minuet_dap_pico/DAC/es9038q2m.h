@@ -34,6 +34,7 @@ private:
     uint8_t dac_address = 0x48;
     i2c_inst_t dac_i2c_port = *i2c0;
     uint8_t reg7 = 0x00; // filter shape + mute
+    int mono_ch = -1;    // dual mono: 0 = this chip is left, 1 = right
     const string digital_filter_text = "digital_filter_ES9038Q2M.txt";
     static const uint8_t digital_filter_num = 7;
     // filter_shape codes (101 is reserved)
@@ -64,8 +65,16 @@ public:
 
     bool set_mono(int ch);
     bool can_mono() { return true; }
-    int get_param_num() { return 2; }
-    string get_param_name(int i) { return (i == 0) ? "THD C2" : "THD C3"; }
+    // one C2 / C3 for the whole chip: left and right can be set separately
+    // only with two chips (dual mono). 0 / 1: C2 / C3 (left), 2 / 3: right
+    int get_param_num() { return (mono_ch >= 0) ? 4 : 2; }
+    string get_param_name(int i)
+    {
+        string name = (i & 1) ? "THD C3" : "THD C2";
+        return (mono_ch < 0) ? name : name + ((i >= 2) ? " R" : " L");
+    }
+    int get_param_order(int pos) override { return (mono_ch < 0) ? pos : ((pos & 1) << 1) | (pos >> 1); }
+    int get_param_left_of(int i) override { return (i >= 2) ? i - 2 : -1; }
     int get_param_min(int i) { (void)i; return -32768; }
     int get_param_max(int i) { (void)i; return 32767; }
     void set_param(int i, int value);

@@ -74,15 +74,18 @@ public:
 
     bool set_mono(int ch) override;
     bool can_mono() override { return true; }
-    // 0 / 1: THD compensation C2 / C3, 2: clock mode (0 ASYNC, 1 SYNC),
-    // 3: DPLL bandwidth (1..15, used in ASYNC mode)
+    // THD compensation C2 / C3 (left, right), clock mode (0 ASYNC, 1 SYNC),
+    // DPLL bandwidth (1..15, used in ASYNC mode), I2S master. This is the
+    // order in the settings file: new ones go to the end.
     enum
     {
-        param_thd_c2,
-        param_thd_c3,
+        param_thd_c2_l,
+        param_thd_c3_l,
         param_sync,
         param_dpll_bw,
         param_master,
+        param_thd_c2_r,
+        param_thd_c3_r,
         param_count
     };
     int get_param_num() override { return param_count; }
@@ -93,6 +96,10 @@ public:
     string get_param_value_str(int i, int value) override;
     string get_param_note(int i) override;
     int get_param_order(int pos) override;
+    int get_param_left_of(int i) override
+    {
+        return (i == param_thd_c2_r) ? param_thd_c2_l : (i == param_thd_c3_r) ? param_thd_c3_l : -1;
+    }
     bool bck_lrck_from_dac() override { return master_mode; }
     bool param_first_chip_only(int i) override { return i == param_master; }
     void after_clock_change() override;
@@ -104,6 +111,7 @@ private:
     bool sync_mode = false;
     uint8_t dpll_bw = 4;
     bool master_mode = false;
+    int mono_ch = -1; // dual mono: 0 = this chip is left, 1 = right
     uint32_t rate = 44100;
     void write_master_divider();
     uint8_t sys_mode_value() const { return sync_mode ? 0xF1 : 0xB1; }

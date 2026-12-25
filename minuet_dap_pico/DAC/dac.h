@@ -104,6 +104,9 @@ public:
     virtual bool bck_lrck_from_dac() { return false; }
     // dual mono: a parameter that only one of the two chips may take
     virtual bool param_first_chip_only(int i) { (void)i; return false; }
+    // a right channel parameter: the index of the left one it belongs to
+    // (settings saved before the channels were separate have only that one)
+    virtual int get_param_left_of(int i) { (void)i; return -1; }
 
     virtual ~dac() = default;
 };

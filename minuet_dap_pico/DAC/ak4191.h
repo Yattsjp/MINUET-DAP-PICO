@@ -76,6 +76,7 @@ private:
     int mono_ch = 0;
 
     void write(uint8_t r, uint8_t v);
+    uint8_t control6(bool pll) const;
     void reset_enter();  // RSTN = 0
     void reset_leave();  // RSTN = 1
     void apply_modulator();

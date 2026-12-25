@@ -234,9 +234,19 @@ void read_digital_filter()
     if (n > 0 && f_open(&f, settings_file(dac_params_name()).c_str(), FA_READ | FA_OPEN_EXISTING) == FR_OK)
     {
         char line[32];
-        for (int i = 0; i < n && i < DAC_PARAM_MAX && f_gets(line, sizeof(line), &f); i++)
+        int i = 0;
+        for (; i < n && i < DAC_PARAM_MAX && f_gets(line, sizeof(line), &f); i++)
         {
             dac_param_values[i] = parse_int(line, dac1->get_param_default(i), dac1->get_param_min(i), dac1->get_param_max(i));
+        }
+        for (; i < n && i < DAC_PARAM_MAX; i++)
+        {
+            // an older file: one value was used for both channels
+            int left = dac1->get_param_left_of(i);
+            if (left >= 0)
+            {
+                dac_param_values[i] = dac_param_values[left];
+            }
         }
         f_close(&f);
     }
