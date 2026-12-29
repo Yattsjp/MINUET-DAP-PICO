@@ -27,6 +27,7 @@ distributed, this file and the licenses/ folder should go with it.
 | pngle (kikuchan) | PNG album art | MIT | licenses/pngle_MIT.txt |
 | miniz inflate (Rich Geldreich), part of pngle | PNG album art | public domain (Unlicense) | licenses/miniz_public_domain.txt |
 | Shinonome font | text | public domain | licenses/shinonome_font_public_domain.txt |
+| Noto Serif JP SemiBold (Adobe / Google), as bitmaps in `minuet_dap_pico/ui/lyrics_font.h` | lyrics view | SIL Open Font License 1.1 | licenses/NotoSerifJP_OFL-1.1.txt |
 
 The libFLAC / Opus / Ogg / Helix AAC sources are taken from the ESP8266Audio
 port (fetched by `scripts/setup_deps.sh`). **The GPL parts of ESP8266Audio

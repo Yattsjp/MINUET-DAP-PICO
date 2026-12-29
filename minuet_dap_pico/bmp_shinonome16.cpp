@@ -58,3 +58,8 @@ bool shinonome16_wide(int index)
 {
     return __font_widths__[index] != 8;
 }
+
+uint16_t shinonome16_code(int index)
+{
+    return (uint16_t)__font_index__[index];
+}

@@ -262,7 +262,7 @@ namespace ui
 
     const char *view_name(ViewMode m)
     {
-        static const char *n[view_modes] = {"標準表示", "ジャケット拡大", "ジャケットのみ", "文字情報", "スペクトラム"};
+        static const char *n[view_modes] = {"標準表示", "ジャケット拡大", "ジャケットのみ", "文字情報", "スペクトラム", "歌詞"};
         return n[m < view_modes ? m : 0];
     }
 
@@ -291,6 +291,7 @@ namespace ui
         toast_on = false;
         auto_switch_done = false;
         large = false;
+        lyrics_ready = false;
         layout(now, tm);
     }
 
@@ -346,6 +347,10 @@ namespace ui
             spec_style = style;
         }
         vmode = (mode >= 0 && mode < view_modes) ? (ViewMode)mode : view_standard;
+        if (vmode == view_lyrics && !lyrics_size_v)
+        {
+            vmode = view_standard;
+        }
         if ((vmode == view_spectrum) && !(spec_mask & (1u << spec_style)))
         {
             int n = next_style(spec_mask, -1);
@@ -386,7 +391,13 @@ namespace ui
                 return;
             }
         }
-        vmode = (ViewMode)((vmode + 1) % view_modes);
+        // lyrics come before the spectrum with its many styles
+        static const uint8_t next[view_modes] = {view_large, view_art, view_text, view_lyrics, view_standard, view_spectrum};
+        vmode = (ViewMode)next[vmode];
+        if (vmode == view_lyrics && !lyrics_size_v)
+        {
+            vmode = view_spectrum;
+        }
         if (vmode == view_spectrum)
         {
             int n = next_style(spec_mask, -1);
@@ -746,13 +757,59 @@ namespace ui
         });
     }
 
+    // ---- work area -----------------------------------------------------------
+    // what the spectrum styles keep between frames; the lyrics view uses the
+    // same memory (the two are never shown together)
+    struct Particle
+    {
+        int16_t x, y, vx, vy; // 1/16 px
+        uint8_t life, hue;
+    };
+    static const int max_particles = 96;
+    struct Star
+    {
+        int8_t x, y;
+        uint8_t band;
+        uint16_t z; // distance, 1/16
+    };
+    static const int max_stars = 90;
+    struct SpectrumArea
+    {
+        int16_t wave[512];
+        uint8_t waterfall[55][32];
+        int8_t gonio_x[4][256], gonio_y[4][256];
+        uint8_t ridge[16][32];
+        Particle parts[max_particles];
+        uint8_t piano[26][48];
+        Star stars[max_stars];
+    };
+#if PICO_RP2040 || !defined(PICO_ON_DEVICE)
+    static const int work_bytes = sizeof(SpectrumArea);
+#else
+    static const int work_bytes = 24 * 1024; // room for longer lyrics
+#endif
+    alignas(8) static uint8_t work_area[work_bytes];
+    static SpectrumArea &spectrum_area = *(SpectrumArea *)work_area;
+    static bool work_is_lyrics = false;
+
+    static void work_for_spectrum()
+    {
+        if (work_is_lyrics)
+        {
+            work_is_lyrics = false;
+            lyrics_forget();
+            memset(work_area, 0, sizeof(work_area));
+        }
+    }
+
     // ---- data for the waveform / level meter styles ----------------------------
-    static int16_t wave_buf[512];
+    static int16_t (&wave_buf)[512] = spectrum_area.wave;
     static int wave_n = 0;
     static int lr_v[4] = {0, 0, 0, 0}; // rms l, rms r, peak l, peak r (0..1024)
 
     void set_wave(const int16_t *samples, int n)
     {
+        work_for_spectrum();
         wave_n = n > 512 ? 512 : n;
         for (int i = 0; i < wave_n; i++)
         {
@@ -793,7 +850,7 @@ namespace ui
     // 5: waterfall
     static const int wf_row_h = 3;
     static const int wf_rows = (spec_y1 - spec_y0) / wf_row_h;
-    static uint8_t wf[wf_rows][32];
+    static uint8_t (&wf)[wf_rows][32] = spectrum_area.waterfall;
 
     static uint16_t heat(int v)
     {
@@ -1043,11 +1100,13 @@ namespace ui
     // mid (L+R) up, side (L-R) across: a mono signal is a vertical line, wide
     // stereo a cloud; the last frames stay visible, fading out
     static const int gonio_pts = 256, gonio_frames = 4;
-    static int8_t gonio_x[gonio_frames][gonio_pts], gonio_y[gonio_frames][gonio_pts];
+    static int8_t (&gonio_x)[gonio_frames][gonio_pts] = spectrum_area.gonio_x;
+    static int8_t (&gonio_y)[gonio_frames][gonio_pts] = spectrum_area.gonio_y;
     static int gonio_head = 0;
 
     void set_stereo(const int16_t *mid, const int16_t *side, int n)
     {
+        work_for_spectrum();
         int peak = 1;
         for (int i = 0; i < n; i++)
         {
@@ -1103,7 +1162,7 @@ namespace ui
     // ---- 11: 3D spectrum (ridge lines) ---------------------------------------
     // the last frames as lines one behind the other; the newest in front
     static const int ridge_rows = 16;
-    static uint8_t ridge[ridge_rows][32];
+    static uint8_t (&ridge)[ridge_rows][32] = spectrum_area.ridge;
     static int ridge_head = 0;
 
     static void draw_ridges(const uint8_t *levels, int bands)
@@ -1154,13 +1213,7 @@ namespace ui
     // ---- 12: particles ---------------------------------------------------------
     // bursts from the centre on the beat (low bands); each band shoots its own
     // colour, louder = faster; a ring breathes with the bass
-    struct Particle
-    {
-        int16_t x, y, vx, vy; // 1/16 px
-        uint8_t life, hue;
-    };
-    static const int max_particles = 96;
-    static Particle parts[max_particles];
+    static Particle (&parts)[max_particles] = spectrum_area.parts;
     static uint32_t part_rng = 0x2545F491u;
     static int bass_avg = 0;
 
@@ -1469,7 +1522,7 @@ namespace ui
     // four octaves: the keys light with the band at their pitch, notes rise
     static const int piano_keys = 48;
     static const int piano_rows = 26;
-    static uint8_t piano_hist[piano_rows][piano_keys];
+    static uint8_t (&piano_hist)[piano_rows][piano_keys] = spectrum_area.piano;
     static int piano_head = 0;
 
     static bool is_black(int k)
@@ -1925,14 +1978,7 @@ namespace ui
     }
 
     // ---- 21: flight through the stars ------------------------------------------
-    struct Star
-    {
-        int8_t x, y;
-        uint8_t band;
-        uint16_t z; // distance, 1/16
-    };
-    static const int max_stars = 90;
-    static Star stars[max_stars];
+    static Star (&stars)[max_stars] = spectrum_area.stars;
 
     static void draw_warp(const uint8_t *levels, int bands)
     {
@@ -2193,6 +2239,7 @@ namespace ui
 
     void draw_spectrum(const uint8_t *levels, const uint8_t *peaks, int bands, int style)
     {
+        work_for_spectrum();
         int pitch = 216 / (bands > 0 ? bands : 1);
         int bw = pitch - 2;
         int x0 = (screen_w - pitch * bands) / 2 + 1;
@@ -2461,6 +2508,55 @@ namespace ui
         }
     }
 
+    void Player::set_lyrics_size(int size) // 0: no lyrics view
+    {
+        if (size != lyrics_size_v)
+        {
+            lyrics_size_v = size;
+            lyrics_ready = false; // the lines are broken again
+        }
+        if (!size && vmode == view_lyrics)
+        {
+            vmode = view_standard;
+        }
+    }
+
+    LyricsKind Player::load_lyrics(lyrics_read_fn read, void *ctx, lyrics_sjis_fn sjis)
+    {
+        if (!work_is_lyrics)
+        {
+            work_is_lyrics = true;
+        }
+        lyrics_forget();
+        lyrics_ready = true;
+        lyrics_shown = false;
+        return read ? lyrics_load(work_area, sizeof(work_area), read, ctx, sjis, info.title, info.artist, lyrics_size_v - 1)
+                    : lyrics_none;
+    }
+
+    void Player::lyrics_draw(const LyricsPulse &p, uint32_t now)
+    {
+        if (vmode != view_lyrics || !lyrics_ready)
+        {
+            return;
+        }
+        const int y1 = toast_on ? info_row_y : lyrics_y1;
+        if (lyrics_kind() != lyrics_none)
+        {
+            lyrics_frame(p, now, y1);
+        }
+        else if (!lyrics_shown)
+        {
+            lyrics_shown = true;
+            compose(lyrics_y0, y1, col::bg, [&](Canvas &c) {
+                icon(c, icon_note, 104, 62, 32, col::text3);
+                draw_str_center(c, screen_w / 2, 112, "歌詞ファイルがありません", 18, col::text2);
+                draw_str_center(c, screen_w / 2, 144, "曲と同じ名前の .lrc を", 16, col::text3);
+                draw_str_center(c, screen_w / 2, 164, "同じフォルダーに入れます", 16, col::text3);
+            });
+        }
+    }
+
     // ---- vinyl record (no artwork) ----------------------------------------------
     // Drawn once; while playing only the label is redrawn, rotated.
 
@@ -2663,6 +2759,18 @@ namespace ui
                 draw_text_row(r, 0);
             }
         }
+        else if (vmode == view_lyrics)
+        {
+            lyrics_shown = false;
+            if (!work_is_lyrics)
+            {
+                lyrics_ready = false;
+            }
+            if (lyrics_ready)
+            {
+                lyrics_redraw();
+            }
+        }
         else if (vmode == view_spectrum)
         {
             static const uint8_t zero[64] = {0};
@@ -2789,7 +2897,7 @@ namespace ui
         {
             return text_row_y0 + (text_rows - 1) * text_row_pitch;
         }
-        return has_info_row() ? info_row_y : detail_row_y[2];
+        return (has_info_row() || vmode == view_lyrics) ? info_row_y : detail_row_y[2];
     }
 
     void Player::toast_volume(int volume, uint32_t now)
@@ -2856,6 +2964,11 @@ namespace ui
         else if (has_info_row())
         {
             enter_item(item, now);
+        }
+        else if (vmode == view_lyrics)
+        {
+            lyrics_shown = false; // the row is part of the picture
+            lyrics_redraw();
         }
         else if (vmode == view_standard)
         {

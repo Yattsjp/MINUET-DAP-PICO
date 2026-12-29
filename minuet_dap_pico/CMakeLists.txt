@@ -27,6 +27,7 @@ set(MINUET_SOURCES
         ui/ui_gfx.cpp
         ui/ui_screens.cpp
         ui/spectrum.cpp
+        ui/lyrics.cpp
         usb_serial.c
         pico_i2c.cpp
         i2c_devices.cpp

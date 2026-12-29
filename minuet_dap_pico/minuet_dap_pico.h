@@ -220,6 +220,7 @@ struct UiSettings
     int tube = 0;         // 0 off .. 3 strong
     int bass = 0;
     int night = 0;
+    int lyrics = 2;       // lyrics view: 0 off, 1 small, 2 standard, 3 large
     int eq_band[MINUET_EQ_BANDS][4] = {}; // custom bands: type, Hz, 0.1 dB, Q x 100
     bool operator==(const UiSettings &o) const
     {
@@ -231,7 +232,7 @@ struct UiSettings
                view == o.view && spec_style == o.spec_style && display_off == o.display_off &&
                soft_volume == o.soft_volume && upsampling == o.upsampling && ups_filter == o.ups_filter &&
                charge_hold == o.charge_hold && tone_tilt == o.tone_tilt && vocal == o.vocal && width == o.width &&
-               tube == o.tube && bass == o.bass && night == o.night;
+               tube == o.tube && bass == o.bass && night == o.night && lyrics == o.lyrics;
     }
 };
 void settings_save_later_ui(const UiSettings &u, bool quiet = false); // quiet: no dialog

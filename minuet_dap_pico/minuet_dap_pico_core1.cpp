@@ -796,9 +796,8 @@ int draw_album_art()
 // ---------------------------------------------------------------------------
 // player screen
 // ---------------------------------------------------------------------------
-static ui::TimeInfo time_info()
+static int play_position_ms()
 {
-    ui::TimeInfo t;
     int ms;
     if (pause || !music_playing)
     {
@@ -808,7 +807,13 @@ static ui::TimeInfo time_info()
     {
         ms = (int)now_ms() - play_start;
     }
-    t.elapsed_s = ms < 0 ? 0 : ms / 1000;
+    return ms < 0 ? 0 : ms;
+}
+
+static ui::TimeInfo time_info()
+{
+    ui::TimeInfo t;
+    t.elapsed_s = play_position_ms() / 1000;
     t.duration_s = (int)duration;
     t.paused = pause && music_playing;
     t.seeking = seeking;
@@ -936,21 +941,11 @@ static void player_art_service()
     }
 }
 
-// spectrum view: analyse what is about to be played, ~25 frames / s
-static void spectrum_service()
+// analyses what is about to be played (spectrum.h); false: nothing plays
+static int16_t analysed_mid[spectrum::fft_n], analysed_side[spectrum::fft_n];
+
+static bool analyse_audio()
 {
-    static uint32_t last = 0;
-    static int16_t buf[spectrum::fft_n];
-    static int16_t side[spectrum::fft_n];
-    static bool idle_drawn = false;
-    uint32_t now = now_ms();
-    // the level meter (style 7) is updated more often: it should be quick
-    uint32_t interval = (g_player.spectrum_style() == 7) ? 25 : 40;
-    if ((now - last) < interval)
-    {
-        return;
-    }
-    last = now;
     uint32_t rate = bus_rate; // the ring holds audio at the bus rate (upsampled)
     uint32_t step = rate >= 176400 ? 4 : (rate >= 88200 ? 2 : 1);
     float g = audio_out_get_gain();
@@ -964,23 +959,45 @@ static void spectrum_service()
         comp = (f > 65536.0f * 4096.0f) ? 65536u * 4096u : (uint32_t)f;
     }
     bool have = music_playing && !pause && (g > 0.0f) && (rate > 0) &&
-                (audio_out_peek_mono(buf, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r, side, comp) ==
+                (audio_out_peek_mono(analysed_mid, spectrum::fft_n, step, &ms_l, &ms_r, &pk_l, &pk_r, analysed_side, comp) ==
                  (uint32_t)spectrum::fft_n);
     if (have)
     {
         spectrum::configure((int)(rate / step));
         const int gain_db = 0; // already compensated above
-        spectrum::analyze(buf, gain_db);
+        spectrum::analyze(analysed_mid, gain_db);
         spectrum::vu_update(ms_l, ms_r, gain_db);
         spectrum::lr_update(ms_l, ms_r, pk_l, pk_r, gain_db);
-        ui::set_wave(buf, spectrum::fft_n);
-        ui::set_stereo(buf, side, spectrum::fft_n);
-        idle_drawn = false;
     }
     else
     {
         spectrum::vu_decay();
         spectrum::lr_decay();
+    }
+    return have;
+}
+
+// spectrum view, ~25 frames / s
+static void spectrum_service()
+{
+    static uint32_t last = 0;
+    static bool idle_drawn = false;
+    uint32_t now = now_ms();
+    // the level meter (style 7) is updated more often: it should be quick
+    uint32_t interval = (g_player.spectrum_style() == 7) ? 25 : 40;
+    if ((now - last) < interval)
+    {
+        return;
+    }
+    last = now;
+    if (analyse_audio())
+    {
+        ui::set_wave(analysed_mid, spectrum::fft_n);
+        ui::set_stereo(analysed_mid, analysed_side, spectrum::fft_n);
+        idle_drawn = false;
+    }
+    else
+    {
         static const int16_t flat[2] = {0, 0};
         ui::set_wave(flat, 2);
         ui::set_stereo(flat, flat, 2);
@@ -1001,6 +1018,88 @@ static void spectrum_service()
         ui::set_transport(t.elapsed_s, t.duration_s, music_playing && !pause);
     }
     g_player.spectrum_frame(spectrum::levels(), spectrum::peaks(), spectrum::bands);
+}
+
+// ---- lyrics view ------------------------------------------------------------
+static int lyrics_read(void *ctx, uint32_t pos, uint8_t *buf, int n)
+{
+    FIL *f = (FIL *)ctx;
+    UINT br = 0;
+    if ((f_tell(f) != pos) && (f_lseek(f, pos) != FR_OK))
+    {
+        return 0;
+    }
+    return f_read(f, buf, (UINT)n, &br) == FR_OK ? (int)br : 0;
+}
+
+static uint16_t lyrics_sjis(uint16_t code)
+{
+    return ff_oem2uni(code, 932);
+}
+
+// the file with the name of the song and .lrc (or else .txt) next to it
+static void lyrics_load_service()
+{
+    if (!g_player.lyrics_wanted())
+    {
+        return;
+    }
+    recursive_mutex_enter_blocking(&track_mutex);
+    string name = (music_select < musics.size()) ? music_path + "/" + musics[music_select] : "";
+    recursive_mutex_exit(&track_mutex);
+    size_t dot = name.find_last_of('.');
+    if ((dot != string::npos) && (name.find('/', dot) == string::npos))
+    {
+        name.resize(dot);
+    }
+    static const char *const ext[] = {".lrc", ".txt"};
+    for (const char *e : ext)
+    {
+        FIL f;
+        if (name.empty() || (f_open(&f, (name + e).c_str(), FA_READ | FA_OPEN_EXISTING) != FR_OK))
+        {
+            continue;
+        }
+        ui::LyricsKind kind = g_player.load_lyrics(lyrics_read, &f, lyrics_sjis);
+        f_close(&f);
+        if (kind != ui::lyrics_none)
+        {
+            return;
+        }
+    }
+    g_player.load_lyrics(nullptr, nullptr, nullptr);
+}
+
+static void lyrics_service()
+{
+    static uint32_t last = 0;
+    lyrics_load_service();
+    uint32_t now = now_ms();
+    if ((now - last) < 40)
+    {
+        return;
+    }
+    last = now;
+    ui::LyricsPulse p;
+    p.elapsed_ms = play_position_ms();
+    p.duration_ms = (int)duration * 1000;
+    p.playing = music_playing && !pause && !seeking;
+    if (p.playing && analyse_audio())
+    {
+        // how loud the music is, and its bass
+        int l = spectrum::lr_rms(0), r = spectrum::lr_rms(1);
+        l = l > r ? l : r;                  // 0 .. 1024: -48 .. 0 dBFS
+        l = (l * 48 / 1024 - 8) * 256 / 28; // -40 .. -12 dBFS
+        p.loudness = l < 0 ? 0 : (l > 256 ? 256 : l);
+        const uint8_t *b = spectrum::levels();
+        int bass = b[0];
+        for (int i = 1; i < 4; i++)
+        {
+            bass = b[i] > bass ? b[i] : bass;
+        }
+        p.bass = bass;
+    }
+    g_player.lyrics_draw(p, now);
 }
 
 void playing_time_update()
@@ -1464,7 +1563,7 @@ static uint32_t spectrum_mask = ui::spectrum_default_mask;
 static bool ui_settings_dirty = false;
 static vector<ui::ListItem> sys_items;
 static int sys_sel = 1, sys_top = 0;
-static const int sys_theme_row = 1, sys_display_off_row = 2, sys_spec_first = 4;
+static const int sys_theme_row = 1, sys_display_off_row = 2, sys_lyrics_row = 3, sys_spec_first = 5;
 
 // automatic display off (System screen), seconds; 0 = never
 static const int display_off_secs[] = {0, 15, 30, 60, 180, 300};
@@ -1499,6 +1598,7 @@ static void remember_ui(bool quiet = false)
     u.tube = tube_level;
     u.bass = bass_level;
     u.night = night_level;
+    u.lyrics = g_player.lyrics_size();
     for (int i = 0; i < MINUET_EQ_BANDS; i++)
     {
         u.eq_band[i][0] = eq_custom[i].type;
@@ -1793,6 +1893,16 @@ static void system_build()
     it.kind = ui::list_value;
     it.label = "自動消灯";
     it.value = display_off_names[display_off_sel];
+    sys_items.push_back(it);
+
+    it = ui::ListItem();
+    it.kind = ui::list_value;
+    it.label = "歌詞の表示";
+    {
+        static const char *const names[ui::lyrics_sizes + 1] = {"オフ", "小", "標準", "大"};
+        it.value = names[g_player.lyrics_size()];
+    }
+    it.note = "曲と同じ名前の.lrcを表示 再生画面でL→";
     sys_items.push_back(it);
 
     it = ui::ListItem();
@@ -2504,6 +2614,13 @@ static void system_change(int dir)
     else if (sys_sel == sys_display_off_row)
     {
         display_off_sel = (display_off_sel + dir + display_off_choices) % display_off_choices;
+        ui_settings_dirty = true;
+        system_screen();
+    }
+    else if (sys_sel == sys_lyrics_row)
+    {
+        const int n = ui::lyrics_sizes + 1;
+        g_player.set_lyrics_size((g_player.lyrics_size() + dir + n) % n);
         ui_settings_dirty = true;
         system_screen();
     }
@@ -4150,6 +4267,10 @@ static void screen_service()
         {
             spectrum_service();
         }
+        else if (g_player.lyrics_on())
+        {
+            lyrics_service();
+        }
     }
     else if ((s == scr_explorer) && get_directory_list && (guide_until == 0))
     {
@@ -4346,6 +4467,7 @@ void core1()
         ui::set_theme(u.theme);
         spectrum_mask = (uint32_t)u.spectrum_mask;
         g_player.set_spectrum_styles(spectrum_mask);
+        g_player.set_lyrics_size(u.lyrics);
         g_player.restore_view(u.view, u.spec_style);
         brightness_select = (u.brightness < brightness_levels) ? u.brightness : 0;
         display_off_sel = (u.display_off < display_off_choices) ? u.display_off : 0;

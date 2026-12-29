@@ -34,3 +34,5 @@ int shinonome16_lookup(uint32_t code);
 const unsigned char *shinonome16_bitmap(int index);
 // full width (16 dots) glyph
 bool shinonome16_wide(int index);
+// Unicode of the glyph at `index`
+uint16_t shinonome16_code(int index);

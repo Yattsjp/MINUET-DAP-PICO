@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "lyrics.h"
 #include "ui_gfx.h"
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@ namespace ui
         view_art,      // artwork only
         view_text,     // text information only
         view_spectrum, // spectrum analyser with the info line
+        view_lyrics,   // lyrics that move with the music
         view_modes,
     };
     const char *view_name(ViewMode m);
@@ -119,6 +121,14 @@ namespace ui
         int spectrum_style() const { return spec_style; }
         // one frame of the spectrum view (levels / peaks 0..255 per band)
         void spectrum_frame(const uint8_t *levels, const uint8_t *peaks, int bands);
+        // lyrics view: the caller loads the lyrics of the track when they are
+        // wanted (read = nullptr: there is no file) and then draws the frames
+        bool lyrics_on() const { return vmode == view_lyrics; }
+        bool lyrics_wanted() const { return lyrics_on() && !lyrics_ready; }
+        void set_lyrics_size(int size); // 0 no lyrics view, 1 .. lyrics_sizes
+        int lyrics_size() const { return lyrics_size_v; }
+        LyricsKind load_lyrics(lyrics_read_fn read, void *ctx, lyrics_sjis_fn sjis);
+        void lyrics_draw(const LyricsPulse &p, uint32_t now);
         // animations, view change, time row; call often (light = only the
         // parts that do not touch the artwork area, used while it is drawn)
         void tick(uint32_t now, const TimeInfo &tm, bool light = false);
@@ -144,6 +154,9 @@ namespace ui
         int disc_angle = 0;
         uint32_t disc_t = 0;
         bool large = false;
+        bool lyrics_ready = false; // loaded (or known to be missing) for this track
+        bool lyrics_shown = false; // the note that there are none
+        int lyrics_size_v = 2;
 
         // text view: one long row scrolls at a time
         int tx_row = -1;
